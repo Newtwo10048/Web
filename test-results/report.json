@@ -1,0 +1,17 @@
+{
+  "passed": [
+    "Initial desktop render",
+    "Vote switching and cancellation",
+    "Game and search filters",
+    "Create post, comment, escaped content and reload persistence",
+    "Create card and deck, adjust counts, enforce game domain",
+    "Card edit and deletion remove deck references",
+    "Canvas nodes, editing, dragging and connections",
+    "PNG download",
+    "Canvas sharing and persistence",
+    "Mobile navigation and no page overflow in all sections",
+    "Delete node removes its connections",
+    "No JavaScript runtime errors"
+  ],
+  "errors": []
+}

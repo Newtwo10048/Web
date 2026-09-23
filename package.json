@@ -1,4 +1,8 @@
 {
+  "scripts": {
+    "dev": "python -m uvicorn server:app --reload --host 127.0.0.1 --port 7777",
+    "check": "node --check web目錄/js/app.js"
+  },
   "dependencies": {
     "git": "^0.1.5"
   }
