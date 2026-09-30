@@ -377,9 +377,9 @@ uvicorn server:app --host 0.0.0.0 --port 7777
 
 - [v] **Step 4**：本機測試 → 開瀏覽器訪問 `http://localhost:7777/`
 
-- [ ] **Step 5**：回報 IP 給老師（老師設定 IIS 規則）
+- [v] **Step 5**：回報 IP 給老師（老師設定 IIS 規則）
 
-- [ ] **Step 6**：公開測試 → 訪問 `https://demo…/<你的學號>`，確認作品上線 🎉
+- [v] **Step 6**：公開測試 → 訪問 `https://demo…/<你的學號>`，確認作品上線 🎉
 https://demo.wke.csie.ncnu.edu.tw/s112321008
 ### 老師需要做的事
 
