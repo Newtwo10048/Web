@@ -3,12 +3,24 @@
 Web Programming 課程 prototype，學號 112321008。
 使用原生 HTML、CSS、JavaScript 與 FastAPI 靜態網站服務。
 
+## W05／W06 卡牌交易所（2026-10-20）
+
+啟動後進入 **http://127.0.0.1:7777/trading.html**，或點原首頁側欄「卡牌交易所」。
+
+- W05：搜尋、出售／交換篩選、排序、收藏、詳情視窗、手機側欄、Escape 關閉。
+- W06：直接呼叫 Scryfall 搜尋 Magic 英文卡名，將結果帶入刊登表單；顯示載入、空結果、HTTP／網路／格式／逾時錯誤。
+- FastAPI + SQLite：保存示範刊登與申請，可查看與取消此瀏覽器的申請。資料庫位於非公開的 `data/trade.sqlite3`。
+- 這是課程原型；價格與刊登屬示範，尚無正式登入、付款、庫存保留、賣家通知或成交。示範識別碼保存在 localStorage，清除後無法找回原身分。Google OAuth 尚未設定。
+- [W05／W06 操作與作業紀錄](docs/W05-W06-卡牌交易實作紀錄.md)
+
+新增檔案：`trade_api.py` 負責 JSON API／SQLite；`web目錄/trading.html`、`css/trading.css`、`js/trading.js` 負責交易介面；`js/trade-api.js` 負責網路請求與錯誤處理。
+
 ## 啟動
 
 先安裝 Python 依賴（首次執行）：
 
 ```powershell
-python -m pip install fastapi uvicorn
+python -m pip install -r requirements.txt
 ```
 
 在專案目錄執行：
@@ -25,7 +37,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 
 開啟 http://localhost:7777/ 。部署到課程的區域網路環境時，可將 host 改為 0.0.0.0。
 
-## 功能
+## 原有 PLAYGROUND 功能
 
 - 論壇：A／B／C 領域篩選、搜尋、熱門／最新排序、發文、留言、支持／反對；再次點擊可取消投票。
 - 卡牌：新增、編輯、刪除，設定領域、類型、費用。
@@ -36,7 +48,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 
 畫布操作：點選起點節點後按「連線」，再點選終點；拖曳節點頂部移動。選取節點後可使用方向鍵移動。
 
-## Prototype 範圍
+## 原有社群 Prototype 範圍
 
 資料使用 localStorage 保存在同一瀏覽器、同一來源，重新整理後仍會保留。預設提供示範文章、卡牌、牌組與畫布。沒有登入、跨裝置同步或多人即時分享；「分享至論壇」會在本機社群新增概念圖快照。清除網站儲存資料後會回復示範資料。畫布是自製的類 Canva 概念圖編輯器，沒有串接 Canva 服務。
 
@@ -53,7 +65,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 
 ## Playwright 瀏覽器測試
 
-測試使用已安裝的 Microsoft Edge（headless），在獨立瀏覽器環境中執行，不會更動你的日常瀏覽器資料。
+測試預設使用已安裝的 Google Chrome（headless），在獨立瀏覽器環境中執行，不會更動你的日常瀏覽器資料。若使用 Edge，可設定 `$env:BROWSER_CHANNEL='msedge'`。
 
 ```powershell
 npm install --no-save --package-lock=false playwright
@@ -62,3 +74,16 @@ node tests/prototype.cjs
 ```
 
 涵蓋發文、留言、投票切換、搜尋分類、卡牌／牌組管理、畫布拖曳連線、PNG 下載、分享、本機保存與手機版溢位檢查。截圖與結果會寫入 `test-results/`。
+
+交易頁驗證：
+
+```powershell
+npm run check
+npm test
+# 需要 Playwright 和 Chrome；此測試自行啟動 17878 埠與獨立測試資料庫
+npm run test:trading
+# 另啟動 npm run dev 後，可驗證真實外部 API（需要網路）
+node tests/trading-live.cjs
+```
+
+`PLAYGROUND_DB` 環境變數可指定不同 SQLite 檔案；測試自動使用暫存檔，避免混入實際示範資料。

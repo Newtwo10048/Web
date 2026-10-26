@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <title>PLAYGROUND — 卡牌交易所</title>
+  <link rel="stylesheet" href="css/trading.css">
+  <script type="module" src="js/trading.js"></script>
+  <script defer src="js/theme.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <aside class="trade-sidebar" id="sidebar" aria-label="網站導覽">
+    <a class="brand" href="./"><span class="brand-mark">pg</span> PLAYGROUND</a>
+    <div class="workspace-label"><span class="live-dot"></span> CARD EXCHANGE <small>玩家的卡牌交易所</small></div>
+    <p class="nav-caption">探索與交換</p>
+    <nav class="trade-nav" aria-label="卡牌交易導覽">
+      <button type="button" data-view="market" aria-current="page"><span>▦</span> 交易市場 <small>01</small></button>
+      <button type="button" data-view="catalog"><span>⌕</span> 卡牌資料庫 <small>02</small></button>
+      <button type="button" data-view="favorites"><span>♡</span> 我的收藏 <small id="favorite-count">0</small></button>
+      <button type="button" data-view="requests"><span>⇄</span> 我的申請 <small>04</small></button>
+    </nav>
+    <div class="sidebar-note"><span>從一張卡開始</span><strong>交換收藏，<br>發現新的可能。</strong><p>找到想要的卡牌，或讓手上的卡遇見下一位玩家。</p><button type="button" data-publish>＋ 刊登卡牌</button></div>
+    <a class="back-link" href="./">↗ 回到 PLAYGROUND 社群</a>
+    <div class="demo-profile"><span class="profile-icon">P</span><div><strong>示範玩家</strong><small>此瀏覽器專用 · 尚未登入</small></div></div>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
+  <div class="trade-shell">
+    <header class="topbar">
+      <div class="topbar-left"><button id="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button><span class="breadcrumb">PLAYGROUND <span>/</span> <b id="view-label">交易市場</b></span></div>
+      <div class="topbar-actions"><span class="demo-pill">課程示範</span><button id="theme-toggle" type="button">☾ 深色模式</button></div>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div><p class="eyebrow">COLLECT. CONNECT. EXCHANGE.</p><h1 id="hero-title">讓下一張好牌，<br>找到新主人。</h1><p class="hero-description">把收藏變成交流的起點。<br>尋找心儀的卡牌，讓每一次交換都有新的故事。</p><button class="primary" type="button" data-publish>＋ 刊登我的卡牌 <span>↗</span></button><span class="hero-footnote">本階段支援 Magic: The Gathering</span></div>
+        <div class="hero-art" aria-hidden="true"><span class="orbit-word">YOUR NEXT GREAT FIND</span><div class="art-card card-back"><small>EXCHANGE / 02</small><span>✧</span><b>NEW<br>POSSIBILITIES.</b></div><div class="art-card card-front"><small>COLLECT / 01</small><span>✳</span><b>ONE CARD.<br>NEW STORY.</b></div><span class="art-note">⇄ &nbsp; 每張卡，都有下一站</span></div>
+      </section>
+      <p class="demo-notice"><b>示範交易：</b>刊登與價格僅供課程練習；申請只記錄意向，不會付款、保留庫存或通知真實賣家。請勿輸入個人聯絡資料。</p>
+      <p id="storage-warning" class="notice error" hidden></p>
+
+      <section id="market-panel" aria-labelledby="market-title">
+        <div class="section-heading"><div><p class="eyebrow">THE MARKETPLACE</p><h2 id="market-title">探索交易市場</h2></div><button class="secondary" id="refresh-market" type="button">↻ 重新載入</button></div>
+        <div class="market-toolbar"><label class="search-label"><span>⌕</span><input id="market-search" type="search" placeholder="搜尋卡名、交換需求…" aria-label="搜尋市場刊登"></label><label>交易方式<select id="kind-filter"><option value="all">全部方式</option><option value="sale">出售</option><option value="exchange">交換</option></select></label><label>排序<select id="sort-filter"><option value="new">最新刊登</option><option value="price-low">價格由低到高</option></select></label></div>
+        <div class="results-meta"><p id="market-count" role="status">正在載入刊登…</p><span>所有金額皆為示範新臺幣</span></div>
+        <p id="market-status" class="notice" role="status" hidden></p>
+        <div id="listing-grid" class="listing-grid" aria-busy="true"></div>
+      </section>
+
+      <section id="catalog-panel" aria-labelledby="catalog-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">DISCOVER YOUR NEXT CARD</p><h2 id="catalog-title">查詢真實卡牌資料</h2></div><a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">資料來源 Scryfall ↗</a></div>
+        <p class="section-description">輸入 Magic 的英文卡名，例如 Lightning Bolt 或 Island。查到的卡名可以帶入刊登表單；查詢結果不是市場上的待售卡牌。</p>
+        <form id="catalog-form" class="catalog-search"><label class="search-label"><span>⌕</span><input id="catalog-query" type="search" required minlength="2" maxlength="100" placeholder="輸入英文卡名，如 Lightning Bolt" aria-label="英文卡名"></label><button class="primary" type="submit">查詢卡牌</button></form>
+        <p id="catalog-status" class="notice" role="status">按下查詢後，會向 Scryfall 取得最新卡牌資料。</p>
+        <div id="catalog-results" class="catalog-grid" aria-busy="false"></div>
+        <p class="attribution">卡牌資料與圖片由 Scryfall 提供；Magic: The Gathering 屬於 Wizards of the Coast。PLAYGROUND 為非官方課程作品。</p>
+      </section>
+
+      <section id="requests-panel" aria-labelledby="requests-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">YOUR NEXT EXCHANGE</p><h2 id="requests-title">我的示範申請</h2></div><button class="secondary" id="refresh-requests" type="button">↻ 重新載入</button></div>
+        <p class="section-description">這裡只顯示此瀏覽器提出的申請。清除瀏覽器資料後無法找回；目前尚未提供正式會員與賣家審核。</p>
+        <p id="requests-status" class="notice" role="status" hidden></p>
+        <div id="request-list" class="request-list" aria-busy="false"></div>
+      </section>
+      <footer class="footer"><span>PLAYGROUND © 2026</span><span>W05 互動 · W06 API 串接</span></footer>
+    </main>
+  </div>
+
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-heading"><span class="eyebrow">CARD DETAILS</span><button class="close-button" type="button" data-close="detail-dialog" aria-label="關閉卡牌詳情">×</button></div>
+    <h2 id="detail-title"></h2><div id="detail-info"></div>
+    <form id="request-form">
+      <label id="offer-label" hidden>我可以交換的卡牌<input id="request-offer" maxlength="100" placeholder="例如 Island × 2"></label>
+      <label>給賣家的留言（選填）<textarea id="request-message" maxlength="500" rows="3" placeholder="例如：想先確認卡況。請勿填寫個人聯絡資料。"></textarea></label>
+      <p id="request-error" class="notice error" role="alert" hidden></p>
+      <p class="form-hint">送出後僅記錄示範意向，不代表成交。</p>
+      <button class="primary full-width" type="submit">送出示範申請</button>
+    </form>
+  </dialog>
+
+  <dialog id="listing-dialog" aria-labelledby="listing-title">
+    <div class="dialog-heading"><span class="eyebrow">SHARE YOUR COLLECTION</span><button class="close-button" type="button" data-close="listing-dialog" aria-label="關閉刊登表單">×</button></div>
+    <h2 id="listing-title">刊登一張卡牌</h2>
+    <form id="listing-form">
+      <label>卡牌名稱<input id="listing-name" required maxlength="80" placeholder="例如 Lightning Bolt"></label>
+      <div class="form-row"><label>卡況<select id="listing-condition"><option>近全新</option><option>輕微使用</option><option>明顯使用</option></select></label><label>交易方式<select id="listing-kind"><option value="sale">出售</option><option value="exchange">交換</option></select></label></div>
+      <label id="price-label">示範售價（新臺幣）<input id="listing-price" type="number" min="1" max="100000" step="1" required placeholder="請輸入整數金額"></label>
+      <label id="wanted-label" hidden>想交換的卡牌<input id="listing-wanted" maxlength="100" placeholder="例如藍色法術卡"></label>
+      <label>卡牌說明（選填）<textarea id="listing-description" maxlength="500" rows="3" placeholder="描述卡況或交換需求，勿填寫個人聯絡資料。"></textarea></label>
+      <p id="listing-error" class="notice error" role="alert" hidden></p>
+      <p class="form-hint">遊戲：Magic: The Gathering。刊登內容會出現在共用的示範市場。</p>
+      <button class="primary full-width" type="submit">發布示範刊登</button>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

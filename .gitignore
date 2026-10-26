@@ -18,3 +18,9 @@ Thumbs.db
 # 日誌
 *.log
 npm-debug.log*
+
+# Local demo database and Python cache (never serve these as static files)
+data/
+__pycache__/
+*.pyc
+test-results/trading*

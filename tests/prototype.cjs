@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true});
+ const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true});
  const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
  const page=await context.newPage(),errors=[],passed=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -11,7 +11,7 @@ const fs=require('node:fs');
  const click=s=>page.locator(s).click();
  const close=()=>click('#close-modal');
  try {
- await page.goto('http://127.0.0.1:7777/');
+ await page.goto(process.env.BASE_URL||'http://127.0.0.1:7777/');
  await page.locator('.post').first().waitFor();assert.equal(await page.locator('.post').count(),4);
  await page.screenshot({path:'test-results/desktop.png',fullPage:true});check('Initial desktop render');
  await click('[data-vote="p1"][data-direction="1"]');assert.equal((await persisted()).posts[0].up,129);
