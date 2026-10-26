@@ -87,3 +87,14 @@ node tests/trading-live.cjs
 ```
 
 `PLAYGROUND_DB` 環境變數可指定不同 SQLite 檔案；測試自動使用暫存檔，避免混入實際示範資料。
+
+## W07 / W08 新增進度
+
+開啟 `trading.html` 的「市場總覽」與「會員表單練習」。依新版 `web07+08.md`，本次實作 API 導覽、統計卡片、四欄分類列表，以及前後端表單驗證與安全文字輸出；OAuth 登入留待 W09。會員表單只驗證、不建立帳號、不儲存密碼。
+
+- `GET api/root`：`items` 陣列，每筆 `cid`、`name`、`n`；分類 1 全部、2 出售、3 交換。
+- `GET api/root/co/{cid}`：`items` 陣列，依序為 `name`、`condition`、`kind`、`price` 四欄。
+- `POST api/forms/registration-check`：接收 `username`、`email`、`password`；成功回傳 `username`、`message`、`account_created:false`，不回傳密碼。
+- HTTP 422 回傳 `detail` 與 `errors` 欄位訊息，不包含提交的原始輸入。
+
+驗收操作與心得提綱：[W07–W08 實作紀錄](docs/W07-W08-實作紀錄.md)。

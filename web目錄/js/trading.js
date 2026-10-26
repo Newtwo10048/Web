@@ -1,4 +1,6 @@
 import { tradeApi, findCards } from './trade-api.js';
+import { setupCourse } from './course-progress.js';
+import { prepareForm, validateForm, clearErrors, serverErrors } from './form-validation.js';
 
 const $ = selector => document.querySelector(selector);
 const FAVORITES_KEY = 'playground-trade-favorites';
@@ -71,9 +73,9 @@ function setSidebar(open, restoreFocus = false) {
   else if (restoreFocus) $('#menu-toggle').focus();
 }
 
-function setView(next) {
+function setView(next, refresh = true) {
   view = next;
-  const labels = { market: '交易市場', catalog: '卡牌資料庫', favorites: '我的收藏', requests: '我的申請' };
+  const labels = { market: '交易市場', catalog: '卡牌資料庫', favorites: '我的收藏', requests: '我的申請', overview: '市場總覽', registration: '會員表單練習' };
   $('#view-label').textContent = labels[next];
   document.querySelectorAll('[data-view]').forEach(item => {
     if (item.dataset.view === next) item.setAttribute('aria-current', 'page');
@@ -82,6 +84,9 @@ function setView(next) {
   $('#market-panel').hidden = !['market', 'favorites'].includes(next);
   $('#catalog-panel').hidden = next !== 'catalog';
   $('#requests-panel').hidden = next !== 'requests';
+  $('#overview-panel').hidden = next !== 'overview';
+  $('#registration-panel').hidden = next !== 'registration';
+  if (next === 'overview' && refresh) refreshCourse();
   $('#market-title').textContent = next === 'favorites' ? '我的收藏清單' : '探索交易市場';
   setSidebar(false);
   if (next === 'requests') loadRequests(); else renderListings();
@@ -171,9 +176,11 @@ function openListing(id) {
   $('#detail-info').replaceChildren(element('p', 'price', amount(item)), element('p', '', `Magic: The Gathering · ${item.condition} · ${item.seller}`), element('p', '', item.description));
   if (item.kind === 'exchange') $('#detail-info').append(element('p', '', `想交換：${item.wanted}`));
   $('#request-form').reset();
+  clearErrors($('#request-form'));
   status('#request-error', '');
   $('#offer-label').hidden = item.kind !== 'exchange';
   $('#request-offer').required = item.kind === 'exchange';
+  $('#request-offer').disabled = item.kind !== 'exchange';
   const submit = $('#request-form button[type=submit]');
   submit.disabled = item.is_mine;
   submit.textContent = item.is_mine ? '這是我的刊登' : '送出示範申請';
@@ -183,6 +190,7 @@ function openListing(id) {
 async function submitRequest(event) {
   event.preventDefault();
   if (requestBusy || !selectedListing || selectedListing.is_mine) return;
+  if (!validateForm($('#request-form'))) return;
   requestBusy = true;
   const submit = $('#request-form button[type=submit]');
   submit.disabled = true;
@@ -194,7 +202,7 @@ async function submitRequest(event) {
     } });
     $('#detail-dialog').close();
     notify('示範申請已記錄，可到「我的申請」查看。');
-  } catch (error) { status('#request-error', error.message, true); }
+  } catch (error) { serverErrors($('#request-form'), error.errors); status('#request-error', error.message, true); }
   finally { requestBusy = false; submit.disabled = false; submit.textContent = '送出示範申請'; }
 }
 
@@ -246,6 +254,7 @@ function setListingKind() {
 
 function openPublish(name = '') {
   $('#listing-form').reset();
+  clearErrors($('#listing-form'));
   $('#listing-name').value = name;
   setListingKind();
   status('#listing-error', '');
@@ -255,6 +264,7 @@ function openPublish(name = '') {
 async function publishListing(event) {
   event.preventDefault();
   if (publishBusy) return;
+  if (!validateForm($('#listing-form'))) return;
   publishBusy = true;
   const submit = $('#listing-form button[type=submit]');
   submit.disabled = true;
@@ -273,8 +283,9 @@ async function publishListing(event) {
     $('#sort-filter').value = 'new';
     setView('market');
     await loadListings();
+    refreshCourse();
     notify('示範刊登已發布。');
-  } catch (error) { status('#listing-error', error.message, true); }
+  } catch (error) { serverErrors($('#listing-form'), error.errors); status('#listing-error', error.message, true); }
   finally { publishBusy = false; submit.disabled = false; submit.textContent = '發布示範刊登'; }
 }
 
@@ -368,4 +379,7 @@ document.querySelectorAll('dialog').forEach(dialog => {
   });
 });
 matchMedia('(min-width: 960px)').addEventListener('change', () => setSidebar(false));
+prepareForm($('#listing-form'));
+prepareForm($('#request-form'));
+const refreshCourse = setupCourse(setView);
 loadListings();

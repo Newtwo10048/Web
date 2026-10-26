@@ -18,7 +18,7 @@ export function demoSession() {
 }
 
 export class ApiError extends Error {
-  constructor(message, status = 0) { super(message); this.status = status; }
+  constructor(message, status = 0, errors = {}) { super(message); this.status = status; this.errors = errors; }
 }
 
 export async function fetchJson(url, options = {}, timeout = 12000) {
@@ -36,7 +36,7 @@ export async function fetchJson(url, options = {}, timeout = 12000) {
       const message = typeof data?.detail === 'string' ? data.detail
         : response.status === 422 ? '請確認必填欄位、文字長度與整數價格。'
           : `服務回應 HTTP ${response.status}，請稍後重試。`;
-      throw new ApiError(message, response.status);
+      throw new ApiError(message, response.status, data.errors || {});
     }
     return data;
   } catch (error) {

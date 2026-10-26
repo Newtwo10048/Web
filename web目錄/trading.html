@@ -18,6 +18,14 @@
     <nav class="trade-nav" aria-label="卡牌交易導覽">
       <button type="button" data-view="market" aria-current="page"><span>▦</span> 交易市場 <small>01</small></button>
       <button type="button" data-view="catalog"><span>⌕</span> 卡牌資料庫 <small>02</small></button>
+      <button type="button" data-view="overview"><span>▤</span> 市場總覽</button>
+    </nav>
+    <nav id="category-nav" class="trade-nav" aria-label="公開市場分類"></nav>
+    <p class="nav-caption">會員功能 · 尚未登入</p>
+    <nav id="member-navigation" class="trade-nav" aria-label="登入後的會員功能"></nav>
+    <p class="nav-caption">課程練習 · 此瀏覽器示範</p>
+    <nav class="trade-nav" aria-label="示範個人工具">
+      <button type="button" data-view="registration"><span>＋</span> 會員表單練習</button>
       <button type="button" data-view="favorites"><span>♡</span> 我的收藏 <small id="favorite-count">0</small></button>
       <button type="button" data-view="requests"><span>⇄</span> 我的申請 <small>04</small></button>
     </nav>
@@ -62,7 +70,27 @@
         <p id="requests-status" class="notice" role="status" hidden></p>
         <div id="request-list" class="request-list" aria-busy="false"></div>
       </section>
-      <footer class="footer"><span>PLAYGROUND © 2026</span><span>W05 互動 · W06 API 串接</span></footer>
+      <section id="overview-panel" aria-labelledby="overview-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">MARKET OVERVIEW</p><h2 id="overview-title">市場總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
+        <p id="overview-summary-status" role="status"></p>
+        <div id="overview-cards" class="overview-cards"></div>
+        <h3 id="overview-detail-title">全部刊登</h3>
+        <p id="overview-status" role="status"></p>
+        <p class="form-hint">小螢幕可左右滑動下方表格，查看全部四個欄位。</p>
+        <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="市場分類資料"></div>
+      </section>
+      <section id="registration-panel" aria-labelledby="registration-title" hidden>
+        <div class="section-heading"><div><p class="eyebrow">FORM PRACTICE</p><h2 id="registration-title">會員表單驗證練習</h2></div></div>
+        <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼；正式登入尚未開放。</p>
+        <form id="registration-form" class="registration-form">
+          <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
+          <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
+          <label>練習密碼<input id="registration-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="8–128 個字元"></label>
+          <button class="primary" type="submit">檢查表單</button>
+          <p id="registration-result" role="status"></p>
+        </form>
+      </section>
+      <footer class="footer"><span>PLAYGROUND © 2026</span><span>W07 API 導覽 · W08 表單驗證</span></footer>
     </main>
   </div>
 

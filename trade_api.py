@@ -8,7 +8,8 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ListingInput(BaseModel):
@@ -16,16 +17,26 @@ class ListingInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     condition: Literal['近全新', '輕微使用', '明顯使用']
     kind: Literal['sale', 'exchange']
-    price: int = Field(default=0, ge=0, le=100000, strict=True)
-    wanted: str = Field(default='', max_length=100)
+    price: int = Field(default=0, ge=0, le=100000, strict=True, validate_default=True)
+    wanted: str = Field(default='', max_length=100, validate_default=True)
     description: str = Field(default='', max_length=500)
+
+    @field_validator('price')
+    @classmethod
+    def valid_price(cls, value, info):
+        if info.data.get('kind') == 'sale' and value < 1:
+            raise ValueError('售價須為 1–100000 元整數')
+        return value
+
+    @field_validator('wanted')
+    @classmethod
+    def valid_wanted(cls, value, info):
+        if info.data.get('kind') == 'exchange' and not value:
+            raise ValueError('請填寫想交換的卡牌')
+        return value
 
     @model_validator(mode='after')
     def require_terms(self):
-        if self.kind == 'sale' and self.price < 1:
-            raise ValueError('售價須為 1–100000 元整數')
-        if self.kind == 'exchange' and not self.wanted:
-            raise ValueError('請填寫想交換的卡牌')
         if self.kind == 'exchange':
             self.price = 0
         else:
@@ -143,7 +154,9 @@ def create_trade_router(database_path: Path) -> APIRouter:
             if listing['owner_key'] == key:
                 raise HTTPException(409, '不能對自己的刊登提出申請。')
             if listing['kind'] == 'exchange' and not body.offer:
-                raise HTTPException(422, '請填寫你可以交換的卡牌。')
+                return JSONResponse(status_code=422, content={
+                    'detail': '請填寫你可以交換的卡牌。',
+                    'errors': {'offer': '請填寫你可以交換的卡牌。'}})
             request_id = str(uuid4())
             try:
                 db.execute('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?)',
