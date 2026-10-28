@@ -377,9 +377,9 @@ uvicorn server:app --host 0.0.0.0 --port 7777
 
 - [v] **Step 4**：本機測試 → 開瀏覽器訪問 `http://localhost:7777/`
 
-- [ ] **Step 5**：回報 IP 給老師（老師設定 IIS 規則）
+- [v] **Step 5**：回報 IP 給老師（老師設定 IIS 規則）
 
-- [ ] **Step 6**：公開測試 → 訪問 `https://demo…/<你的學號>`，確認作品上線 🎉
+- [v] **Step 6**：公開測試 → 訪問 `https://demo…/<你的學號>`，確認作品上線 🎉
 https://demo.wke.csie.ncnu.edu.tw/s112321008
 ### 老師需要做的事
 
@@ -442,6 +442,7 @@ https://demo.wke.csie.ncnu.edu.tw/s112321008
 - [FastAPI 靜態檔案](https://fastapi.tiangolo.com/tutorial/static-files/)
 - [IIS URL Rewrite Module](https://www.iis.net/downloads/microsoft/url-rewrite)
 - [Application Request Routing (ARR)](https://www.iis.net/downloads/microsoft/application-request-routing)
+
 # W04 — CSS版面與RWD
 
 > **課程定位**:Web Programming · 第4週 · 前端進化起點
@@ -524,6 +525,15 @@ class HtmlCssOnlyStaticFiles(StaticFiles):
 
 ## 學習心得
 - 
+桌機與手機使用的是相同的程式語言,但手機的畫面小,需要將重要、主要的內容顯示
+mobile first
+手機以單欄、內容優先呈現；桌機空間較多，才顯示側欄和多欄內容。
+
+
+報告需要心智圖、流程圖
+確立核心需求與功能
+"網站的獨到之處"
+對比相似網站、解決痛點
 
 
 # W05 — JavaScript DOM操作與事件處理{#JSDOM}
