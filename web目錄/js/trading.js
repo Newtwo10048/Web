@@ -1,6 +1,10 @@
 import { tradeApi, findCards } from './trade-api.js';
 import { setupCourse } from './course-progress.js';
 import { prepareForm, validateForm, clearErrors, serverErrors } from './form-validation.js';
+import { onAuthChange } from './auth.js';
+import { setupAuthView } from './w09-auth.js';
+import { setupMember } from './member.js';
+import { setupCookieLab } from './w10-cookie-lab.js';
 
 const $ = selector => document.querySelector(selector);
 const FAVORITES_KEY = 'playground-trade-favorites';
@@ -9,6 +13,23 @@ let marketLoading = false, marketError = '', requestBusy = false, publishBusy = 
 let marketPending = Promise.resolve();
 let requestGeneration = 0, toastTimer;
 let favorites = new Set();
+let signedIn = false, authKey = 'unknown';
+
+// One entry per view: which panel it shows and the breadcrumb label. Hash (#auth) makes views linkable.
+const VIEWS = {
+  market: { panel: '#market-panel', label: '交易市場' },
+  favorites: { panel: '#market-panel', label: '我的收藏' },
+  catalog: { panel: '#catalog-panel', label: '卡牌資料庫' },
+  overview: { panel: '#overview-panel', label: '市場總覽' },
+  requests: { panel: '#requests-panel', label: '我的申請' },
+  registration: { panel: '#registration-panel', label: 'W08 表單驗證' },
+  auth: { panel: '#auth-panel', label: 'W09 登入與 Token' },
+  account: { panel: '#account-panel', label: '帳號與隱私' },
+  'my-listings': { panel: '#my-listings-panel', label: '我的刊登' },
+  cookies: { panel: '#cookie-panel', label: 'W10 Cookie 實驗室' }
+};
+const PANELS = [...new Set(Object.values(VIEWS).map(item => item.panel))];
+const viewHooks = {};
 
 // Never interpolate API/user strings into HTML. Keep all data as text nodes.
 function element(tag, className = '', text = '') {
@@ -74,22 +95,24 @@ function setSidebar(open, restoreFocus = false) {
 }
 
 function setView(next, refresh = true) {
+  if (!VIEWS[next]) next = 'market';
   view = next;
-  const labels = { market: '交易市場', catalog: '卡牌資料庫', favorites: '我的收藏', requests: '我的申請', overview: '市場總覽', registration: '會員表單練習' };
-  $('#view-label').textContent = labels[next];
-  document.querySelectorAll('[data-view]').forEach(item => {
+  document.body.dataset.currentView = next;
+  $('#view-label').textContent = VIEWS[next].label;
+  document.querySelectorAll('#sidebar [data-view]').forEach(item => {
     if (item.dataset.view === next) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   });
-  $('#market-panel').hidden = !['market', 'favorites'].includes(next);
-  $('#catalog-panel').hidden = next !== 'catalog';
-  $('#requests-panel').hidden = next !== 'requests';
-  $('#overview-panel').hidden = next !== 'overview';
-  $('#registration-panel').hidden = next !== 'registration';
+  PANELS.forEach(panel => { $(panel).hidden = panel !== VIEWS[next].panel; });
+  // The hero introduces the marketplace only; other views start with their own heading.
+  $('#hero').hidden = next !== 'market';
+  $('#demo-notice').hidden = !['market', 'favorites', 'requests'].includes(next);
   if (next === 'overview' && refresh) refreshCourse();
   $('#market-title').textContent = next === 'favorites' ? '我的收藏清單' : '探索交易市場';
   setSidebar(false);
+  if (location.hash !== `#${next}`) history.replaceState(null, '', `${location.pathname}${location.search}#${next}`);
   if (next === 'requests') loadRequests(); else renderListings();
+  viewHooks[next]?.();
 }
 
 async function loadListings() {
@@ -281,10 +304,13 @@ async function publishListing(event) {
     $('#market-search').value = '';
     $('#kind-filter').value = 'all';
     $('#sort-filter').value = 'new';
-    setView('market');
+    const stay = view === 'my-listings';
+    if (!stay) setView('market');
     await loadListings();
     refreshCourse();
-    notify('示範刊登已發布。');
+    if (signedIn) member.refreshMenu();
+    if (stay) member.showMyListings();
+    notify(signedIn ? '刊登已發布，可在「我的刊登」查看。' : '示範刊登已發布。');
   } catch (error) { serverErrors($('#listing-form'), error.errors); status('#listing-error', error.message, true); }
   finally { publishBusy = false; submit.disabled = false; submit.textContent = '發布示範刊登'; }
 }
@@ -344,11 +370,25 @@ async function searchCatalog(event) {
   }
 }
 
+// W05 practice: toggle a detail panel — visual state (hidden) and accessibility state (aria-expanded).
+function toggleDetail(button) {
+  const panel = document.getElementById(button.dataset.toggle);
+  const open = button.getAttribute('aria-expanded') !== 'true';
+  panel.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+}
+
+// W05 practice: navigation hover preview (mouse or keyboard focus).
+function showNavigationPreview(item) {
+  $('#nav-preview').textContent = item?.dataset.preview || '';
+}
+
 // W05 event delegation keeps dynamically rendered card buttons working.
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
   if (target.dataset.view) setView(target.dataset.view);
+  else if (target.dataset.toggle) toggleDetail(target);
   else if (target.dataset.favorite) toggleFavorite(target.dataset.favorite);
   else if (target.dataset.open) openListing(target.dataset.open);
   else if (target.hasAttribute('data-publish')) openPublish();
@@ -379,7 +419,43 @@ document.querySelectorAll('dialog').forEach(dialog => {
   });
 });
 matchMedia('(min-width: 960px)').addEventListener('change', () => setSidebar(false));
+$('#sidebar').addEventListener('mouseover', event => showNavigationPreview(event.target.closest('[data-preview]')));
+$('#sidebar').addEventListener('mouseleave', () => showNavigationPreview(null));
+$('#sidebar').addEventListener('focusin', event => showNavigationPreview(event.target.closest('[data-preview]')));
+window.addEventListener('hashchange', () => {
+  const next = location.hash.slice(1);
+  if (VIEWS[next] && next !== view) setView(next);
+});
 prepareForm($('#listing-form'));
 prepareForm($('#request-form'));
 const refreshCourse = setupCourse(setView);
+const authView = setupAuthView({ notify });
+const member = setupMember({ notify, currentView: () => view });
+const cookieLab = setupCookieLab({ notify });
+viewHooks.auth = authView.show;
+viewHooks.account = member.showAccount;
+viewHooks['my-listings'] = member.showMyListings;
+viewHooks.cookies = cookieLab.show;
+
+// W09: with a login session the trade API uses the account instead of this browser's demo identity.
+onAuthChange(state => {
+  signedIn = state.status === 'signed-in';
+  $('#owner-hint').textContent = signedIn ? '帳號' : '此瀏覽器';
+  $('#requests-description').textContent = signedIn
+    ? '這裡顯示你的帳號提出的申請；登出後會改回顯示此瀏覽器的示範申請。'
+    : '這裡只顯示此瀏覽器提出的申請。清除瀏覽器資料後無法找回；登入後會改為顯示帳號的申請。';
+  $('#listing-owner-hint').textContent = signedIn
+    ? `遊戲：Magic: The Gathering。刊登會屬於帳號「${state.user.name}」，並出現在共用的示範市場。`
+    : '遊戲：Magic: The Gathering。刊登內容會出現在共用的示範市場。';
+  const key = signedIn ? `in:${state.user.created_at}` : state.status;
+  if (authKey !== 'unknown' && key !== authKey) {
+    // Ownership ("我的示範刊登", 我的申請) changes with the identity, so reload what depends on it.
+    loadListings();
+    if (view === 'requests') loadRequests();
+  }
+  authKey = key;
+});
+
+const initialView = location.hash.slice(1);
+setView(VIEWS[initialView] ? initialView : 'market', false);
 loadListings();

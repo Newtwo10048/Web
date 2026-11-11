@@ -6,6 +6,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+EMAIL_PATTERN = r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*"
+
+
 class RegistrationCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     username: str = Field(min_length=2, max_length=40)
@@ -20,7 +23,7 @@ class RegistrationCheck(BaseModel):
     @field_validator('email')
     @classmethod
     def valid_email(cls, value):
-        if not re.fullmatch(r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*", value):
+        if not re.fullmatch(EMAIL_PATTERN, value):
             raise ValueError('invalid email')
         return value
 

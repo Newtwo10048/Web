@@ -13,7 +13,7 @@ const fs=require('node:fs');
  try {
  await page.goto(process.env.BASE_URL||'http://127.0.0.1:7777/');
  await page.locator('.post').first().waitFor();assert.equal(await page.locator('.post').count(),4);
- await page.screenshot({path:'test-results/desktop.png',fullPage:true});check('Initial desktop render');
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/desktop.png',fullPage:true});check('Initial desktop render');
  await click('[data-vote="p1"][data-direction="1"]');assert.equal((await persisted()).posts[0].up,129);
  await click('[data-vote="p1"][data-direction="-1"]');assert.equal((await persisted()).posts[0].up,128);assert.equal((await persisted()).posts[0].down,4);
  await click('[data-vote="p1"][data-direction="-1"]');assert.equal((await persisted()).posts[0].down,3);check('Vote switching and cancellation');
@@ -29,11 +29,11 @@ const fs=require('node:fs');
  const header=page.locator('.node header').first();await header.scrollIntoViewIfNeeded();const r=await header.boundingBox();await page.mouse.move(r.x+20,r.y+5);await page.mouse.down();await page.mouse.move(r.x+100,r.y+85,{steps:8});await page.mouse.up();data=await persisted();assert.equal(data.boards.find(b=>b.name==='測試概念圖').nodes[0].x,130);
  await click('[data-canvas="link"]');await page.locator('.node header').last().click();assert.equal((await persisted()).boards.find(b=>b.name==='測試概念圖').edges.length,1);check('Canvas nodes, editing, dragging and connections');
  const downloadPromise=page.waitForEvent('download');await click('[data-canvas="export"]');const download=await downloadPromise;await download.saveAs('test-results/canvas.png');assert(fs.statSync('test-results/canvas.png').size>1000);check('PNG download');
- await page.screenshot({path:'test-results/canvas-editor.png',fullPage:true});await click('[data-canvas="share"]');await page.locator('.detail-image').waitFor();assert(await page.locator('.detail-image').evaluate(img=>img.complete&&img.naturalWidth===1380));await close();await page.reload();assert((await persisted()).posts.some(p=>p.title==='測試概念圖'&&p.image));check('Canvas sharing and persistence');
- await page.setViewportSize({width:390,height:844});await click('[data-filter="all"]');await page.screenshot({path:'test-results/mobile.png',fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="decks"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="canvas"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));check('Mobile navigation and no page overflow in all sections');
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/canvas-editor.png',fullPage:true});await click('[data-canvas="share"]');await page.locator('.detail-image').waitFor();assert(await page.locator('.detail-image').evaluate(img=>img.complete&&img.naturalWidth===1380));await close();await page.reload();assert((await persisted()).posts.some(p=>p.title==='測試概念圖'&&p.image));check('Canvas sharing and persistence');
+ await page.setViewportSize({width:390,height:844});await click('[data-filter="all"]');await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/mobile.png',fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="decks"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="canvas"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));check('Mobile navigation and no page overflow in all sections');
  await page.getByRole('button',{name:'測試概念圖',exact:true}).click();await page.locator('.node header').last().click();await click('[data-canvas="remove"]');data=await persisted();assert.equal(data.boards.find(b=>b.name==='測試概念圖').nodes.length,1);assert.equal(data.boards.find(b=>b.name==='測試概念圖').edges.length,0);check('Delete node removes its connections');
  assert.deepEqual(errors,[]);check('No JavaScript runtime errors');
- } catch(e){await page.screenshot({path:'test-results/failure.png',fullPage:true});throw e;}
+ } catch(e){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/failure.png',fullPage:true});throw e;}
  finally {fs.writeFileSync('test-results/report.json',JSON.stringify({passed,errors},null,2));await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
 

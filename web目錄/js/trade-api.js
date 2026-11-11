@@ -1,6 +1,18 @@
 // W06: one boundary for timeout, HTTP errors, JSON parsing and API requests.
 const SESSION_KEY = 'playground-trade-demo-session';
 let memorySession;
+// W10: the CSRF token comes from api/auth/me (auth.js). It is kept in memory, never in storage.
+let csrfToken = '';
+let refreshCsrf = null;
+
+export function setCsrfToken(token, refresher) {
+  csrfToken = token || '';
+  if (refresher) refreshCsrf = refresher;
+}
+
+export function csrfHeaders() {
+  return csrfToken ? { 'X-CSRF-Token': csrfToken } : {};
+}
 
 export function demoSession() {
   if (memorySession) return memorySession;
@@ -18,7 +30,7 @@ export function demoSession() {
 }
 
 export class ApiError extends Error {
-  constructor(message, status = 0, errors = {}) { super(message); this.status = status; this.errors = errors; }
+  constructor(message, status = 0, errors = {}, code = '') { super(message); this.status = status; this.errors = errors; this.code = code; }
 }
 
 export async function fetchJson(url, options = {}, timeout = 12000) {
@@ -36,7 +48,7 @@ export async function fetchJson(url, options = {}, timeout = 12000) {
       const message = typeof data?.detail === 'string' ? data.detail
         : response.status === 422 ? '請確認必填欄位、文字長度與整數價格。'
           : `服務回應 HTTP ${response.status}，請稍後重試。`;
-      throw new ApiError(message, response.status, data.errors || {});
+      throw new ApiError(message, response.status, data?.errors || {}, typeof data?.code === 'string' ? data.code : '');
     }
     return data;
   } catch (error) {
@@ -46,13 +58,25 @@ export async function fetchJson(url, options = {}, timeout = 12000) {
   } finally { clearTimeout(timer); }
 }
 
-export async function tradeApi(path, { method = 'GET', body } = {}) {
-  // Relative URL preserves /student-id/ reverse-proxy deployment.
-  return fetchJson(`api/trade/${path}`, {
-    method, headers: { Accept: 'application/json', 'X-Demo-Session': demoSession(),
-      ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {})
-  });
+export async function tradeApi(path, { method = 'GET', body } = {}, retry = true) {
+  // Relative URL preserves /student-id/ reverse-proxy deployment. The session cookie is same-origin,
+  // so the browser attaches it automatically; writes also prove they come from this page (CSRF token).
+  try {
+    return await fetchJson(`api/trade/${path}`, {
+      method, credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'X-Demo-Session': demoSession(),
+        ...(method === 'GET' ? {} : csrfHeaders()),
+        ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+  } catch (error) {
+    // A token from an older session (e.g. another tab logged in again): refresh once, then retry.
+    if (retry && error.code === 'csrf' && refreshCsrf) {
+      await refreshCsrf();
+      return tradeApi(path, { method, body }, false);
+    }
+    throw error;
+  }
 }
 
 export async function findCards(query) {

@@ -164,3 +164,43 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; color: var(--text); 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* ── W04 page layout, revisited with W09 login (full-width header) ──────────
+   Header spans the page with the login on the right; sidebar + main below; footer spans again. */
+body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "sidebar" "main" "footer"; min-height: 100dvh; }
+.skip-link { position: fixed; top: .6rem; left: .6rem; z-index: 40; padding: .7rem 1rem; border-radius: .5rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.skip-link:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.topbar { grid-area: header; position: sticky; top: 0; z-index: 20; height: auto; min-height: 60px; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; padding: .55rem var(--space-2); background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar .brand { margin-right: auto; font-size: 15px; white-space: nowrap; }
+.topbar .breadcrumb { display: none; }
+.topbar .search { order: 10; flex: 1 1 100%; margin: 0; }
+.theme-toggle { display: inline-flex; align-items: center; gap: .35rem; }
+.theme-label { display: none; }
+.sidebar { grid-area: sidebar; }
+main { grid-area: main; width: 100%; min-width: 0; }
+.page-footer { grid-area: footer; margin: 2rem 0 0; padding: 1.25rem var(--space-2); border-top: 1px solid var(--border); background: var(--surface); color: var(--text-muted); }
+.page-footer span { color: var(--text-muted); }
+.aside-footer { color: var(--text-muted); }
+
+@media (min-width: 600px) {
+  .topbar .brand { margin-right: 0; }
+  .topbar .breadcrumb { display: block; }
+  .topbar .search { order: 0; flex: 1 1 14rem; max-width: 22rem; margin-left: auto; }
+  .theme-label { display: inline; }
+}
+
+@media (min-width: 900px) {
+  body { grid-template-columns: 246px minmax(0, 1fr); grid-template-areas: "header header" "sidebar main" "footer footer";
+    background: linear-gradient(to right, var(--surface) 245px, var(--border) 245px, var(--border) 246px, var(--page) 246px); }
+  .topbar { flex-wrap: nowrap; height: 68px; padding: 0 var(--space-3) 0 1.25rem; gap: .9rem; }
+  /* The brand takes the sidebar's width, so the breadcrumb lines up with the main column. */
+  .topbar .brand { flex: none; width: calc(246px - 1.25rem - .9rem); }
+  .sidebar { position: sticky; inset: auto; top: 68px; align-self: start; width: auto; height: calc(100dvh - 68px); padding: 1.5rem 1.25rem 1.25rem; }
+  .workspace { padding-top: 0; }
+  .page-footer { padding-inline: var(--space-3); }
+}
+
+@media (min-width: 1200px) {
+  .topbar { padding-right: 2.5rem; }
+  .page-footer { padding-inline: 2.5rem; }
+}

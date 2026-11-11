@@ -8,8 +8,17 @@ function node(tag, text) {
 }
 export function setupCourse(showView) {
   let generation = 0, summaryGeneration = 0, active = 1;
+  // W05 practice: the selected dashboard card / category gets is-selected and aria-pressed.
+  function markSelected() {
+    document.querySelectorAll('#overview-cards [data-category], #category-nav [data-category]').forEach(button => {
+      const selected = Number(button.dataset.category) === active;
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+  }
   async function detail(cid, name) {
     active = cid;
+    markSelected();
     const current = ++generation;
     $('#overview-table').replaceChildren();
     $('#overview-detail-title').textContent = name;
@@ -46,13 +55,16 @@ export function setupCourse(showView) {
       $('#overview-cards').replaceChildren(); $('#category-nav').replaceChildren();
       for (const item of data.items) {
         for (const target of ['#overview-cards', '#category-nav']) {
-          const button = node('button', `${item.name} · ${item.n}`);
+          // W07: reuse /api/root name + n for both the sidebar categories and the dashboard cards.
+          const button = node('button', '');
+          button.append(node('span', item.name), node(target === '#overview-cards' ? 'strong' : 'small', String(item.n)));
           button.type = 'button'; button.dataset.category = item.cid;
           button.addEventListener('click', () => { showView('overview', false); detail(item.cid, item.name); });
           $(target).append(button);
         }
       }
       $('#overview-summary-status').textContent = '統計來自目前的共用示範市場。';
+      markSelected();
       const selected = data.items.find(item => item.cid === active) || data.items[0];
       if (selected) await detail(selected.cid, selected.name);
     } catch (error) { if (current === summaryGeneration) $('#overview-summary-status').textContent = error.message; }

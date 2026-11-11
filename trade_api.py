@@ -1,4 +1,8 @@
-"""W06: JSON API for classroom demo listings and trade intentions (not orders)."""
+"""W06: JSON API for classroom demo listings and trade intentions (not orders).
+
+W09: when the browser has a login session, listings and requests belong to the account;
+without one they keep using the per-browser X-Demo-Session identity.
+"""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -7,7 +11,7 @@ import sqlite3
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -67,7 +71,7 @@ def session_key(value: str | None, required=True) -> str:
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
-def create_trade_router(database_path: Path) -> APIRouter:
+def create_trade_router(database_path: Path, auth=None) -> APIRouter:
     database_path = Path(database_path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -110,6 +114,22 @@ def create_trade_router(database_path: Path) -> APIRouter:
 
     router = APIRouter(prefix='/api/trade', tags=['Course demo trading'])
 
+    def owner_for(request, header_value, required=True, write=False):
+        """Signed-in account first (cookie session, CSRF-checked for writes), else the demo header."""
+        session = auth.session_from_request(request) if auth else None
+        if session:
+            if write:
+                auth.require_csrf(request, session)
+            return auth.owner_key(session.user_id)
+        return session_key(header_value, required)
+
+    if auth:
+        def remove_account_data(db, key):
+            db.execute('DELETE FROM requests WHERE owner_key = ? OR listing_id IN '
+                       '(SELECT id FROM listings WHERE owner_key = ?)', (key, key))
+            db.execute('DELETE FROM listings WHERE owner_key = ?', (key,))
+        auth.account_cleanups.append(remove_account_data)
+
     def public_listing(row, key):
         item = dict(row)
         owner = item.pop('owner_key')
@@ -117,15 +137,15 @@ def create_trade_router(database_path: Path) -> APIRouter:
                 'seller': '我的示範刊登' if owner == key else ('示範賣家' if owner == 'seed' else '示範玩家')}
 
     @router.get('/listings')
-    def list_listings(x_demo_session: SessionHeader = None):
-        key = session_key(x_demo_session, required=False)
+    def list_listings(request: Request, x_demo_session: SessionHeader = None):
+        key = owner_for(request, x_demo_session, required=False)
         with database() as db:
             rows = db.execute('SELECT * FROM listings ORDER BY created_at DESC, id').fetchall()
         return {'items': [public_listing(row, key) for row in rows], 'demo': True}
 
     @router.post('/listings', status_code=201)
-    def publish_listing(body: ListingInput, x_demo_session: SessionHeader = None):
-        key = session_key(x_demo_session)
+    def publish_listing(body: ListingInput, request: Request, x_demo_session: SessionHeader = None):
+        key = owner_for(request, x_demo_session, write=True)
         item = {'id': str(uuid4()), **body.model_dump(), 'owner_key': key,
                 'created_at': datetime.now(timezone.utc).isoformat()}
         with database() as db:
@@ -135,8 +155,8 @@ def create_trade_router(database_path: Path) -> APIRouter:
         return public_listing(item, key)
 
     @router.get('/requests')
-    def list_requests(x_demo_session: SessionHeader = None):
-        key = session_key(x_demo_session)
+    def list_requests(request: Request, x_demo_session: SessionHeader = None):
+        key = owner_for(request, x_demo_session)
         with database() as db:
             rows = db.execute('''SELECT r.id, r.listing_id, r.offer, r.message, r.status,
                 r.created_at, l.name, l.kind, l.price FROM requests r
@@ -145,8 +165,8 @@ def create_trade_router(database_path: Path) -> APIRouter:
         return {'items': [dict(row) for row in rows], 'demo': True}
 
     @router.post('/requests', status_code=201)
-    def submit_request(body: RequestInput, x_demo_session: SessionHeader = None):
-        key = session_key(x_demo_session)
+    def submit_request(body: RequestInput, request: Request, x_demo_session: SessionHeader = None):
+        key = owner_for(request, x_demo_session, write=True)
         with database() as db:
             listing = db.execute('SELECT * FROM listings WHERE id = ?', (body.listing_id,)).fetchone()
             if not listing:
@@ -167,13 +187,43 @@ def create_trade_router(database_path: Path) -> APIRouter:
         return {'id': request_id, 'status': 'pending', 'demo': True}
 
     @router.delete('/requests/{request_id}')
-    def cancel_request(request_id: str, x_demo_session: SessionHeader = None):
-        key = session_key(x_demo_session)
+    def cancel_request(request_id: str, request: Request, x_demo_session: SessionHeader = None):
+        key = owner_for(request, x_demo_session, write=True)
         with database() as db:
             row = db.execute('SELECT status FROM requests WHERE id = ? AND owner_key = ?', (request_id, key)).fetchone()
             if not row:
                 raise HTTPException(404, '找不到你的申請。')
             db.execute("UPDATE requests SET status = 'cancelled' WHERE id = ? AND owner_key = ?", (request_id, key))
         return {'id': request_id, 'status': 'cancelled'}
+
+    return router
+
+
+def create_member_router(database_path: Path, auth) -> APIRouter:
+    """W06/W07 member navigation: these endpoints answer 401 until the browser has a login session."""
+    database_path = Path(database_path)
+    router = APIRouter(prefix='/api/member', tags=['W09 member area'])
+
+    def rows(sql, parameters):
+        connection = sqlite3.connect(database_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            return connection.execute(sql, parameters).fetchall()
+        finally:
+            connection.close()
+
+    @router.get('/menu')
+    def member_menu(request: Request):
+        key = auth.owner_key(auth.require_session(request).user_id)
+        listings = rows('SELECT COUNT(*) FROM listings WHERE owner_key = ?', (key,))[0][0]
+        return {'items': [{'cid': 'my-listings', 'name': '我的刊登', 'n': listings},
+                          {'cid': 'account', 'name': '帳號與隱私', 'n': None}]}
+
+    @router.get('/listings')
+    def member_listings(request: Request):
+        key = auth.owner_key(auth.require_session(request).user_id)
+        found = rows('SELECT id, name, condition, kind, price, created_at FROM listings '
+                     'WHERE owner_key = ? ORDER BY created_at DESC, id', (key,))
+        return {'items': [dict(row) for row in found]}
 
     return router

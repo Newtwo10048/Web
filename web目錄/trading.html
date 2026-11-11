@@ -6,93 +6,310 @@
   <meta name="theme-color" content="#f5f5f2">
   <title>PLAYGROUND — 卡牌交易所</title>
   <link rel="stylesheet" href="css/trading.css">
+  <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="css/labs.css">
   <script type="module" src="js/trading.js"></script>
+  <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
+
+  <!-- W04 page layout: full-width header, sidebar + main, full-width footer. -->
+  <header class="site-header">
+    <div class="header-start">
+      <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
+      <span class="header-section">卡牌交易所</span>
+    </div>
+    <div class="header-actions">
+      <span class="demo-pill">課程示範</span>
+      <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
+      <div id="account-slot" class="account-slot" data-login-href="#auth" data-settings-href="#account"></div>
+    </div>
+  </header>
+
   <aside class="trade-sidebar" id="sidebar" aria-label="網站導覽">
-    <a class="brand" href="./"><span class="brand-mark">pg</span> PLAYGROUND</a>
-    <div class="workspace-label"><span class="live-dot"></span> CARD EXCHANGE <small>玩家的卡牌交易所</small></div>
-    <p class="nav-caption">探索與交換</p>
-    <nav class="trade-nav" aria-label="卡牌交易導覽">
-      <button type="button" data-view="market" aria-current="page"><span>▦</span> 交易市場 <small>01</small></button>
-      <button type="button" data-view="catalog"><span>⌕</span> 卡牌資料庫 <small>02</small></button>
-      <button type="button" data-view="overview"><span>▤</span> 市場總覽</button>
+    <p class="nav-caption" id="nav-market">探索市場</p>
+    <nav class="trade-nav" aria-labelledby="nav-market">
+      <button type="button" data-view="market" aria-current="page" data-preview="瀏覽所有示範刊登，搜尋、篩選與收藏"><span aria-hidden="true">▦</span> 交易市場</button>
+      <button type="button" data-view="catalog" data-preview="向 Scryfall 查詢真實卡牌資料（W06 外部 API）"><span aria-hidden="true">⌕</span> 卡牌資料庫</button>
+      <button type="button" data-view="overview" data-preview="W07 市場統計與分類列表"><span aria-hidden="true">▤</span> 市場總覽</button>
     </nav>
-    <nav id="category-nav" class="trade-nav" aria-label="公開市場分類"></nav>
-    <p class="nav-caption">會員功能 · 尚未登入</p>
-    <nav id="member-navigation" class="trade-nav" aria-label="登入後的會員功能"></nav>
-    <p class="nav-caption">課程練習 · 此瀏覽器示範</p>
-    <nav class="trade-nav" aria-label="示範個人工具">
-      <button type="button" data-view="registration"><span>＋</span> 會員表單練習</button>
-      <button type="button" data-view="favorites"><span>♡</span> 我的收藏 <small id="favorite-count">0</small></button>
-      <button type="button" data-view="requests"><span>⇄</span> 我的申請 <small>04</small></button>
+    <nav id="category-nav" class="trade-nav sub-nav" aria-label="公開市場分類"></nav>
+
+    <p class="nav-caption" id="nav-mine">我的交易 <small id="owner-hint">此瀏覽器</small></p>
+    <nav class="trade-nav" aria-labelledby="nav-mine">
+      <button type="button" data-view="favorites" data-preview="收藏存在這個瀏覽器的 LocalStorage"><span aria-hidden="true">♡</span> 我的收藏 <small id="favorite-count">0</small></button>
+      <button type="button" data-view="requests" data-preview="登入後顯示帳號的申請；未登入時顯示此瀏覽器的示範申請"><span aria-hidden="true">⇄</span> 我的申請</button>
     </nav>
-    <div class="sidebar-note"><span>從一張卡開始</span><strong>交換收藏，<br>發現新的可能。</strong><p>找到想要的卡牌，或讓手上的卡遇見下一位玩家。</p><button type="button" data-publish>＋ 刊登卡牌</button></div>
-    <a class="back-link" href="./">↗ 回到 PLAYGROUND 社群</a>
-    <div class="demo-profile"><span class="profile-icon">P</span><div><strong>示範玩家</strong><small>此瀏覽器專用 · 尚未登入</small></div></div>
+
+    <p class="nav-caption" id="nav-member">會員功能 <small id="member-caption">登入後顯示</small></p>
+    <nav id="member-navigation" class="trade-nav" aria-labelledby="nav-member"></nav>
+
+    <p class="nav-caption" id="nav-course">課程實作</p>
+    <nav class="trade-nav" aria-labelledby="nav-course">
+      <button type="button" data-view="registration" data-preview="W08 表單驗證與 XSS 安全輸出"><span aria-hidden="true">✎</span> W08 表單驗證</button>
+      <button type="button" data-view="auth" data-preview="W09 Google OAuth、示範登入與 JWT 實驗"><span aria-hidden="true">⚿</span> W09 登入與 Token</button>
+      <button type="button" data-view="cookies" data-preview="W10 Cookie、Storage 比較與 CSRF 測試"><span aria-hidden="true">◎</span> W10 Cookie 實驗室</button>
+    </nav>
+    <p id="nav-preview" class="nav-preview"></p>
+
+    <div class="sidebar-note"><strong>交換收藏，發現新的可能。</strong><p>找到想要的卡牌，或讓手上的卡遇見下一位玩家。</p><button type="button" data-publish>＋ 刊登卡牌</button></div>
+    <a class="back-link" href="./">← 回到 PLAYGROUND 社群</a>
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
-  <div class="trade-shell">
-    <header class="topbar">
-      <div class="topbar-left"><button id="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button><span class="breadcrumb">PLAYGROUND <span>/</span> <b id="view-label">交易市場</b></span></div>
-      <div class="topbar-actions"><span class="demo-pill">課程示範</span><button id="theme-toggle" type="button">☾ 深色模式</button></div>
-    </header>
-    <main id="main">
-      <section class="hero" aria-labelledby="hero-title">
-        <div><p class="eyebrow">COLLECT. CONNECT. EXCHANGE.</p><h1 id="hero-title">讓下一張好牌，<br>找到新主人。</h1><p class="hero-description">把收藏變成交流的起點。<br>尋找心儀的卡牌，讓每一次交換都有新的故事。</p><button class="primary" type="button" data-publish>＋ 刊登我的卡牌 <span>↗</span></button><span class="hero-footnote">本階段支援 Magic: The Gathering</span></div>
-        <div class="hero-art" aria-hidden="true"><span class="orbit-word">YOUR NEXT GREAT FIND</span><div class="art-card card-back"><small>EXCHANGE / 02</small><span>✧</span><b>NEW<br>POSSIBILITIES.</b></div><div class="art-card card-front"><small>COLLECT / 01</small><span>✳</span><b>ONE CARD.<br>NEW STORY.</b></div><span class="art-note">⇄ &nbsp; 每張卡，都有下一站</span></div>
-      </section>
-      <p class="demo-notice"><b>示範交易：</b>刊登與價格僅供課程練習；申請只記錄意向，不會付款、保留庫存或通知真實賣家。請勿輸入個人聯絡資料。</p>
-      <p id="storage-warning" class="notice error" hidden></p>
 
-      <section id="market-panel" aria-labelledby="market-title">
-        <div class="section-heading"><div><p class="eyebrow">THE MARKETPLACE</p><h2 id="market-title">探索交易市場</h2></div><button class="secondary" id="refresh-market" type="button">↻ 重新載入</button></div>
-        <div class="market-toolbar"><label class="search-label"><span>⌕</span><input id="market-search" type="search" placeholder="搜尋卡名、交換需求…" aria-label="搜尋市場刊登"></label><label>交易方式<select id="kind-filter"><option value="all">全部方式</option><option value="sale">出售</option><option value="exchange">交換</option></select></label><label>排序<select id="sort-filter"><option value="new">最新刊登</option><option value="price-low">價格由低到高</option></select></label></div>
-        <div class="results-meta"><p id="market-count" role="status">正在載入刊登…</p><span>所有金額皆為示範新臺幣</span></div>
-        <p id="market-status" class="notice" role="status" hidden></p>
-        <div id="listing-grid" class="listing-grid" aria-busy="true"></div>
-      </section>
+  <main id="main">
+    <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">交易市場</b></p>
+    <p id="storage-warning" class="notice error" hidden></p>
 
-      <section id="catalog-panel" aria-labelledby="catalog-title" hidden>
-        <div class="section-heading"><div><p class="eyebrow">DISCOVER YOUR NEXT CARD</p><h2 id="catalog-title">查詢真實卡牌資料</h2></div><a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">資料來源 Scryfall ↗</a></div>
-        <p class="section-description">輸入 Magic 的英文卡名，例如 Lightning Bolt 或 Island。查到的卡名可以帶入刊登表單；查詢結果不是市場上的待售卡牌。</p>
-        <form id="catalog-form" class="catalog-search"><label class="search-label"><span>⌕</span><input id="catalog-query" type="search" required minlength="2" maxlength="100" placeholder="輸入英文卡名，如 Lightning Bolt" aria-label="英文卡名"></label><button class="primary" type="submit">查詢卡牌</button></form>
-        <p id="catalog-status" class="notice" role="status">按下查詢後，會向 Scryfall 取得最新卡牌資料。</p>
-        <div id="catalog-results" class="catalog-grid" aria-busy="false"></div>
-        <p class="attribution">卡牌資料與圖片由 Scryfall 提供；Magic: The Gathering 屬於 Wizards of the Coast。PLAYGROUND 為非官方課程作品。</p>
-      </section>
+    <section id="hero" class="hero" aria-labelledby="hero-title">
+      <div><p class="eyebrow">COLLECT. CONNECT. EXCHANGE.</p><h1 id="hero-title">讓下一張好牌，<br>找到新主人。</h1><p class="hero-description">把收藏變成交流的起點。<br>尋找心儀的卡牌，讓每一次交換都有新的故事。</p><button class="primary" type="button" data-publish>＋ 刊登我的卡牌 <span aria-hidden="true">↗</span></button><span class="hero-footnote">本階段支援 Magic: The Gathering</span></div>
+      <div class="hero-art" aria-hidden="true"><span class="orbit-word">YOUR NEXT GREAT FIND</span><div class="art-card card-back"><small>EXCHANGE / 02</small><span>✧</span><b>NEW<br>POSSIBILITIES.</b></div><div class="art-card card-front"><small>COLLECT / 01</small><span>✳</span><b>ONE CARD.<br>NEW STORY.</b></div><span class="art-note">⇄ &nbsp; 每張卡，都有下一站</span></div>
+    </section>
+    <p id="demo-notice" class="demo-notice"><b>示範交易：</b>刊登與價格僅供課程練習；申請只記錄意向，不會付款、保留庫存或通知真實賣家。請勿輸入個人聯絡資料。</p>
 
-      <section id="requests-panel" aria-labelledby="requests-title" hidden>
-        <div class="section-heading"><div><p class="eyebrow">YOUR NEXT EXCHANGE</p><h2 id="requests-title">我的示範申請</h2></div><button class="secondary" id="refresh-requests" type="button">↻ 重新載入</button></div>
-        <p class="section-description">這裡只顯示此瀏覽器提出的申請。清除瀏覽器資料後無法找回；目前尚未提供正式會員與賣家審核。</p>
-        <p id="requests-status" class="notice" role="status" hidden></p>
-        <div id="request-list" class="request-list" aria-busy="false"></div>
-      </section>
-      <section id="overview-panel" aria-labelledby="overview-title" hidden>
-        <div class="section-heading"><div><p class="eyebrow">MARKET OVERVIEW</p><h2 id="overview-title">市場總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
-        <p id="overview-summary-status" role="status"></p>
-        <div id="overview-cards" class="overview-cards"></div>
-        <h3 id="overview-detail-title">全部刊登</h3>
-        <p id="overview-status" role="status"></p>
-        <p class="form-hint">小螢幕可左右滑動下方表格，查看全部四個欄位。</p>
-        <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="市場分類資料"></div>
-      </section>
-      <section id="registration-panel" aria-labelledby="registration-title" hidden>
-        <div class="section-heading"><div><p class="eyebrow">FORM PRACTICE</p><h2 id="registration-title">會員表單驗證練習</h2></div></div>
-        <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼；正式登入尚未開放。</p>
-        <form id="registration-form" class="registration-form">
-          <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
-          <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
-          <label>練習密碼<input id="registration-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="8–128 個字元"></label>
-          <button class="primary" type="submit">檢查表單</button>
-          <p id="registration-result" role="status"></p>
-        </form>
-      </section>
-      <footer class="footer"><span>PLAYGROUND © 2026</span><span>W07 API 導覽 · W08 表單驗證</span></footer>
-    </main>
-  </div>
+    <section id="market-panel" aria-labelledby="market-title">
+      <div class="section-heading"><div><p class="eyebrow">THE MARKETPLACE</p><h2 id="market-title">探索交易市場</h2></div><button class="secondary" id="refresh-market" type="button">↻ 重新載入</button></div>
+      <div class="market-toolbar"><label class="search-label"><span aria-hidden="true">⌕</span><input id="market-search" type="search" placeholder="搜尋卡名、交換需求…" aria-label="搜尋市場刊登"></label><label>交易方式<select id="kind-filter"><option value="all">全部方式</option><option value="sale">出售</option><option value="exchange">交換</option></select></label><label>排序<select id="sort-filter"><option value="new">最新刊登</option><option value="price-low">價格由低到高</option></select></label></div>
+      <div class="results-meta"><p id="market-count" role="status">正在載入刊登…</p><span>所有金額皆為示範新臺幣</span></div>
+      <p id="market-status" class="notice" role="status" hidden></p>
+      <div id="listing-grid" class="listing-grid" aria-busy="true"></div>
+    </section>
+
+    <section id="catalog-panel" aria-labelledby="catalog-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">DISCOVER YOUR NEXT CARD</p><h2 id="catalog-title">查詢真實卡牌資料</h2></div><a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">資料來源 Scryfall ↗</a></div>
+      <p class="section-description">輸入 Magic 的英文卡名，例如 Lightning Bolt 或 Island。查到的卡名可以帶入刊登表單；查詢結果不是市場上的待售卡牌。</p>
+      <form id="catalog-form" class="catalog-search"><label class="search-label"><span aria-hidden="true">⌕</span><input id="catalog-query" type="search" required minlength="2" maxlength="100" placeholder="輸入英文卡名，如 Lightning Bolt" aria-label="英文卡名"></label><button class="primary" type="submit">查詢卡牌</button></form>
+      <p id="catalog-status" class="notice" role="status">按下查詢後，會向 Scryfall 取得最新卡牌資料。</p>
+      <div id="catalog-results" class="catalog-grid" aria-busy="false"></div>
+      <p class="attribution">卡牌資料與圖片由 Scryfall 提供；Magic: The Gathering 屬於 Wizards of the Coast。PLAYGROUND 為非官方課程作品。</p>
+    </section>
+
+    <section id="requests-panel" aria-labelledby="requests-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">YOUR NEXT EXCHANGE</p><h2 id="requests-title">我的申請</h2></div><button class="secondary" id="refresh-requests" type="button">↻ 重新載入</button></div>
+      <p class="section-description" id="requests-description">這裡只顯示此瀏覽器提出的申請。清除瀏覽器資料後無法找回；登入後會改為顯示帳號的申請。</p>
+      <p id="requests-status" class="notice" role="status" hidden></p>
+      <div id="request-list" class="request-list" aria-busy="false"></div>
+    </section>
+
+    <section id="overview-panel" aria-labelledby="overview-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">MARKET OVERVIEW</p><h2 id="overview-title">市場總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
+      <p id="overview-summary-status" role="status"></p>
+      <div id="overview-cards" class="overview-cards"></div>
+      <h3 id="overview-detail-title">全部刊登</h3>
+      <p id="overview-status" role="status"></p>
+      <p class="form-hint">小螢幕可左右滑動下方表格，查看全部四個欄位。</p>
+      <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="市場分類資料"></div>
+    </section>
+
+    <section id="registration-panel" aria-labelledby="registration-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">W08 FORM PRACTICE</p><h2 id="registration-title">會員表單驗證練習</h2></div></div>
+      <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼。真正的登入請到「W09 登入與 Token」。</p>
+      <form id="registration-form" class="registration-form">
+        <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
+        <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
+        <label>練習密碼<input id="registration-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="8–128 個字元"></label>
+        <button class="primary" type="submit">檢查表單</button>
+        <p id="registration-result" role="status"></p>
+      </form>
+      <aside class="pdpa-review" aria-labelledby="pdpa-review-title">
+        <h3 id="pdpa-review-title">W09 個資檢查：這張表單需要哪些欄位？</h3>
+        <p>依《個人資料保護法》第 5 條的必要範圍原則，本站只用來瀏覽與交換卡牌：</p>
+        <ul>
+          <li><b>顯示名稱</b>：必要，用來在畫面上稱呼你；可用暱稱，不必是真名。</li>
+          <li><b>Email、密碼</b>：改用 Google 登入後就不需要由本站蒐集與保存，因此正式登入不採用這張表單。</li>
+          <li><b>不蒐集</b>：身分證字號、生日、電話、住址都與交換卡牌無關。</li>
+        </ul>
+        <p>依第 8 條，蒐集前要告知目的、資料類別、利用方式與你的權利；本站的告知內容在「帳號與隱私」。</p>
+      </aside>
+    </section>
+
+    <section id="auth-panel" aria-labelledby="auth-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">W09 OAUTH 2.0 · TOKEN</p><h2 id="auth-title">登入與 Token</h2></div></div>
+      <p class="section-description">Authentication 確認「你是誰」，Authorization 決定「你可以做什麼」。登入後伺服器建立 Session，瀏覽器只保存 HttpOnly Cookie；Token 實驗則示範伺服器不查 Session、只驗證簽章的 JWT。</p>
+      <p id="login-message" class="notice" role="status" hidden></p>
+      <div class="lab-grid">
+        <article class="lab-card" aria-labelledby="login-card-title">
+          <div id="login-box">
+            <h3 id="login-card-title">登入 PLAYGROUND</h3>
+            <a id="google-login" class="google-button" href="api/auth/google/login"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號登入</a>
+            <p id="google-hint" class="form-hint">正在確認伺服器是否已設定 Google OAuth…</p>
+            <p class="divider"><span>或使用課程示範登入</span></p>
+            <form id="login-form" class="stack-form">
+              <label>Email<input id="login-email" type="email" required maxlength="254" autocomplete="username" placeholder="learner@example.com"></label>
+              <label>密碼<input id="login-password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" placeholder="8–128 個字元的練習密碼"></label>
+              <button class="primary full-width" type="submit">示範登入</button>
+              <p id="login-error" class="notice error" role="alert" hidden></p>
+              <p class="form-hint">示範登入只檢查格式，不核對帳號，也不保存你輸入的 Email 與密碼；成功後會得到一個隨機的示範身分，登出時刪除。請勿輸入真實密碼。</p>
+            </form>
+          </div>
+          <div id="session-box" hidden>
+            <p class="status-pill">已登入</p>
+            <h3 id="session-name"></h3>
+            <dl id="session-facts" class="facts"></dl>
+            <p class="form-hint">Session ID 存在 HttpOnly Cookie：JavaScript 讀不到，但每次同源請求瀏覽器都會自動附上。</p>
+            <p class="code-line"><code>document.cookie</code> 目前讀到：<code id="visible-cookies"></code></p>
+            <div class="button-row"><button type="button" data-view="account">個人設定</button><button type="button" id="session-logout">登出</button></div>
+          </div>
+          <button class="text-button" type="button" data-toggle="privacy-short" aria-expanded="false" aria-controls="privacy-short">個資告知（個資法第 8 條）</button>
+          <div id="privacy-short" class="privacy-notice" hidden>
+            <p><b>蒐集者：</b>PLAYGROUND 課程專題（學號 112321008）。<b>目的：</b>會員登入與卡牌交換示範。</p>
+            <p><b>資料類別：</b>Google 登入時取得顯示名稱、Email、大頭貼網址；示範登入不保存你輸入的資料。</p>
+            <p><b>期間與方式：</b>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱保存到你刪除帳號為止。資料只在本站使用，不提供給第三方。</p>
+            <p><b>你的權利：</b>可在「帳號與隱私」查詢、更正顯示名稱或刪除帳號。不提供資料時仍可瀏覽市場，但無法使用會員功能。</p>
+          </div>
+        </article>
+
+        <article class="lab-card token-card" aria-labelledby="token-title">
+          <h3 id="token-title">Token 實驗：登入後的通行證</h3>
+          <p class="form-hint">按下「取得 Token」，伺服器簽發 5 分鐘有效的 JWT（HS256）。Token 只放在這個分頁的變數裡，重新整理就消失；沒有寫進 localStorage，避免被 XSS 讀走。</p>
+          <div class="button-row"><button id="token-issue" class="primary" type="button" disabled>取得 Token</button><span id="token-hint" class="form-hint">請先登入。</span></div>
+          <div id="token-output" hidden>
+            <p class="jwt" id="token-string" aria-label="JWT 內容"></p>
+            <div class="jwt-decoded">
+              <div><h4><span class="swatch header"></span>Header</h4><pre id="token-header"></pre></div>
+              <div><h4><span class="swatch payload"></span>Payload（任何人都能解碼）</h4><pre id="token-payload"></pre></div>
+            </div>
+            <p class="form-hint"><span class="swatch signature"></span>Signature：用伺服器密鑰簽章，改動 Payload 後簽章就對不上。<span id="token-expiry"></span></p>
+            <div class="button-row wrap">
+              <button type="button" data-token-test="valid">帶 Token 呼叫 API</button>
+              <button type="button" data-token-test="admin">呼叫管理員 API</button>
+              <button type="button" data-token-test="tampered">竄改 Token 後呼叫</button>
+              <button type="button" data-token-test="missing">不帶 Token 呼叫</button>
+            </div>
+          </div>
+          <ol id="token-log" class="result-log" aria-live="polite"></ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="account-panel" aria-labelledby="account-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">MEMBER · PRIVACY</p><h2 id="account-title">帳號與隱私</h2></div></div>
+      <p id="account-status" class="notice" role="status">正在確認登入狀態…</p>
+      <div id="account-content" class="lab-grid" hidden>
+        <article class="lab-card" aria-labelledby="account-data-title">
+          <h3 id="account-data-title">本站保存的資料（查詢權）</h3>
+          <div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">項目</th><th scope="col">內容</th><th scope="col">保存方式</th></tr></thead><tbody id="account-data"></tbody></table></div>
+        </article>
+        <article class="lab-card" aria-labelledby="profile-title">
+          <h3 id="profile-title">更正顯示名稱（更正權）</h3>
+          <form id="profile-form" class="stack-form">
+            <label>顯示名稱<input id="profile-display_name" required maxlength="30" autocomplete="nickname"></label>
+            <button class="primary" type="submit">儲存顯示名稱</button>
+            <p id="profile-result" role="status"></p>
+          </form>
+          <h3 class="danger-title">刪除帳號與資料（刪除權）</h3>
+          <p class="form-hint">會移除帳號、所有登入 Session、你的刊登與申請，無法復原。</p>
+          <button id="delete-account" class="danger" type="button">刪除我的帳號</button>
+        </article>
+        <article class="lab-card wide" aria-labelledby="notice-title">
+          <h3 id="notice-title">個人資料蒐集告知（個資法第 8 條）</h3>
+          <dl class="notice-list">
+            <dt>蒐集者</dt><dd>PLAYGROUND 課程專題（學號 112321008），僅供 Web Programming 課程展示。</dd>
+            <dt>蒐集目的</dt><dd>會員登入、保存你的卡牌刊登與交換申請。</dd>
+            <dt>資料類別</dt><dd>Google 登入：顯示名稱、Email、大頭貼網址，以及 Google 帳號識別碼（以雜湊保存）。示範登入：不保存你輸入的 Email 與密碼。</dd>
+            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與刊登保存到你刪除帳號為止。資料存放在課程伺服器，只在本站使用，不提供給第三方。</dd>
+            <dt>你的權利</dt><dd>依第 3 條，可查詢、閱覽、更正或請求刪除你的資料：本頁提供查詢、更正顯示名稱與刪除帳號。</dd>
+            <dt>不提供的影響</dt><dd>不登入仍可瀏覽市場、查卡牌與使用課程練習，但無法使用會員功能。</dd>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <section id="my-listings-panel" aria-labelledby="my-listings-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">MEMBER</p><h2 id="my-listings-title">我的刊登</h2></div><div class="button-row"><button class="secondary" id="refresh-my-listings" type="button">↻ 重新載入</button><button class="primary" type="button" data-publish>＋ 刊登卡牌</button></div></div>
+      <p class="section-description">登入期間發布的刊登屬於你的帳號。這份清單來自需要登入的 <code>GET api/member/listings</code>。</p>
+      <p id="my-listings-status" role="status"></p>
+      <div id="my-listings-table" class="table-scroll" tabindex="0" role="region" aria-label="我的刊登資料"></div>
+    </section>
+
+    <section id="cookie-panel" aria-labelledby="cookie-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">W10 SESSION · COOKIE</p><h2 id="cookie-title">Cookie 實驗室</h2></div></div>
+      <p class="section-description">HTTP 本身不記得你是誰。登入後，伺服器靠瀏覽器自動附上的 Session Cookie 認出同一位使用者；LocalStorage 與 SessionStorage 則不會自己送出去。</p>
+      <div class="lab-grid">
+        <article class="lab-card wide" aria-labelledby="storage-title">
+          <h3 id="storage-title">三種瀏覽器儲存比較</h3>
+          <form id="storage-form" class="storage-form">
+            <label>暱稱<input id="storage-nickname" required maxlength="20" autocomplete="off" placeholder="例如：卡牌新手"></label>
+            <div class="button-row wrap">
+              <button type="submit" data-store="local">存到 LocalStorage</button>
+              <button type="button" data-store="session">存到 SessionStorage</button>
+              <button type="button" data-store="cookie">存到 Cookie</button>
+              <button type="button" data-store="clear" class="secondary">全部清除</button>
+            </div>
+          </form>
+          <div class="table-scroll"><table class="data-table storage-table"><thead><tr><th scope="col">儲存方式</th><th scope="col">目前的值</th><th scope="col">重新整理後</th><th scope="col">開新分頁</th><th scope="col">自動送到伺服器</th><th scope="col">JavaScript 可讀</th></tr></thead><tbody id="storage-rows"></tbody></table></div>
+          <div class="button-row wrap"><button type="button" id="storage-reload">重新整理頁面</button><a class="button-link" href="trading.html#cookies" target="_blank" rel="noopener">在新分頁開啟</a><button type="button" id="storage-echo">伺服器收到什麼？</button></div>
+          <p id="storage-echo-result" class="notice" role="status" hidden></p>
+        </article>
+
+        <article class="lab-card" aria-labelledby="server-cookie-title">
+          <h3 id="server-cookie-title">FastAPI 回傳的 HttpOnly Cookie</h3>
+          <div class="button-row wrap">
+            <button type="button" data-cookie-lab="set">請伺服器設定 Cookie</button>
+            <button type="button" data-cookie-lab="read">用 JavaScript 讀取</button>
+            <button type="button" data-cookie-lab="echo">伺服器收到哪些 Cookie</button>
+            <button type="button" data-cookie-lab="delete" class="secondary">刪除測試 Cookie</button>
+          </div>
+          <pre id="set-cookie-output" class="code-block" hidden></pre>
+          <ol id="cookie-log" class="result-log" aria-live="polite"></ol>
+          <dl class="attribute-list">
+            <dt>HttpOnly</dt><dd>JavaScript 讀不到，但瀏覽器照樣會送給伺服器。</dd>
+            <dt>Secure</dt><dd>只走 HTTPS（localhost 例外）。</dd>
+            <dt>SameSite=Lax</dt><dd>跨站的 POST、fetch 不附帶；從別站點連結進來的一般導覽仍會附帶。</dd>
+            <dt>Path</dt><dd>只送到本站路徑，同一台主機上其他同學的網站收不到。</dd>
+            <dt>Max-Age</dt><dd>幾秒後失效；登出時以 Max-Age=0 刪除。</dd>
+            <dt>Domain</dt><dd>不設定，成為 Host-only Cookie，子網域收不到。</dd>
+          </dl>
+        </article>
+
+        <article class="lab-card" aria-labelledby="csrf-title">
+          <h3 id="csrf-title">CSRF 防護測試</h3>
+          <p class="form-hint">CSRF 不需要偷走 Cookie，只要誘使瀏覽器送出請求，Cookie 就會自動附上。本站因此要求會改資料的請求同時通過三道檢查：SameSite=Lax、X-CSRF-Token 與 Origin。</p>
+          <div class="button-row wrap">
+            <button type="button" data-csrf-test="missing">不帶 CSRF Token 送出</button>
+            <button type="button" data-csrf-test="valid">帶正確 CSRF Token 送出</button>
+          </div>
+          <p id="csrf-hint" class="form-hint">這兩個按鈕需要先登入。</p>
+          <ol id="csrf-log" class="result-log" aria-live="polite"></ol>
+        </article>
+
+        <article class="lab-card" aria-labelledby="policy-title">
+          <h3 id="policy-title">本站的 Session Cookie</h3>
+          <dl id="cookie-policy" class="facts"></dl>
+          <p id="cookie-path-warning" class="notice error" hidden></p>
+          <p class="form-hint">課程網站共用 demo.wke 主機，以反向代理分到各學號路徑。所以名稱加上學號前綴、Path 限定本站路徑、不設定 Domain，避免與其他同學的 Cookie 互相覆蓋或被送到別人的伺服器。</p>
+          <p class="form-hint"><code>__Host-</code> 前綴要求 Path=/，在共用主機上反而會把 Cookie 送給每個學號網站，所以只適合獨占整個主機時使用。</p>
+        </article>
+
+        <article class="lab-card" aria-labelledby="devtools-title">
+          <h3 id="devtools-title">用 DevTools 追蹤 Cookie</h3>
+          <button class="text-button" type="button" data-toggle="devtools-steps" aria-expanded="false" aria-controls="devtools-steps">顯示操作步驟</button>
+          <ol id="devtools-steps" class="steps" hidden>
+            <li>按 F12 → Application → Storage → Cookies，選本站網址，觀察 Name、Path、HttpOnly、Secure、SameSite。</li>
+            <li>切到 Network → Fetch/XHR，按上方「伺服器收到哪些 Cookie」。</li>
+            <li>點 <code>cookie-lab/echo</code> → Headers → Request Headers → Cookie，確認 HttpOnly Cookie 真的有送出。</li>
+            <li>登入後點 <code>auth/me</code>，比較 Request 的 Cookie 與 Response 的 JSON。</li>
+            <li>只觀察自己有權限測試的網站，也不要截圖或公開完整的 Session ID。</li>
+          </ol>
+        </article>
+
+        <article class="lab-card" aria-labelledby="public-pc-title">
+          <h3 id="public-pc-title">在公用電腦登入時</h3>
+          <ul class="checklist">
+            <li>先檢查瀏覽器擴充功能，留意可「讀取及變更所有網站資料」的項目。</li>
+            <li>使用無痕視窗，不勾選「記住我」，不儲存密碼。</li>
+            <li>用完按「登出」：本站會在伺服器刪除 Session，複製走的 Cookie 也會失效。</li>
+            <li>關閉所有無痕視窗。無痕模式只減少資料殘留，擋不住 Keylogger 或惡意程式。</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer"><span>PLAYGROUND © 2026 · Web Programming 課程專題</span><span>W04 版面 · W07 API · W08 表單 · W09 登入 · W10 Cookie</span></footer>
 
   <dialog id="detail-dialog" aria-labelledby="detail-title">
     <div class="dialog-heading"><span class="eyebrow">CARD DETAILS</span><button class="close-button" type="button" data-close="detail-dialog" aria-label="關閉卡牌詳情">×</button></div>
@@ -116,9 +333,16 @@
       <label id="wanted-label" hidden>想交換的卡牌<input id="listing-wanted" maxlength="100" placeholder="例如藍色法術卡"></label>
       <label>卡牌說明（選填）<textarea id="listing-description" maxlength="500" rows="3" placeholder="描述卡況或交換需求，勿填寫個人聯絡資料。"></textarea></label>
       <p id="listing-error" class="notice error" role="alert" hidden></p>
-      <p class="form-hint">遊戲：Magic: The Gathering。刊登內容會出現在共用的示範市場。</p>
+      <p class="form-hint" id="listing-owner-hint">遊戲：Magic: The Gathering。刊登內容會出現在共用的示範市場。</p>
       <button class="primary full-width" type="submit">發布示範刊登</button>
     </form>
+  </dialog>
+
+  <dialog id="confirm-delete-dialog" aria-labelledby="confirm-delete-title">
+    <h2 id="confirm-delete-title">刪除帳號與所有資料？</h2>
+    <p>帳號、登入 Session、你的刊登與申請都會刪除，無法復原。</p>
+    <p id="delete-error" class="notice error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" data-close="confirm-delete-dialog">取消</button><button type="button" class="danger" id="confirm-delete">確認刪除</button></div>
   </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
