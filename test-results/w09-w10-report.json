@@ -3,11 +3,11 @@
     "W04 layout: header and footer span the page; member area empty and 401 before login",
     "W09 Task 1/2: login validation, demo login, HttpOnly session cookie, member menu appears",
     "W09 JWT lab: 200 with token, 403 for role, 401 when tampered or missing; token not stored",
-    "W09 member area: listing published while signed in belongs to the account",
+    "W09 member area: a project created while signed in belongs to the account",
     "W09 PDPA: settings shows stored data, display name correction updates header as text",
     "W10 Task 1: LocalStorage, SessionStorage and Cookie behave differently across reload and tabs",
     "W10 Task 2/4: Set-Cookie attributes, HttpOnly hidden from JS but sent, CSRF 403 vs 200",
-    "Session cookie keeps the login across pages (community home shows the account)",
+    "Session cookie keeps the login across pages (design toolkit home shows the account)",
     "Logout: confirm dialog, server session deleted, cookie cleared; stateless JWT still valid until exp",
     "OAuth redirect results are explained and removed from the address bar",
     "Mobile: one-row header, drawer navigation, no horizontal overflow, no JavaScript errors"

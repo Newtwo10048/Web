@@ -1,4 +1,4 @@
-/* W09 login / token and W10 cookie lab components (trading.html). */
+/* W09 login / token and W10 cookie lab components (studio.html). */
 :root { --jwt-header:#ad472e; --jwt-payload:#6b4fa8; --jwt-signature:#1d7486; --code-bg:#f1f0eb; }
 :root[data-theme=dark] { --jwt-header:#f0a084; --jwt-payload:#c4b0f5; --jwt-signature:#7fd0e0; --code-bg:#1b1d22; }
 

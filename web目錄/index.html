@@ -1,24 +1,193 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f6f7f9"><title>PLAYGROUND — 玩出你的下一個想法</title><link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/w04.css"><link rel="stylesheet" href="css/account.css"><script src="js/app.js" defer></script><script src="js/theme.js" defer></script><script type="module" src="js/account-menu.js"></script></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>PLAYGROUND — 遊戲設計工具箱</title>
+
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/w04.css">
+  <link rel="stylesheet" href="css/account.css">
+
+  <script src="js/app.js" defer></script>
+  <script src="js/theme.js" defer></script>
+  <script type="module" src="js/account-menu.js"></script>
+</head>
 <body>
-<a class="skip-link" href="#main">跳到主要內容</a>
-<!-- W04 page layout: full-width header (login on the right), sidebar + main, full-width footer. -->
-<header class="topbar site-header"><a class="brand" href="#forum"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a><div class="breadcrumb">探索 <span>/</span> <b id="breadcrumb">社群論壇</b></div><label class="search"><span>⌕</span><input id="search" placeholder="搜尋討論、牌組與靈感…" aria-label="搜尋內容"><kbd>/</kbd></label><span class="prototype">PROTOTYPE</span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="切換色彩模式">☾ 深色模式</button><div id="account-slot" class="account-slot" data-login-href="trading.html#auth" data-settings-href="trading.html#account"></div></header>
-<aside class="sidebar" aria-label="網站導覽">
-<div class="workspace"><span>✦</span><div><strong>玩家的靈感基地</strong><small>PLAY · CREATE · CONNECT</small></div></div>
-<p class="nav-label">探索你的遊戲世界</p>
-<a class="nav-item" href="trading.html"><span>⇄</span> 卡牌交易所 <small>NEW</small></a>
-<nav aria-label="主要導覽"><button data-page="forum" class="nav-item active"><span>◫</span> 社群論壇 <small>01</small></button><button data-page="decks" class="nav-item"><span>▱</span> 卡牌與牌組 <small>02</small></button><button data-page="canvas" class="nav-item"><span>⌘</span> 靈感畫布 <small>03</small></button></nav>
-<p class="nav-label game-label">我的遊戲領域</p><div class="game-nav"><button data-game="A"><i class="a"></i> 遊戲 A <span>策略卡牌</span></button><button data-game="B"><i class="b"></i> 遊戲 B <span>奇幻冒險</span></button><button data-game="C"><i class="c"></i> 遊戲 C <span>沙盒創作</span></button></div>
-<div class="sidebar-note"><strong>好想法，值得被看見。 ↗</strong><p>從一張卡牌、一個點子開始，<br>和同好一起創造更多可能。</p><button data-page="canvas">開始創作 →</button></div>
-</aside>
-<main id="main">
-<section class="hero"><div class="hero-copy"><span class="eyebrow">● &nbsp; YOUR NEXT IDEA STARTS HERE</span><h1>玩在一起，<br>讓靈感不只停在想像<span>。</span></h1><p>交流攻略、打造牌組、實現你的遊戲點子。<br>這裡是玩家與創作者的共同基地。</p><button class="primary" id="hero-action">＋ 發起新討論</button><span class="hero-caption">每個好遊戲，都從交流開始。</span></div><div class="hero-art" aria-hidden="true"><div class="orbit one"></div><div class="orbit two"></div><span class="spark">✳</span><div class="art-card back-card"><span>IDEA / 03</span><div class="idea-shape">✳</div><b>MAKE IT<br>HAPPEN.</b></div><div class="art-card front-card"><span>PLAY / 01 &nbsp; ↗</span><div class="card-symbol">✧</div><b>THE NEXT<br>GREAT MOVE.</b><small>CREATE YOUR OWN RULES</small></div><div class="floating-label">✦ &nbsp; 靈感，正在連結中</div></div></section>
-<section class="quick-grid" aria-label="功能入口"><button data-page="forum"><span class="feature-icon orange">◫</span><div><strong>一起聊遊戲</strong><small>分享觀點，找到你的同好</small></div><span>↗</span></button><button data-page="decks"><span class="feature-icon violet">▱</span><div><strong>打造你的王牌</strong><small>收藏卡牌，組出無限可能</small></div><span>↗</span></button><button data-page="canvas"><span class="feature-icon green">⌘</span><div><strong>把點子畫出來</strong><small>自由構思，讓創意成形</small></div><span>↗</span></button></section>
-<div class="content-layout"><section class="main-content"><div class="section-heading"><div><span class="eyebrow muted" id="section-en">COMMUNITY</span><h2 id="section-title">社群論壇 <span>一起討論，發現新玩法</span></h2></div><button class="outline" id="create-button">＋ 發表文章</button></div><div class="filter-bar"><div class="tabs" aria-label="遊戲分類"><button data-filter="all" class="selected">全部領域</button><button data-filter="A">遊戲 A</button><button data-filter="B">遊戲 B</button><button data-filter="C">遊戲 C</button></div><select id="sort" aria-label="排序"><option value="popular">熱門優先</option><option value="new">最新發布</option></select></div><div id="content"></div></section>
-<aside class="rightbar"><section class="side-panel"><div class="panel-title"><h3>社群佈告欄</h3><span>↗</span></div><span class="mini-label">HELLO, PLAYER!</span><h4>歡迎來到 PLAYGROUND 👋</h4><p>不論你是攻略達人，還是腦洞大開的創作者，這裡都有你的位置。</p><div class="notice-footer">🟢 保持友善，讓交流更有趣</div></section><section class="side-panel"><div class="panel-title"><h3>探索遊戲領域</h3><span>◎</span></div><button class="domain" data-game="A"><span class="domain-icon a">A</span><span><b>遊戲 A</b><small>策略對決 · 牌組研究</small></span><span>→</span></button><button class="domain" data-game="B"><span class="domain-icon b">B</span><span><b>遊戲 B</b><small>世界探索 · 冒險故事</small></span><span>→</span></button><button class="domain" data-game="C"><span class="domain-icon c">C</span><span><b>遊戲 C</b><small>自由建造 · 創意實驗</small></span><span>→</span></button></section><section class="creator-note"><span>CREATOR'S CORNER</span><h3>下一個遊戲世界，<br>也許就從你開始。</h3><p>用靈感畫布，把腦中的想法<br>拼成看得見的藍圖。</p><button data-page="canvas">打開我的畫布 ↗</button><div class="note-decoration">✳</div></section><p class="aside-footer">PLAYGROUND © 2026<br>Made for players. Built for ideas.</p></aside></div>
-</main>
-<footer class="page-footer site-footer">一個讓遊戲與創意相遇的地方。<span>PLAY MORE. CREATE MORE.</span></footer>
-<dialog id="modal"><div class="modal-heading"><h2 id="modal-title"></h2><button id="close-modal" class="icon-button" aria-label="關閉">×</button></div><div id="modal-body"></div></dialog><div id="toast" role="status"></div>
-</body></html>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+
+  <!-- W04 page layout: full-width header (login on the right), sidebar + main, full-width footer. -->
+
+  <!-- ===== Header ===== -->
+  <header class="topbar site-header">
+    <a class="brand" href="#canvas"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a>
+    <div class="breadcrumb">工具箱 <span>/</span> <b id="breadcrumb">靈感畫布</b></div>
+    <label class="search">
+      <span>⌕</span>
+      <input id="search" placeholder="搜尋畫布、卡牌與牌組…" aria-label="搜尋內容">
+      <kbd>/</kbd>
+    </label>
+    <span class="prototype">PROTOTYPE</span>
+    <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切換色彩模式">☾ 深色模式</button>
+    <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
+  </header>
+
+  <!-- ===== Sidebar ===== -->
+  <aside class="sidebar" aria-label="網站導覽">
+    <div class="workspace">
+      <span>✦</span>
+      <div>
+        <strong>遊戲設計工具箱</strong>
+        <small>IDEA · DESIGN · PROTOTYPE</small>
+      </div>
+    </div>
+
+    <p class="nav-label">設計工具</p>
+    <nav aria-label="主要導覽">
+      <button data-page="canvas" class="nav-item active"><span>⌘</span> 靈感畫布 <small>01</small></button>
+      <button data-page="decks" class="nav-item"><span>▱</span> 卡牌與牌組 <small>02</small></button>
+      <a class="nav-item" href="studio.html"><span>✎</span> 設計工作室 <small>↗</small></a>
+    </nav>
+
+    <p class="nav-label game-label">我的遊戲</p>
+    <div class="game-nav">
+      <button data-game="A"><i class="a"></i> 遊戲 A <span>策略卡牌</span></button>
+      <button data-game="B"><i class="b"></i> 遊戲 B <span>奇幻冒險</span></button>
+      <button data-game="C"><i class="c"></i> 遊戲 C <span>沙盒創作</span></button>
+    </div>
+
+    <div class="sidebar-note">
+      <strong>先畫出來，再做出來。 ↗</strong>
+      <p>從一個點子、一張卡牌開始，<br>一步步整理成可以試玩的原型。</p>
+      <button data-page="canvas">開始創作 →</button>
+    </div>
+  </aside>
+
+  <!-- ===== Main ===== -->
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow">● &nbsp; GAME DESIGN TOOLKIT</span>
+        <h1>把遊戲點子，<br>變成看得見的設計<span>。</span></h1>
+        <p>用靈感畫布整理世界觀與玩法，用卡牌工具調整數值與牌組。<br>資料保存在你的瀏覽器，隨時回來接著做。</p>
+        <button class="primary" id="hero-action">＋ 新建靈感畫布</button>
+        <span class="hero-caption">每個好遊戲，都從一張草圖開始。</span>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit one"></div>
+        <div class="orbit two"></div>
+        <span class="spark">✳</span>
+        <div class="art-card back-card">
+          <span>IDEA / 03</span>
+          <div class="idea-shape">✳</div>
+          <b>MAKE IT<br>HAPPEN.</b>
+        </div>
+        <div class="art-card front-card">
+          <span>PLAY / 01 &nbsp; ↗</span>
+          <div class="card-symbol">✧</div>
+          <b>THE NEXT<br>GREAT MOVE.</b>
+          <small>CREATE YOUR OWN RULES</small>
+        </div>
+        <div class="floating-label">✦ &nbsp; 構想 → 原型 → 試玩</div>
+      </div>
+    </section>
+
+    <!-- Quick entry -->
+    <section class="quick-grid" aria-label="功能入口">
+      <button data-page="canvas">
+        <span class="feature-icon green">⌘</span>
+        <div><strong>把點子畫出來</strong><small>概念節點、便利貼與連線</small></div>
+        <span>↗</span>
+      </button>
+      <button data-page="decks">
+        <span class="feature-icon violet">▱</span>
+        <div><strong>設計卡牌與牌組</strong><small>調整費用、類型與張數</small></div>
+        <span>↗</span>
+      </button>
+      <button data-href="studio.html">
+        <span class="feature-icon orange">✎</span>
+        <div><strong>追蹤設計進度</strong><small>從構想、原型到試玩測試</small></div>
+        <span>↗</span>
+      </button>
+    </section>
+
+    <div class="content-layout">
+      <!-- Main content -->
+      <section class="main-content">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow muted" id="section-en">IDEA BOARD</span>
+            <h2 id="section-title">靈感畫布 <span>把遊戲想法，連成一個世界</span></h2>
+          </div>
+          <button class="outline" id="create-button">＋ 新建畫布</button>
+        </div>
+        <div class="filter-bar">
+          <div class="tabs" aria-label="遊戲分類">
+            <button data-filter="all" class="selected">全部遊戲</button>
+            <button data-filter="A">遊戲 A</button>
+            <button data-filter="B">遊戲 B</button>
+            <button data-filter="C">遊戲 C</button>
+          </div>
+        </div>
+        <div id="content"></div>
+      </section>
+
+      <!-- Right bar -->
+      <aside class="rightbar">
+        <section class="side-panel">
+          <div class="panel-title"><h3>設計流程</h3><span>↗</span></div>
+          <span class="mini-label">HELLO, DESIGNER!</span>
+          <h4>從構想到可試玩的原型</h4>
+          <p>1. 在靈感畫布寫下核心玩法與世界觀。<br>2. 用卡牌工具定出費用、類型與牌組張數。<br>3. 到設計工作室記錄專案目前的進度。</p>
+          <div class="notice-footer"><a href="studio.html">✎ 前往設計工作室 →</a></div>
+        </section>
+
+        <section class="side-panel">
+          <div class="panel-title"><h3>我的遊戲</h3><span>◎</span></div>
+          <button class="domain" data-game="A">
+            <span class="domain-icon a">A</span>
+            <span><b>遊戲 A</b><small>策略對決 · 牌組研究</small></span>
+            <span>→</span>
+          </button>
+          <button class="domain" data-game="B">
+            <span class="domain-icon b">B</span>
+            <span><b>遊戲 B</b><small>世界探索 · 冒險故事</small></span>
+            <span>→</span>
+          </button>
+          <button class="domain" data-game="C">
+            <span class="domain-icon c">C</span>
+            <span><b>遊戲 C</b><small>自由建造 · 創意實驗</small></span>
+            <span>→</span>
+          </button>
+        </section>
+
+        <section class="creator-note">
+          <span>CREATOR'S CORNER</span>
+          <h3>下一個遊戲世界，<br>先從一張草圖開始。</h3>
+          <p>用靈感畫布，把腦中的想法<br>拼成看得見的藍圖。</p>
+          <button data-page="canvas">打開我的畫布 ↗</button>
+          <div class="note-decoration">✳</div>
+        </section>
+
+        <p class="aside-footer">PLAYGROUND © 2026<br>Tools for game designers.</p>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ===== Footer ===== -->
+  <footer class="page-footer site-footer">輔助遊戲設計的工具箱。<span>SKETCH. BUILD. PLAYTEST.</span></footer>
+
+  <!-- ===== Modal & Toast ===== -->
+  <dialog id="modal">
+    <div class="modal-heading">
+      <h2 id="modal-title"></h2>
+      <button id="close-modal" class="icon-button" aria-label="關閉">×</button>
+    </div>
+    <div id="modal-body"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

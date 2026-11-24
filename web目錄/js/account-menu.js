@@ -87,7 +87,7 @@ function render(state) {
   if (state.status !== 'signed-in') {
     const link = element('a', 'login-link', '登入');
     link.id = 'login-link';
-    link.href = slot.dataset.loginHref || 'trading.html#auth';
+    link.href = slot.dataset.loginHref || 'studio.html#auth';
     if (state.status === 'error') link.title = '暫時無法確認登入狀態，可再試一次';
     slot.replaceChildren(link);
     return;
@@ -109,7 +109,7 @@ function render(state) {
   info.append(element('strong', '', user.name), element('small', '', providerLabel(user)),
     element('small', '', user.email || '示範身分，未驗證 Email'));
   const settings = element('a', 'menu-item', '個人設定');
-  settings.href = slot.dataset.settingsHref || 'trading.html#account';
+  settings.href = slot.dataset.settingsHref || 'studio.html#account';
   settings.addEventListener('click', () => setMenu(false));
   const out = element('button', 'menu-item', '登出');
   out.type = 'button';

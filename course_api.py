@@ -36,15 +36,16 @@ class RegistrationCheck(BaseModel):
 
 
 def create_course_router(path):
+    """W07: public summary of the design projects (no login), read by the sidebar and the dashboard cards."""
     router = APIRouter()
-    categories = [(1, '全部刊登', None), (2, '出售卡牌', 'sale'), (3, '交換卡牌', 'exchange')]
+    categories = [(1, '全部專案', None), (2, '卡牌遊戲', 'card'), (3, '桌上遊戲', 'board'), (4, '電子遊戲', 'video')]
 
     @router.get('/api/root')
     def summaries():
         with closing(sqlite3.connect(path)) as db:
             return {'items': [dict(cid=cid, name=name, n=db.execute(
-                'SELECT COUNT(*) FROM listings WHERE (? IS NULL OR kind = ?)', (kind, kind)
-            ).fetchone()[0]) for cid, name, kind in categories]}
+                'SELECT COUNT(*) FROM projects WHERE (? IS NULL OR genre = ?)', (genre, genre)
+            ).fetchone()[0]) for cid, name, genre in categories]}
 
     @router.get('/api/root/co/{cid}')
     def category(cid: int):
@@ -53,7 +54,9 @@ def create_course_router(path):
             raise HTTPException(404, '找不到此分類。')
         with closing(sqlite3.connect(path)) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute('SELECT name, condition, kind, price FROM listings WHERE (? IS NULL OR kind = ?) ORDER BY created_at DESC, id', (selected[2], selected[2])).fetchall()
+            # Exactly the four public columns; the summary and the owner stay private.
+            rows = db.execute('SELECT name, genre, stage, updated_at FROM projects WHERE (? IS NULL OR genre = ?) '
+                              'ORDER BY updated_at DESC, id', (selected[2], selected[2])).fetchall()
             return {'items': [dict(row) for row in rows]}
 
     @router.post('/api/forms/registration-check')

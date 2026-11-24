@@ -1,9 +1,9 @@
 {
   "scripts": {
     "dev": "python -m uvicorn server:app --reload --host 127.0.0.1 --port 7777",
-    "check": "node --check web目錄/js/app.js && node --check web目錄/js/theme.js && node --check web目錄/js/trading.js && node --check web目錄/js/trade-api.js && node --check web目錄/js/course-progress.js && node --check web目錄/js/form-validation.js && node --check web目錄/js/auth.js && node --check web目錄/js/account-menu.js && node --check web目錄/js/lab-tools.js && node --check web目錄/js/member.js && node --check web目錄/js/w09-auth.js && node --check web目錄/js/w10-cookie-lab.js",
+    "check": "node --check web目錄/js/app.js && node --check web目錄/js/theme.js && node --check web目錄/js/studio.js && node --check web目錄/js/api.js && node --check web目錄/js/projects.js && node --check web目錄/js/course-progress.js && node --check web目錄/js/form-validation.js && node --check web目錄/js/auth.js && node --check web目錄/js/account-menu.js && node --check web目錄/js/lab-tools.js && node --check web目錄/js/member.js && node --check web目錄/js/w09-auth.js && node --check web目錄/js/w10-cookie-lab.js && node --check web目錄/js/preview.js",
     "test": "python -m unittest discover -s tests -p test_*.py -v",
-    "test:trading": "node tests/trading.cjs",
+    "test:studio": "node tests/studio.cjs",
     "test:auth": "node tests/w09-w10.cjs"
   },
   "dependencies": {

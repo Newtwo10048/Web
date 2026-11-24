@@ -21,7 +21,6 @@ from server import create_app
 SECRET = b'test-secret-for-hs256-signing-0123456789'
 COOKIE = 's112321008_playground_session'
 LOGIN = {'email': 'learner@example.com', 'password': 'practice-only-123'}
-BOB = {'X-Demo-Session': '22222222-2222-4222-8222-222222222222'}
 
 
 def b64(data):
@@ -147,31 +146,24 @@ class SessionCookieTest(AuthTestCase):
         with TestClient(self.app, base_url='https://testserver') as anonymous:
             self.assertEqual(anonymous.post('/api/auth/csrf-check').status_code, 401)
 
-    def test_member_area_requires_login_and_trade_writes_need_csrf(self):
-        for path in ('/api/member/menu', '/api/member/listings'):
+    def test_member_area_requires_login_and_project_writes_need_csrf(self):
+        for path in ('/api/member/menu', '/api/member/projects'):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 401)
             self.assertEqual(response.json()['code'], 'login_required')
         csrf = self.login()
-        listing = {'name': 'Account Card', 'condition': '近全新', 'kind': 'sale', 'price': 30}
-        blocked = self.client.post('/api/trade/listings', json=listing)
+        project = {'name': 'Account Project', 'genre': 'card'}
+        blocked = self.client.post('/api/projects', json=project)
         self.assertEqual(blocked.status_code, 403)
         self.assertEqual(blocked.json()['code'], 'csrf')
-        created = self.client.post('/api/trade/listings', json=listing, headers={'X-CSRF-Token': csrf})
+        created = self.client.post('/api/projects', json=project, headers={'X-CSRF-Token': csrf})
         self.assertEqual(created.status_code, 201)
-        self.assertTrue(created.json()['is_mine'])
         menu = self.client.get('/api/member/menu').json()['items']
-        self.assertEqual([(item['cid'], item['n']) for item in menu], [('my-listings', 1), ('account', None)])
-        self.assertEqual([row['name'] for row in self.client.get('/api/member/listings').json()['items']], ['Account Card'])
-        # The account replaces the browser demo header: no X-Demo-Session needed while signed in.
-        self.assertEqual(self.client.get('/api/trade/requests').status_code, 200)
-        self.assertEqual(self.client.post('/api/trade/requests', json={'listing_id': 'demo-1'},
-                                          headers={'X-CSRF-Token': csrf}).status_code, 201)
-        self.assertEqual(len(self.client.get('/api/trade/requests').json()['items']), 1)
-        with TestClient(self.app, base_url='https://testserver') as bob:
-            mine = [row for row in bob.get('/api/trade/listings', headers=BOB).json()['items'] if row['name'] == 'Account Card']
-            self.assertFalse(mine[0]['is_mine'])
-            self.assertEqual(bob.get('/api/trade/requests', headers=BOB).json()['items'], [])
+        self.assertEqual([(item['cid'], item['n']) for item in menu], [('my-projects', 1), ('account', None)])
+        self.assertEqual([row['name'] for row in self.client.get('/api/member/projects').json()['items']], ['Account Project'])
+        with TestClient(self.app, base_url='https://testserver') as anonymous:
+            self.assertEqual(anonymous.get('/api/member/projects').status_code, 401)
+            self.assertEqual(anonymous.post('/api/projects', json=project).status_code, 401)
 
     def test_profile_correction_and_account_deletion(self):
         csrf = self.login()
@@ -183,11 +175,8 @@ class SessionCookieTest(AuthTestCase):
         renamed = self.client.patch('/api/auth/profile', json={'display_name': '  卡牌同學  '}, headers={'X-CSRF-Token': csrf})
         self.assertEqual(renamed.json()['name'], '卡牌同學')
         self.assertEqual(self.client.get('/api/auth/me').json()['name'], '卡牌同學')
-        listing = self.client.post('/api/trade/listings', headers={'X-CSRF-Token': csrf}, json={
-            'name': 'Delete Me', 'condition': '近全新', 'kind': 'sale', 'price': 10}).json()
-        with TestClient(self.app, base_url='https://testserver') as bob:
-            self.assertEqual(bob.post('/api/trade/requests', headers=BOB, json={'listing_id': listing['id']}).status_code, 201)
-        self.client.post('/api/trade/requests', json={'listing_id': 'demo-1'}, headers={'X-CSRF-Token': csrf})
+        self.assertEqual(self.client.post('/api/projects', headers={'X-CSRF-Token': csrf}, json={
+            'name': 'Delete Me', 'genre': 'board'}).status_code, 201)
         self.assertEqual(self.client.delete('/api/auth/account').status_code, 403)
         deleted = self.client.delete('/api/auth/account', headers={'X-CSRF-Token': csrf})
         self.assertEqual(deleted.status_code, 200)
@@ -195,8 +184,8 @@ class SessionCookieTest(AuthTestCase):
         self.assertEqual(self.client.get('/api/auth/me').status_code, 401)
         self.assertEqual(self.query('SELECT COUNT(*) FROM users')[0][0], 0)
         self.assertEqual(self.query('SELECT COUNT(*) FROM sessions')[0][0], 0)
-        self.assertEqual(self.query("SELECT COUNT(*) FROM listings WHERE name = 'Delete Me'")[0][0], 0)
-        self.assertEqual(self.query('SELECT COUNT(*) FROM requests')[0][0], 0)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM projects WHERE name = 'Delete Me'")[0][0], 0)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM projects WHERE owner_key = 'seed'")[0][0], 6)
 
     def test_config_reports_the_cookie_policy(self):
         data = self.client.get('/api/auth/config').json()
@@ -300,7 +289,7 @@ class GoogleOAuthTest(AuthTestCase):
         response = self.callback(params)
         self.assertEqual(response.status_code, 303)
         target = urljoin('https://demo.example/s112321008/api/auth/google/callback', response.headers['location'])
-        self.assertEqual(target, 'https://demo.example/s112321008/trading.html?login=google#auth')
+        self.assertEqual(target, 'https://demo.example/s112321008/studio.html?login=google#auth')
         cookies = response.headers.get_list('set-cookie')
         self.assertTrue(any(c.startswith(f'{COOKIE}=') and 'Path=/s112321008/' in c and 'HttpOnly' in c for c in cookies))
         code, verifier, redirect_uri = self.exchanges[0]
@@ -345,7 +334,7 @@ class GoogleNotConfiguredTest(AuthTestCase):
     def test_login_redirects_back_with_a_readable_error(self):
         response = self.client.get('/api/auth/google/login', follow_redirects=False)
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers['location'], '../../../trading.html?login_error=google_not_configured#auth')
+        self.assertEqual(response.headers['location'], '../../../studio.html?login_error=google_not_configured#auth')
 
 
 class CookieLabTest(AuthTestCase):

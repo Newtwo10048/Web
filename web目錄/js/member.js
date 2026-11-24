@@ -1,16 +1,16 @@
-// W06/W07 member navigation and W09 personal-data rights (查詢、更正、刪除).
+// W07 member navigation and W09 personal-data rights (查詢、更正、刪除).
 // Every request here needs the login session: the API answers 401 otherwise.
-import { authJson, authState, deleteAccount, onAuthChange, providerLabel, refreshAuth, updateProfile } from './auth.js';
+import { authJson, authState, deleteAccount, onAuthChange, providerLabel, updateProfile } from './auth.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
 import { $, element, formatTime } from './lab-tools.js';
 
 const MEMBER_VIEWS = {
-  'my-listings': { icon: '▣', preview: '登入期間發布的刊登' },
+  'my-projects': { icon: '▣', preview: '建立、編輯與刪除你的設計專案' },
   account: { icon: '⚙', preview: '查詢、更正或刪除本站保存的個人資料' }
 };
 
 export function setupMember({ notify, currentView }) {
-  let menuGeneration = 0, listingGeneration = 0;
+  let menuGeneration = 0;
   const profileForm = $('#profile-form');
   prepareForm(profileForm);
 
@@ -77,48 +77,6 @@ export function setupMember({ notify, currentView }) {
     if (document.activeElement !== input) input.value = user.name;
   }
 
-  async function showMyListings() {
-    const generation = ++listingGeneration;
-    const table = $('#my-listings-table');
-    const status = $('#my-listings-status');
-    if (authState().status === 'unknown') await refreshAuth();
-    if (authState().status !== 'signed-in') {
-      table.replaceChildren();
-      status.textContent = '登入後才能查看「我的刊登」。';
-      return;
-    }
-    status.textContent = '正在載入我的刊登…';
-    table.setAttribute('aria-busy', 'true');
-    try {
-      const data = await authJson('api/member/listings');
-      if (generation !== listingGeneration) return;
-      if (!Array.isArray(data?.items)) throw new Error('刊登資料格式有誤。');
-      const grid = element('table');
-      const head = element('tr');
-      ['卡牌名稱', '卡況', '交易方式', '示範售價', '刊登時間'].forEach(label => {
-        const cell = element('th', '', label);
-        cell.scope = 'col';
-        head.append(cell);
-      });
-      const thead = element('thead');
-      thead.append(head);
-      const body = element('tbody');
-      data.items.forEach(item => {
-        const row = element('tr');
-        [item.name, item.condition, item.kind === 'sale' ? '出售' : '交換', item.kind === 'sale' ? `NT$ ${item.price}` : '—', formatTime(item.created_at)]
-          .forEach(value => row.append(element('td', '', value)));
-        body.append(row);
-      });
-      grid.append(thead, body);
-      table.replaceChildren(...(data.items.length ? [grid] : []));
-      status.textContent = data.items.length ? `${data.items.length} 筆刊登屬於你的帳號。` : '還沒有刊登。按「＋ 刊登卡牌」發布第一張。';
-    } catch (error) {
-      if (generation === listingGeneration) status.textContent = error.message;
-    } finally {
-      if (generation === listingGeneration) table.setAttribute('aria-busy', 'false');
-    }
-  }
-
   profileForm.addEventListener('submit', async event => {
     event.preventDefault();
     const submit = profileForm.querySelector('button[type=submit]');
@@ -146,7 +104,7 @@ export function setupMember({ notify, currentView }) {
     button.disabled = true;
     try {
       await deleteAccount();
-      location.hash = 'market';
+      location.hash = 'overview';
       location.reload();
     } catch (error) {
       button.disabled = false;
@@ -158,7 +116,6 @@ export function setupMember({ notify, currentView }) {
   onAuthChange(state => {
     refreshMenu();
     renderAccount(state);
-    if (currentView() === 'my-listings') showMyListings();
   });
-  return { refreshMenu, showMyListings, showAccount: () => renderAccount(authState()) };
+  return { refreshMenu, showAccount: () => renderAccount(authState()) };
 }

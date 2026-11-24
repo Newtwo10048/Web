@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f5f2">
-  <title>PLAYGROUND — 卡牌交易所</title>
-  <link rel="stylesheet" href="css/trading.css">
+  <title>PLAYGROUND — 設計工作室</title>
+  <link rel="stylesheet" href="css/studio.css">
   <link rel="stylesheet" href="css/account.css">
   <link rel="stylesheet" href="css/labs.css">
-  <script type="module" src="js/trading.js"></script>
+  <script type="module" src="js/studio.js"></script>
   <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
 </head>
@@ -20,88 +20,64 @@
     <div class="header-start">
       <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
       <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
-      <span class="header-section">卡牌交易所</span>
+      <span class="header-section">設計工作室</span>
     </div>
     <div class="header-actions">
       <span class="demo-pill">課程示範</span>
+      <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
       <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
       <div id="account-slot" class="account-slot" data-login-href="#auth" data-settings-href="#account"></div>
     </div>
   </header>
 
-  <aside class="trade-sidebar" id="sidebar" aria-label="網站導覽">
-    <p class="nav-caption" id="nav-market">探索市場</p>
-    <nav class="trade-nav" aria-labelledby="nav-market">
-      <button type="button" data-view="market" aria-current="page" data-preview="瀏覽所有示範刊登，搜尋、篩選與收藏"><span aria-hidden="true">▦</span> 交易市場</button>
-      <button type="button" data-view="catalog" data-preview="向 Scryfall 查詢真實卡牌資料（W06 外部 API）"><span aria-hidden="true">⌕</span> 卡牌資料庫</button>
-      <button type="button" data-view="overview" data-preview="W07 市場統計與分類列表"><span aria-hidden="true">▤</span> 市場總覽</button>
-    </nav>
-    <nav id="category-nav" class="trade-nav sub-nav" aria-label="公開市場分類"></nav>
 
-    <p class="nav-caption" id="nav-mine">我的交易 <small id="owner-hint">此瀏覽器</small></p>
-    <nav class="trade-nav" aria-labelledby="nav-mine">
-      <button type="button" data-view="favorites" data-preview="收藏存在這個瀏覽器的 LocalStorage"><span aria-hidden="true">♡</span> 我的收藏 <small id="favorite-count">0</small></button>
-      <button type="button" data-view="requests" data-preview="登入後顯示帳號的申請；未登入時顯示此瀏覽器的示範申請"><span aria-hidden="true">⇄</span> 我的申請</button>
+  <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽">
+    <p class="nav-caption" id="nav-explore">探索專案 <small>不必登入</small></p>
+    <nav class="studio-nav" aria-labelledby="nav-explore">
+      <button type="button" data-view="overview" aria-current="page" data-preview="W07：依類型統計所有公開專案，點分類看列表"><span aria-hidden="true">▤</span> 專案總覽</button>
     </nav>
+    <nav id="category-nav" class="studio-nav sub-nav" aria-label="專案類型"></nav>
 
     <p class="nav-caption" id="nav-member">會員功能 <small id="member-caption">登入後顯示</small></p>
-    <nav id="member-navigation" class="trade-nav" aria-labelledby="nav-member"></nav>
+    <nav id="member-navigation" class="studio-nav" aria-labelledby="nav-member"></nav>
 
     <p class="nav-caption" id="nav-course">課程實作</p>
-    <nav class="trade-nav" aria-labelledby="nav-course">
+    <nav class="studio-nav" aria-labelledby="nav-course">
       <button type="button" data-view="registration" data-preview="W08 表單驗證與 XSS 安全輸出"><span aria-hidden="true">✎</span> W08 表單驗證</button>
       <button type="button" data-view="auth" data-preview="W09 Google OAuth、示範登入與 JWT 實驗"><span aria-hidden="true">⚿</span> W09 登入與 Token</button>
       <button type="button" data-view="cookies" data-preview="W10 Cookie、Storage 比較與 CSRF 測試"><span aria-hidden="true">◎</span> W10 Cookie 實驗室</button>
     </nav>
     <p id="nav-preview" class="nav-preview"></p>
 
-    <div class="sidebar-note"><strong>交換收藏，發現新的可能。</strong><p>找到想要的卡牌，或讓手上的卡遇見下一位玩家。</p><button type="button" data-publish>＋ 刊登卡牌</button></div>
-    <a class="back-link" href="./">← 回到 PLAYGROUND 社群</a>
+    <div class="sidebar-note"><strong>把點子整理成專案。</strong><p id="sidebar-note-text">登入後建立設計專案，記錄類型與目前進度。</p><button type="button" data-create-project>＋ 建立專案</button></div>
+    <a class="back-link" href="./">← 回到設計工具箱</a>
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
   <main id="main">
-    <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">交易市場</b></p>
-    <p id="storage-warning" class="notice error" hidden></p>
+    <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">專案總覽</b></p>
 
     <section id="hero" class="hero" aria-labelledby="hero-title">
-      <div><p class="eyebrow">COLLECT. CONNECT. EXCHANGE.</p><h1 id="hero-title">讓下一張好牌，<br>找到新主人。</h1><p class="hero-description">把收藏變成交流的起點。<br>尋找心儀的卡牌，讓每一次交換都有新的故事。</p><button class="primary" type="button" data-publish>＋ 刊登我的卡牌 <span aria-hidden="true">↗</span></button><span class="hero-footnote">本階段支援 Magic: The Gathering</span></div>
-      <div class="hero-art" aria-hidden="true"><span class="orbit-word">YOUR NEXT GREAT FIND</span><div class="art-card card-back"><small>EXCHANGE / 02</small><span>✧</span><b>NEW<br>POSSIBILITIES.</b></div><div class="art-card card-front"><small>COLLECT / 01</small><span>✳</span><b>ONE CARD.<br>NEW STORY.</b></div><span class="art-note">⇄ &nbsp; 每張卡，都有下一站</span></div>
+      <div><p class="eyebrow">IDEA. PROTOTYPE. PLAYTEST.</p><h1 id="hero-title">把遊戲點子，<br>整理成可以試玩的專案。</h1><p class="hero-description">替每個點子建立專案，標上類型與進度，<br>從構想、原型一路追到試玩測試。</p><button class="primary" type="button" data-create-project>＋ 建立設計專案 <span aria-hidden="true">↗</span></button><span class="hero-footnote">專案名稱、類型與進度會公開在總覽；簡介只有你看得到。</span></div>
+      <div class="hero-art" aria-hidden="true"><span class="orbit-word">SKETCH · TEST · REPEAT</span><div class="art-card card-back"><small>PROTOTYPE / 02</small><span>◇</span><b>BUILD<br>IT ROUGH.</b></div><div class="art-card card-front"><small>IDEA / 01</small><span>✳</span><b>SKETCH<br>IT FIRST.</b></div><span class="art-note">✎ &nbsp; 每個點子，都值得一個原型</span></div>
     </section>
-    <p id="demo-notice" class="demo-notice"><b>示範交易：</b>刊登與價格僅供課程練習；申請只記錄意向，不會付款、保留庫存或通知真實賣家。請勿輸入個人聯絡資料。</p>
+    <p id="demo-notice" class="demo-notice"><b>課程示範：</b>總覽包含示範專案；用示範登入建立的專案會在登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
 
-    <section id="market-panel" aria-labelledby="market-title">
-      <div class="section-heading"><div><p class="eyebrow">THE MARKETPLACE</p><h2 id="market-title">探索交易市場</h2></div><button class="secondary" id="refresh-market" type="button">↻ 重新載入</button></div>
-      <div class="market-toolbar"><label class="search-label"><span aria-hidden="true">⌕</span><input id="market-search" type="search" placeholder="搜尋卡名、交換需求…" aria-label="搜尋市場刊登"></label><label>交易方式<select id="kind-filter"><option value="all">全部方式</option><option value="sale">出售</option><option value="exchange">交換</option></select></label><label>排序<select id="sort-filter"><option value="new">最新刊登</option><option value="price-low">價格由低到高</option></select></label></div>
-      <div class="results-meta"><p id="market-count" role="status">正在載入刊登…</p><span>所有金額皆為示範新臺幣</span></div>
-      <p id="market-status" class="notice" role="status" hidden></p>
-      <div id="listing-grid" class="listing-grid" aria-busy="true"></div>
-    </section>
-
-    <section id="catalog-panel" aria-labelledby="catalog-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">DISCOVER YOUR NEXT CARD</p><h2 id="catalog-title">查詢真實卡牌資料</h2></div><a href="https://scryfall.com" target="_blank" rel="noopener noreferrer">資料來源 Scryfall ↗</a></div>
-      <p class="section-description">輸入 Magic 的英文卡名，例如 Lightning Bolt 或 Island。查到的卡名可以帶入刊登表單；查詢結果不是市場上的待售卡牌。</p>
-      <form id="catalog-form" class="catalog-search"><label class="search-label"><span aria-hidden="true">⌕</span><input id="catalog-query" type="search" required minlength="2" maxlength="100" placeholder="輸入英文卡名，如 Lightning Bolt" aria-label="英文卡名"></label><button class="primary" type="submit">查詢卡牌</button></form>
-      <p id="catalog-status" class="notice" role="status">按下查詢後，會向 Scryfall 取得最新卡牌資料。</p>
-      <div id="catalog-results" class="catalog-grid" aria-busy="false"></div>
-      <p class="attribution">卡牌資料與圖片由 Scryfall 提供；Magic: The Gathering 屬於 Wizards of the Coast。PLAYGROUND 為非官方課程作品。</p>
-    </section>
-
-    <section id="requests-panel" aria-labelledby="requests-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">YOUR NEXT EXCHANGE</p><h2 id="requests-title">我的申請</h2></div><button class="secondary" id="refresh-requests" type="button">↻ 重新載入</button></div>
-      <p class="section-description" id="requests-description">這裡只顯示此瀏覽器提出的申請。清除瀏覽器資料後無法找回；登入後會改為顯示帳號的申請。</p>
-      <p id="requests-status" class="notice" role="status" hidden></p>
-      <div id="request-list" class="request-list" aria-busy="false"></div>
-    </section>
-
-    <section id="overview-panel" aria-labelledby="overview-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">MARKET OVERVIEW</p><h2 id="overview-title">市場總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
+    <section id="overview-panel" aria-labelledby="overview-title">
+      <div class="section-heading"><div><p class="eyebrow">PROJECT OVERVIEW</p><h2 id="overview-title">專案總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
       <p id="overview-summary-status" role="status"></p>
       <div id="overview-cards" class="overview-cards"></div>
-      <h3 id="overview-detail-title">全部刊登</h3>
+      <h3 id="overview-detail-title">全部專案</h3>
       <p id="overview-status" role="status"></p>
       <p class="form-hint">小螢幕可左右滑動下方表格，查看全部四個欄位。</p>
-      <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="市場分類資料"></div>
+      <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="專案分類資料"></div>
+    </section>
+
+    <section id="my-projects-panel" aria-labelledby="my-projects-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
+      <p class="section-description">這份清單來自需要登入的 <code>GET api/member/projects</code>。專案名稱、類型、進度與更新時間會公開在專案總覽；簡介只有你看得到。</p>
+      <p id="my-projects-status" role="status"></p>
+      <div id="project-list" class="project-grid" aria-busy="false"></div>
     </section>
 
     <section id="registration-panel" aria-labelledby="registration-title" hidden>
@@ -116,11 +92,11 @@
       </form>
       <aside class="pdpa-review" aria-labelledby="pdpa-review-title">
         <h3 id="pdpa-review-title">W09 個資檢查：這張表單需要哪些欄位？</h3>
-        <p>依《個人資料保護法》第 5 條的必要範圍原則，本站只用來瀏覽與交換卡牌：</p>
+        <p>依《個人資料保護法》第 5 條的必要範圍原則，本站只用來管理遊戲設計專案：</p>
         <ul>
           <li><b>顯示名稱</b>：必要，用來在畫面上稱呼你；可用暱稱，不必是真名。</li>
           <li><b>Email、密碼</b>：改用 Google 登入後就不需要由本站蒐集與保存，因此正式登入不採用這張表單。</li>
-          <li><b>不蒐集</b>：身分證字號、生日、電話、住址都與交換卡牌無關。</li>
+          <li><b>不蒐集</b>：身分證字號、生日、電話、住址都與遊戲設計無關。</li>
         </ul>
         <p>依第 8 條，蒐集前要告知目的、資料類別、利用方式與你的權利；本站的告知內容在「帳號與隱私」。</p>
       </aside>
@@ -155,10 +131,10 @@
           </div>
           <button class="text-button" type="button" data-toggle="privacy-short" aria-expanded="false" aria-controls="privacy-short">個資告知（個資法第 8 條）</button>
           <div id="privacy-short" class="privacy-notice" hidden>
-            <p><b>蒐集者：</b>PLAYGROUND 課程專題（學號 112321008）。<b>目的：</b>會員登入與卡牌交換示範。</p>
+            <p><b>蒐集者：</b>PLAYGROUND 課程專題（學號 112321008）。<b>目的：</b>會員登入與設計專案管理。</p>
             <p><b>資料類別：</b>Google 登入時取得顯示名稱、Email、大頭貼網址；示範登入不保存你輸入的資料。</p>
             <p><b>期間與方式：</b>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱保存到你刪除帳號為止。資料只在本站使用，不提供給第三方。</p>
-            <p><b>你的權利：</b>可在「帳號與隱私」查詢、更正顯示名稱或刪除帳號。不提供資料時仍可瀏覽市場，但無法使用會員功能。</p>
+            <p><b>你的權利：</b>可在「帳號與隱私」查詢、更正顯示名稱或刪除帳號。不提供資料時仍可瀏覽專案總覽，但無法建立專案。</p>
           </div>
         </article>
 
@@ -201,28 +177,21 @@
             <p id="profile-result" role="status"></p>
           </form>
           <h3 class="danger-title">刪除帳號與資料（刪除權）</h3>
-          <p class="form-hint">會移除帳號、所有登入 Session、你的刊登與申請，無法復原。</p>
+          <p class="form-hint">會移除帳號、所有登入 Session 與你的設計專案，無法復原。</p>
           <button id="delete-account" class="danger" type="button">刪除我的帳號</button>
         </article>
         <article class="lab-card wide" aria-labelledby="notice-title">
           <h3 id="notice-title">個人資料蒐集告知（個資法第 8 條）</h3>
           <dl class="notice-list">
             <dt>蒐集者</dt><dd>PLAYGROUND 課程專題（學號 112321008），僅供 Web Programming 課程展示。</dd>
-            <dt>蒐集目的</dt><dd>會員登入、保存你的卡牌刊登與交換申請。</dd>
+            <dt>蒐集目的</dt><dd>會員登入、保存你的設計專案。</dd>
             <dt>資料類別</dt><dd>Google 登入：顯示名稱、Email、大頭貼網址，以及 Google 帳號識別碼（以雜湊保存）。示範登入：不保存你輸入的 Email 與密碼。</dd>
-            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與刊登保存到你刪除帳號為止。資料存放在課程伺服器，只在本站使用，不提供給第三方。</dd>
+            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與設計專案保存到你刪除帳號為止。資料存放在課程伺服器，只在本站使用，不提供給第三方。</dd>
             <dt>你的權利</dt><dd>依第 3 條，可查詢、閱覽、更正或請求刪除你的資料：本頁提供查詢、更正顯示名稱與刪除帳號。</dd>
-            <dt>不提供的影響</dt><dd>不登入仍可瀏覽市場、查卡牌與使用課程練習，但無法使用會員功能。</dd>
+            <dt>不提供的影響</dt><dd>不登入仍可瀏覽專案總覽與使用課程練習，但無法建立專案或使用會員功能。</dd>
           </dl>
         </article>
       </div>
-    </section>
-
-    <section id="my-listings-panel" aria-labelledby="my-listings-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">MEMBER</p><h2 id="my-listings-title">我的刊登</h2></div><div class="button-row"><button class="secondary" id="refresh-my-listings" type="button">↻ 重新載入</button><button class="primary" type="button" data-publish>＋ 刊登卡牌</button></div></div>
-      <p class="section-description">登入期間發布的刊登屬於你的帳號。這份清單來自需要登入的 <code>GET api/member/listings</code>。</p>
-      <p id="my-listings-status" role="status"></p>
-      <div id="my-listings-table" class="table-scroll" tabindex="0" role="region" aria-label="我的刊登資料"></div>
     </section>
 
     <section id="cookie-panel" aria-labelledby="cookie-title" hidden>
@@ -232,7 +201,7 @@
         <article class="lab-card wide" aria-labelledby="storage-title">
           <h3 id="storage-title">三種瀏覽器儲存比較</h3>
           <form id="storage-form" class="storage-form">
-            <label>暱稱<input id="storage-nickname" required maxlength="20" autocomplete="off" placeholder="例如：卡牌新手"></label>
+            <label>暱稱<input id="storage-nickname" required maxlength="20" autocomplete="off" placeholder="例如：新手設計師"></label>
             <div class="button-row wrap">
               <button type="submit" data-store="local">存到 LocalStorage</button>
               <button type="button" data-store="session">存到 SessionStorage</button>
@@ -241,7 +210,7 @@
             </div>
           </form>
           <div class="table-scroll"><table class="data-table storage-table"><thead><tr><th scope="col">儲存方式</th><th scope="col">目前的值</th><th scope="col">重新整理後</th><th scope="col">開新分頁</th><th scope="col">自動送到伺服器</th><th scope="col">JavaScript 可讀</th></tr></thead><tbody id="storage-rows"></tbody></table></div>
-          <div class="button-row wrap"><button type="button" id="storage-reload">重新整理頁面</button><a class="button-link" href="trading.html#cookies" target="_blank" rel="noopener">在新分頁開啟</a><button type="button" id="storage-echo">伺服器收到什麼？</button></div>
+          <div class="button-row wrap"><button type="button" id="storage-reload">重新整理頁面</button><a class="button-link" href="studio.html#cookies" target="_blank" rel="noopener">在新分頁開啟</a><button type="button" id="storage-echo">伺服器收到什麼？</button></div>
           <p id="storage-echo-result" class="notice" role="status" hidden></p>
         </article>
 
@@ -311,36 +280,30 @@
 
   <footer class="site-footer"><span>PLAYGROUND © 2026 · Web Programming 課程專題</span><span>W04 版面 · W07 API · W08 表單 · W09 登入 · W10 Cookie</span></footer>
 
-  <dialog id="detail-dialog" aria-labelledby="detail-title">
-    <div class="dialog-heading"><span class="eyebrow">CARD DETAILS</span><button class="close-button" type="button" data-close="detail-dialog" aria-label="關閉卡牌詳情">×</button></div>
-    <h2 id="detail-title"></h2><div id="detail-info"></div>
-    <form id="request-form">
-      <label id="offer-label" hidden>我可以交換的卡牌<input id="request-offer" maxlength="100" placeholder="例如 Island × 2"></label>
-      <label>給賣家的留言（選填）<textarea id="request-message" maxlength="500" rows="3" placeholder="例如：想先確認卡況。請勿填寫個人聯絡資料。"></textarea></label>
-      <p id="request-error" class="notice error" role="alert" hidden></p>
-      <p class="form-hint">送出後僅記錄示範意向，不代表成交。</p>
-      <button class="primary full-width" type="submit">送出示範申請</button>
+
+  <dialog id="project-dialog" aria-labelledby="project-dialog-title">
+    <div class="dialog-heading"><span class="eyebrow">DESIGN PROJECT</span><button class="close-button" type="button" data-close="project-dialog" aria-label="關閉專案表單">×</button></div>
+    <h2 id="project-dialog-title">建立設計專案</h2>
+    <form id="project-form">
+      <label>專案名稱<input id="project-name" required maxlength="60" autocomplete="off" placeholder="例如：星砂航線"></label>
+      <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><label>目前進度<select id="project-stage"><option value="idea">構想</option><option value="prototype">原型</option><option value="playtest">試玩測試</option><option value="done">完成</option></select></label></div>
+      <label>簡介（選填，只有你看得到）<textarea id="project-summary" maxlength="300" rows="4" placeholder="核心玩法、目前卡關的地方…請勿填寫個人聯絡資料。"></textarea></label>
+      <p id="project-error" class="notice error" role="alert" hidden></p>
+      <p class="form-hint">專案名稱、類型、進度與更新時間會公開在專案總覽。</p>
+      <button class="primary full-width" type="submit">建立專案</button>
     </form>
   </dialog>
 
-  <dialog id="listing-dialog" aria-labelledby="listing-title">
-    <div class="dialog-heading"><span class="eyebrow">SHARE YOUR COLLECTION</span><button class="close-button" type="button" data-close="listing-dialog" aria-label="關閉刊登表單">×</button></div>
-    <h2 id="listing-title">刊登一張卡牌</h2>
-    <form id="listing-form">
-      <label>卡牌名稱<input id="listing-name" required maxlength="80" placeholder="例如 Lightning Bolt"></label>
-      <div class="form-row"><label>卡況<select id="listing-condition"><option>近全新</option><option>輕微使用</option><option>明顯使用</option></select></label><label>交易方式<select id="listing-kind"><option value="sale">出售</option><option value="exchange">交換</option></select></label></div>
-      <label id="price-label">示範售價（新臺幣）<input id="listing-price" type="number" min="1" max="100000" step="1" required placeholder="請輸入整數金額"></label>
-      <label id="wanted-label" hidden>想交換的卡牌<input id="listing-wanted" maxlength="100" placeholder="例如藍色法術卡"></label>
-      <label>卡牌說明（選填）<textarea id="listing-description" maxlength="500" rows="3" placeholder="描述卡況或交換需求，勿填寫個人聯絡資料。"></textarea></label>
-      <p id="listing-error" class="notice error" role="alert" hidden></p>
-      <p class="form-hint" id="listing-owner-hint">遊戲：Magic: The Gathering。刊登內容會出現在共用的示範市場。</p>
-      <button class="primary full-width" type="submit">發布示範刊登</button>
-    </form>
+  <dialog id="project-delete-dialog" aria-labelledby="project-delete-title">
+    <h2 id="project-delete-title">刪除這個專案？</h2>
+    <p id="project-delete-name"></p>
+    <p id="project-delete-error" class="notice error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" data-close="project-delete-dialog">取消</button><button type="button" class="danger" id="confirm-project-delete">確認刪除</button></div>
   </dialog>
 
   <dialog id="confirm-delete-dialog" aria-labelledby="confirm-delete-title">
     <h2 id="confirm-delete-title">刪除帳號與所有資料？</h2>
-    <p>帳號、登入 Session、你的刊登與申請都會刪除，無法復原。</p>
+    <p>帳號、登入 Session 與你的設計專案都會刪除，無法復原。</p>
     <p id="delete-error" class="notice error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" data-close="confirm-delete-dialog">取消</button><button type="button" class="danger" id="confirm-delete">確認刪除</button></div>
   </dialog>

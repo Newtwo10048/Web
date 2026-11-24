@@ -41,7 +41,7 @@ JWT_ISSUER = f'{APP_ID}-{STUDENT_NO}'
 TOKEN_SECONDS = 300
 OAUTH_STATE_SECONDS = 600
 # OAuth/redirect pages resolve relative to /<prefix>/api/auth/google/*, keeping the reverse-proxy prefix.
-LOGIN_PAGE = '../../../trading.html'
+LOGIN_PAGE = '../../../studio.html'
 
 
 def load_env_file(path):
@@ -344,15 +344,24 @@ class AuthService:
 
     @staticmethod
     def owner_key(user_id):
-        """Owner key for listings/requests made while signed in (never the raw user ID)."""
+        """Owner key for data saved while signed in, e.g. design projects (never the raw user ID)."""
         return digest(f'user:{user_id}')
+
+    def forget_user(self, db, user_id):
+        """Delete a user and everything other modules saved for them (their projects, ...)."""
+        owner = self.owner_key(user_id)
+        for cleanup in self.account_cleanups:
+            cleanup(db, owner)
+        db.execute('DELETE FROM users WHERE id = ?', (user_id,))  # sessions cascade
 
     def cleanup(self, db):
         now = iso(self.now())
         db.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
         db.execute('DELETE FROM oauth_states WHERE expires_at <= ?', (now,))
-        # Demo identities are throwaway: remove them once no session remains.
-        db.execute("DELETE FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions)")
+        # Demo identities are throwaway: once no session remains, remove them and what they created.
+        stale = db.execute("SELECT id FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions)")
+        for row in stale.fetchall():
+            self.forget_user(db, row['id'])
 
     def session_cookie_values(self, request):
         """All values sent for our session cookie name. More than one means Cookie Tossing or a Path clash."""
@@ -623,7 +632,7 @@ def create_auth_router(auth: AuthService) -> APIRouter:
                 # Server-side invalidation: a copied cookie stops working too.
                 db.execute('DELETE FROM sessions WHERE id_hash = ?', (session.id_hash,))
                 if session.provider == 'demo':
-                    db.execute('DELETE FROM users WHERE id = ?', (session.user_id,))
+                    auth.forget_user(db, session.user_id)  # a demo identity and its projects end with the session
         response = JSONResponse({'logged_out': True}, headers=NO_STORE)
         auth.clear_cookie(response, settings.session_cookie)
         return response
@@ -638,13 +647,10 @@ def create_auth_router(auth: AuthService) -> APIRouter:
 
     @router.delete('/api/auth/account')
     def delete_account(request: Request):
-        """PDPA Article 3/11 style deletion: account, sessions, listings and requests."""
+        """PDPA Article 3/11 style deletion: account, sessions and design projects."""
         session = auth.require_session(request, csrf=True)
-        owner = auth.owner_key(session.user_id)
         with auth.database() as db:
-            for cleanup in auth.account_cleanups:
-                cleanup(db, owner)
-            db.execute('DELETE FROM users WHERE id = ?', (session.user_id,))  # sessions cascade
+            auth.forget_user(db, session.user_id)
         response = JSONResponse({'deleted': True}, headers=NO_STORE)
         auth.clear_cookie(response, settings.session_cookie)
         return response

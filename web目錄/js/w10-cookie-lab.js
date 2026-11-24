@@ -1,7 +1,7 @@
 // W10: Cookie vs. LocalStorage vs. SessionStorage (Task 1), Set-Cookie test API (Task 2),
 // cookie policy for a shared reverse-proxy host (Task 3) and CSRF checks (Task 4).
 import { onAuthChange } from './auth.js';
-import { csrfHeaders, fetchJson } from './trade-api.js';
+import { csrfHeaders, fetchJson } from './api.js';
 import { prepareForm, validateForm } from './form-validation.js';
 import { $, element, logResult, probe } from './lab-tools.js';
 

@@ -38,7 +38,7 @@ const { spawn } = require('node:child_process');
     page.on('pageerror', error => errors.push(error.message));
 
     // W04 layout: full-width header with login on the right, sidebar beside main, footer under both.
-    await page.goto(`${base}/trading.html`);
+    await page.goto(`${base}/studio.html`);
     await page.locator('#login-link').waitFor();
     const box = selector => page.locator(selector).boundingBox();
     const [header, sidebar, main, footer] = await Promise.all(['.site-header', '#sidebar', '#main', '.site-footer'].map(box));
@@ -72,7 +72,7 @@ const { spawn } = require('node:child_process');
     assert(!(await page.evaluate(() => document.cookie)).includes('s112321008_playground_session'), 'session cookie must be HttpOnly');
     const cookie = (await context.cookies()).find(item => item.name === 's112321008_playground_session');
     assert(cookie.httpOnly && cookie.secure && cookie.sameSite === 'Lax' && cookie.path === '/');
-    await page.locator('#member-navigation [data-view="my-listings"]').waitFor();
+    await page.locator('#member-navigation [data-view="my-projects"]').waitFor();
     assert.equal(await page.locator('#member-navigation button').count(), 2);
     assert(!(await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).includes('practice-only-123'));
     await top(page);
@@ -98,19 +98,15 @@ const { spawn } = require('node:child_process');
     await page.screenshot({ path: 'test-results/w09-token.png', fullPage: true });
     check('W09 JWT lab: 200 with token, 403 for role, 401 when tampered or missing; token not stored');
 
-    await page.locator('.sidebar-note [data-publish]').click();
-    await page.locator('#listing-name').fill('Member Card');
-    await page.locator('#listing-price').fill('42');
-    await page.locator('#listing-form button[type=submit]').click();
-    await page.locator('#listing-dialog').waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => document.querySelector('#member-navigation [data-view="my-listings"] small')?.textContent === '1');
-    await page.locator('#member-navigation [data-view="my-listings"]').click();
-    await page.getByRole('cell', { name: 'Member Card', exact: true }).waitFor();
-    await page.locator('#sidebar [data-view="market"]').click();
-    await page.locator('#market-search').fill('Member Card');
-    assert.match(await page.locator('.listing-card .card-seller').innerText(), /我的示範刊登/);
-    await page.locator('#market-search').fill('');
-    check('W09 member area: listing published while signed in belongs to the account');
+    await page.locator('.sidebar-note [data-create-project]').click();
+    await page.locator('#project-name').fill('Member Project');
+    await page.locator('#project-form button[type=submit]').click();
+    await page.locator('#project-dialog').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('#member-navigation [data-view="my-projects"] small')?.textContent === '1');
+    await page.getByRole('heading', { name: 'Member Project', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).hash, '#my-projects');
+    assert.equal(await page.evaluate(async () => (await fetch('api/member/projects')).status), 200);
+    check('W09 member area: a project created while signed in belongs to the account');
 
     await page.locator('#account-button').click();
     await page.locator('#account-menu a', { hasText: '個人設定' }).click();
@@ -136,7 +132,7 @@ const { spawn } = require('node:child_process');
     await page.locator('#cookie-panel').waitFor();
     assert.equal(await page.locator('#storage-rows .stored-value').count(), 3, 'all three survive a reload in the same tab');
     const second = await context.newPage();
-    await second.goto(`${base}/trading.html#cookies`);
+    await second.goto(`${base}/studio.html#cookies`);
     await second.locator('#storage-rows tr').first().waitFor();
     assert.deepEqual(await second.locator('#storage-rows .stored-value').allInnerTexts(), ['卡牌新手', '卡牌新手']);
     assert.equal(await second.locator('#storage-rows tr:nth-child(2) .empty-value').count(), 1, 'sessionStorage is per tab');
@@ -168,9 +164,9 @@ const { spawn } = require('node:child_process');
     await page.goto(`${base}/index.html`);
     await page.locator('#account-button').waitFor();
     assert.match(await page.locator('#account-button').innerText(), /卡牌同學/);
-    assert.equal(await page.locator('#account-menu a').getAttribute('href'), 'trading.html#account');
+    assert.equal(await page.locator('#account-menu a').getAttribute('href'), 'studio.html#account');
     await page.screenshot({ path: 'test-results/layout-index-signed-in.png' });
-    check('Session cookie keeps the login across pages (community home shows the account)');
+    check('Session cookie keeps the login across pages (design toolkit home shows the account)');
 
     const token = await page.evaluate(async () => {
       const me = await (await fetch('api/auth/me')).json();
@@ -191,19 +187,19 @@ const { spawn } = require('node:child_process');
     assert.equal(stillValid, 200, 'a JWT stays valid until exp even after logout');
     check('Logout: confirm dialog, server session deleted, cookie cleared; stateless JWT still valid until exp');
 
-    await page.goto(`${base}/trading.html?login_error=state#auth`);
+    await page.goto(`${base}/studio.html?login_error=state#auth`);
     await page.locator('#login-message').waitFor();
     assert.match(await page.locator('#login-message').innerText(), /state/);
     assert.equal(new URL(page.url()).search, '');
     await page.goto(`${base}/api/auth/google/login`);
-    await page.waitForURL(/trading\.html#auth$/);
+    await page.waitForURL(/studio\.html#auth$/);
     assert.match(await page.locator('#login-message').innerText(), /GOOGLE_CLIENT_ID/);
     check('OAuth redirect results are explained and removed from the address bar');
 
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const view of ['market', 'auth', 'account', 'cookies', 'overview']) {
-      await page.goto(`${base}/trading.html#${view}`);
-      await page.locator(`#${view === 'market' ? 'market' : view === 'cookies' ? 'cookie' : view}-panel`).waitFor();
+    for (const view of ['overview', 'my-projects', 'auth', 'account', 'cookies']) {
+      await page.goto(`${base}/studio.html#${view}`);
+      await page.locator(`#${view === 'cookies' ? 'cookie' : view}-panel`).waitFor();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll on ${view}`);
       const headerBox = await page.locator('.site-header').boundingBox();
       assert(headerBox.height <= 70, 'mobile header stays one row');
@@ -211,10 +207,10 @@ const { spawn } = require('node:child_process');
     await page.locator('#menu-toggle').click();
     assert(await page.locator('#sidebar [data-view="cookies"]').isVisible());
     await page.keyboard.press('Escape');
-    await page.goto(`${base}/trading.html#auth`);
+    await page.goto(`${base}/studio.html#auth`);
     await page.screenshot({ path: 'test-results/w09-mobile.png', fullPage: true });
     await page.goto(`${base}/index.html`);
-    await page.locator('.post').first().waitFor();
+    await page.locator('.canvas-board .node').first().waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
     check('Mobile: one-row header, drawer navigation, no horizontal overflow, no JavaScript errors');

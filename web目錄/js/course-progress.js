@@ -1,10 +1,19 @@
-import { fetchJson } from './trade-api.js';
+import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors } from './form-validation.js';
+import { formatTime } from './lab-tools.js';
+import { GENRES, STAGES } from './projects.js';
 const $ = selector => document.querySelector(selector);
 function node(tag, text) {
   const item = document.createElement(tag);
   item.textContent = text;
   return item;
+}
+// W07 dictionary: API column names and codes -> the words shown on the page.
+const COLUMN_LABELS = { name: '專案名稱', genre: '類型', stage: '進度', updated_at: '最後更新' };
+const VALUE_LABELS = { genre: GENRES, stage: STAGES };
+function cellText(column, value) {
+  if (column === 'updated_at') return formatTime(value);
+  return VALUE_LABELS[column]?.[value] ?? String(value ?? '—');
 }
 export function setupCourse(showView) {
   let generation = 0, summaryGeneration = 0, active = 1;
@@ -28,20 +37,22 @@ export function setupCourse(showView) {
       const data = await fetchJson(`api/root/co/${cid}`);
       if (current !== generation) return;
       if (!Array.isArray(data.items)) throw Error('分類資料格式有誤。');
+      // W07: show only the first four columns of each JSON object.
+      const columns = data.items.length ? Object.keys(data.items[0]).slice(0, 4) : Object.keys(COLUMN_LABELS);
       const table = node('table', '');
       const head = node('thead', ''), row = node('tr', '');
-      ['卡牌名稱', '卡況', '交易方式', '示範售價'].forEach(label => {
-        const th = node('th', label); th.scope = 'col'; row.append(th);
+      columns.forEach(column => {
+        const th = node('th', COLUMN_LABELS[column] || column); th.scope = 'col'; row.append(th);
       });
       head.append(row); table.append(head);
       const body = node('tbody', '');
       for (const item of data.items) {
         const tr = node('tr', '');
-        [item.name, item.condition, item.kind === 'sale' ? '出售' : '交換', item.kind === 'sale' ? `NT$ ${item.price}` : '—'].forEach(value => tr.append(node('td', value)));
+        columns.forEach(column => tr.append(node('td', cellText(column, item[column]))));
         body.append(tr);
       }
       table.append(body); $('#overview-table').append(table);
-      $('#overview-status').textContent = data.items.length ? `${data.items.length} 筆公開刊登` : '此分類尚無刊登。';
+      $('#overview-status').textContent = data.items.length ? `${data.items.length} 個公開專案` : '此分類還沒有專案。';
     } catch (error) { if (current === generation) $('#overview-status').textContent = error.message; }
     finally { if (current === generation) $('#overview-table').setAttribute('aria-busy', 'false'); }
   }
@@ -63,7 +74,7 @@ export function setupCourse(showView) {
           $(target).append(button);
         }
       }
-      $('#overview-summary-status').textContent = '統計來自目前的共用示範市場。';
+      $('#overview-summary-status').textContent = '統計所有公開的設計專案，含課程示範資料。';
       markSelected();
       const selected = data.items.find(item => item.cid === active) || data.items[0];
       if (selected) await detail(selected.cid, selected.name);

@@ -36,7 +36,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
-.sidebar, .topbar, .quick-grid button, .post, .side-panel, .deck-tile,
+.sidebar, .topbar, .quick-grid button, .side-panel, .deck-tile,
 .card-list, .board-tab button, .canvas-toolbar button, .empty, dialog {
   background: var(--surface);
   border-color: var(--border);
@@ -68,7 +68,7 @@ main { max-width: 1510px; padding: var(--space-2) var(--space-2) 0; }
 .quick-grid { grid-template-columns: 1fr; gap: var(--space-1); margin: var(--space-2) 0 var(--space-3); }
 .quick-grid button { min-height: 68px; padding: .75rem; display: flex; text-align: left; gap: .75rem; }
 .quick-grid .feature-icon { margin: 0; flex: none; }
-.quick-grid strong, .post h3, .deck-info h3 { font-size: 1rem; }
+.quick-grid strong, .deck-info h3 { font-size: 1rem; }
 .quick-grid small { display: block; font-size: .8rem; color: var(--text-muted); }
 .quick-grid button > span:last-child { display: block; }
 .content-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
@@ -82,12 +82,8 @@ main { max-width: 1510px; padding: var(--space-2) var(--space-2) 0; }
 .tabs { max-width: 100%; overflow-x: auto; gap: .3rem; }
 .tabs button { flex: none; min-height: 44px; padding: .65rem; font-size: .8rem; color: var(--text-muted); }
 select { min-height: 40px; margin-bottom: .5rem; background: var(--surface); border-color: var(--border); font-size: .8rem; }
-.post { padding: var(--space-2); }
-.post-meta, .tag, .author, .author time { font-size: .75rem; color: var(--text-muted); }
-.post-preview, .deck-info p, .card-row small, .canvas-help { font-size: .875rem; color: var(--text-muted); }
-.post-bottom { align-items: flex-start; flex-wrap: wrap; }
-.post-actions { margin-left: auto; }
-.post-actions button { min-width: 40px; min-height: 40px; font-size: .8rem; }
+.tag { font-size: .75rem; color: var(--text-muted); }
+.deck-info p, .card-row small, .canvas-help { font-size: .875rem; color: var(--text-muted); }
 .deck-grid { grid-template-columns: 1fr; }
 .deck-info { padding: var(--space-2); }
 .card-row { flex-wrap: wrap; }
@@ -151,14 +147,13 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; color: var(--text); 
 :root[data-theme="dark"] .node.note { background: #4b3c31; }
 :root[data-theme="dark"] .node textarea, :root[data-theme="dark"] .canvas-title,
 :root[data-theme="dark"] .side-panel h4, :root[data-theme="dark"] .creator-note h3,
-:root[data-theme="dark"] .card-row strong, :root[data-theme="dark"] .post h3,
+:root[data-theme="dark"] .card-row strong,
 :root[data-theme="dark"] .deck-info h3 { color: var(--text); }
 :root[data-theme="dark"] .workspace small, :root[data-theme="dark"] .profile small,
 :root[data-theme="dark"] .side-panel p, :root[data-theme="dark"] .creator-note p,
-:root[data-theme="dark"] .canvas-help, :root[data-theme="dark"] .post-preview,
+:root[data-theme="dark"] .canvas-help,
 :root[data-theme="dark"] .deck-info p, :root[data-theme="dark"] .card-row small,
 :root[data-theme="dark"] .panel-title > span { color: var(--text-muted); }
-:root[data-theme="dark"] .post-actions button.voted { background: var(--accent-soft); color: var(--accent); }
 :root[data-theme="dark"] .tabs .selected { border-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -204,3 +199,13 @@ main { grid-area: main; width: 100%; min-width: 0; }
   .topbar { padding-right: 2.5rem; }
   .page-footer { padding-inline: 2.5rem; }
 }
+
+.notice-footer a { color: var(--accent); font-weight: 600; }
+
+/* Device preview link: opens preview.html in a new tab; hidden on phones where it is not useful. */
+.preview-link { display: none; flex: none; align-items: center; min-height: 44px; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--text); font-size: .8rem; white-space: nowrap; }
+.preview-link:hover { border-color: var(--accent); color: var(--accent); }
+.preview-link { gap: .35rem; }
+.preview-label { display: none; }
+@media (min-width: 600px) { .preview-link { display: inline-flex; } }
+@media (min-width: 1200px) { .preview-label { display: inline; } }

@@ -1,6 +1,6 @@
 // W09: login page (Task 1), simulated login + token (Task 2) and the JWT lab.
 import { authJson, authState, demoLogin, onAuthChange, providerLabel } from './auth.js';
-import { fetchJson } from './trade-api.js';
+import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
 import { $, element, formatTime, logResult, probe } from './lab-tools.js';
 import { askLogout } from './account-menu.js';
@@ -40,7 +40,7 @@ export function setupAuthView({ notify }) {
     $('#login-message').classList.toggle('error', error);
   }
 
-  // OAuth callback lands on trading.html?login=google#auth or ?login_error=<reason>#auth.
+  // OAuth callback lands on studio.html?login=google#auth or ?login_error=<reason>#auth.
   const params = new URLSearchParams(location.search);
   if (params.has('login') || params.has('login_error')) {
     const reason = params.get('login_error');

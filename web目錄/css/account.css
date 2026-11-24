@@ -1,4 +1,4 @@
-/* Header account area shared by index.html and trading.html (W09).
+/* Header account area shared by index.html and studio.html (W09).
    Each page names its tokens differently, so every color falls back across both sets. */
 .account-slot { position:relative; display:flex; align-items:center; min-height:40px; }
 .account-loading { font-size:12px; color:var(--text-muted, var(--muted)); white-space:nowrap; }

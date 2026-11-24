@@ -1,7 +1,7 @@
 // W09/W10: the page's view of the login session.
 // The session ID itself stays in an HttpOnly cookie that JavaScript cannot read; the browser
 // attaches it to same-origin requests, and api/auth/me tells the page who is signed in.
-import { ApiError, fetchJson, setCsrfToken, csrfHeaders } from './trade-api.js';
+import { ApiError, fetchJson, setCsrfToken, csrfHeaders } from './api.js';
 
 let state = { status: 'unknown', user: null };
 let pending = null;
@@ -9,7 +9,7 @@ const listeners = new Set();
 
 function emit(next) {
   state = next;
-  setCsrfToken(next.user?.csrf_token || '', refreshAuth);
+  setCsrfToken(next.user?.csrf_token || '');
   listeners.forEach(listener => listener(state));
 }
 
