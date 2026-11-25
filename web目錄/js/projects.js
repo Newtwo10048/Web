@@ -35,7 +35,9 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     const time = element('time', 'project-time', `更新於 ${formatTime(project.updated_at)}`);
     time.dateTime = project.updated_at;
     const actions = element('div', 'button-row');
-    actions.append(actionButton('編輯', 'editProject', project), actionButton('刪除', 'deleteProject', project, 'secondary'));
+    const workspace = element('a', 'project-workspace-link', '開啟工作區 ↗');
+    workspace.href = `+project.html?id=${encodeURIComponent(project.id)}`;
+    actions.append(workspace, actionButton('編輯', 'editProject', project), actionButton('刪除', 'deleteProject', project, 'secondary'));
     item.append(tags, element('h3', '', project.name), summary, time, actions);
     return item;
   }

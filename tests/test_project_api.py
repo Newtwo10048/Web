@@ -76,9 +76,12 @@ class ProjectAPITest(unittest.TestCase):
                          {'name': '午後實驗室', 'genre': 'video', 'stage': 'playtest', 'updated_at': moved['updated_at']})
         self.assertEqual([item['name'] for item in self.client.get('/api/member/projects').json()['items']], ['午後實驗室'])
 
+        workspace_path = f"/api/projects/{project['id']}/workspace"
+        self.assertEqual(self.client.put(workspace_path, json={'idea': '待刪除'}, headers=csrf).status_code, 200)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}").status_code, 403)
         deleted = self.client.delete(f"/api/projects/{project['id']}", headers=csrf)
         self.assertEqual(deleted.json(), {'id': project['id'], 'deleted': True})
+        self.assertEqual(self.scalar('SELECT COUNT(*) FROM project_workspaces WHERE project_id = ?', (project['id'],)), 0)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}", headers=csrf).status_code, 404)
         self.assertEqual(self.counts(), [6, 3, 2, 1])
 
@@ -97,6 +100,37 @@ class ProjectAPITest(unittest.TestCase):
         self.assertNotIn('只有我看得到的設計筆記', public)
         self.assertNotIn('owner', public)
         self.assertEqual(self.scalar('SELECT name FROM projects WHERE id = ?', (project['id'],)), '星海卡牌')
+
+    def test_workspace_is_private_persistent_and_csrf_protected(self):
+        csrf = self.login()
+        project_id = self.create(csrf).json()['id']
+        path = f'/api/projects/{project_id}/workspace'
+        with TestClient(self.app, base_url='https://testserver') as anonymous:
+            self.assertEqual(anonymous.get(path).status_code, 401)
+        workspace = {
+            'idea': '玩家在月面城市競逐有限資源。',
+            'gdd': {'premise': '月面城市的生存競賽', 'world': '月球殖民地', 'gameplay': '輪流配置工人',
+                    'mechanics': '能源與氧氣管理', 'audience': '喜歡策略遊戲的玩家'},
+            'tasks': [{'id': 'task-1', 'title': '設計第一個關卡', 'status': 'doing'}],
+            'repository_url': 'https://github.com/example/moon-game',
+            'branch': 'main'
+        }
+        self.assertEqual(self.client.put(path, json=workspace).status_code, 403)
+        saved = self.client.put(path, json=workspace, headers=csrf)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()['idea'], workspace['idea'])
+        self.assertEqual(self.client.get(path).json()['tasks'], workspace['tasks'])
+        self.assertIsNotNone(self.client.get(path).json()['updated_at'])
+
+        with TestClient(self.app, base_url='https://testserver') as other:
+            bob = self.login(other)
+            self.assertEqual(other.get(path).status_code, 404)
+            self.assertEqual(other.put(path, json=workspace, headers=bob).status_code, 404)
+
+        invalid = {**workspace, 'repository_url': 'javascript:alert(1)'}
+        self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
+        invalid = {**workspace, 'tasks': [{'id': 'task-2', 'title': 'bad', 'status': 'blocked'}]}
+        self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
 
     def test_validation_errors_name_the_fields_without_echoing_input(self):
         csrf = self.login()

@@ -6,13 +6,14 @@ need a login session plus the W10 CSRF token, and a project's summary is visible
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import re
 import sqlite3
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # The API stores codes; the page turns them into words (W07 dictionary).
 GENRES = {'card': '卡牌遊戲', 'board': '桌上遊戲', 'video': '電子遊戲'}
@@ -49,6 +50,43 @@ def no_control_characters(value: str) -> str:
 # Shared field rules for create (POST) and edit (PATCH); whitespace is stripped before the length check.
 ProjectName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(single_line)]
 ProjectSummary = Annotated[str, Field(max_length=300), AfterValidator(no_control_characters)]
+
+
+class GDDInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    premise: str = Field(default='', max_length=2000)
+    world: str = Field(default='', max_length=4000)
+    gameplay: str = Field(default='', max_length=4000)
+    mechanics: str = Field(default='', max_length=4000)
+    audience: str = Field(default='', max_length=1000)
+
+
+class TaskInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    id: str = Field(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    title: str = Field(min_length=1, max_length=120)
+    status: Literal['todo', 'doing', 'done'] = 'todo'
+
+
+class WorkspaceInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    idea: str = Field(default='', max_length=2000)
+    gdd: GDDInput = Field(default_factory=GDDInput)
+    tasks: list[TaskInput] = Field(default_factory=list, max_length=100)
+    repository_url: str = Field(default='', max_length=300)
+    branch: str = Field(default='main', min_length=1, max_length=80, pattern=r'^[A-Za-z0-9._/-]+$')
+
+    @field_validator('repository_url')
+    @classmethod
+    def valid_repository_url(cls, value):
+        if not value:
+            return value
+        from urllib.parse import urlparse
+        parsed = urlparse(value)
+        if (parsed.scheme != 'https' or parsed.hostname not in {'github.com', 'gitlab.com', 'bitbucket.org'}
+                or parsed.username or parsed.password or not parsed.path.strip('/')):
+            raise ValueError('repository must be a public HTTPS URL from GitHub, GitLab, or Bitbucket')
+        return value.rstrip('/')
 
 
 class ProjectInput(BaseModel):
@@ -114,6 +152,12 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
                 updated_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner_key);
+            CREATE TABLE IF NOT EXISTS project_workspaces (
+                project_id TEXT PRIMARY KEY,
+                owner_key TEXT NOT NULL,
+                data_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
         ''')
         # Distinct past timestamps: a stable newest-first order, and new projects always sort above the demos.
         db.executemany('INSERT OR IGNORE INTO projects VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -121,6 +165,7 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             for index, row in enumerate(SEEDS)])
 
     def remove_account_data(db, key):
+        db.execute('DELETE FROM project_workspaces WHERE owner_key = ?', (key,))
         db.execute('DELETE FROM projects WHERE owner_key = ?', (key,))
     # Account deletion (PDPA) and expired demo identities both remove the owner's projects.
     auth.account_cleanups.append(remove_account_data)
@@ -129,7 +174,38 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
         session = auth.require_session(request, csrf=True)  # 401 without login, 403 without CSRF token
         return auth.owner_key(session.user_id)
 
+    def workspace_owner(request, csrf=False):
+        session = auth.require_session(request, csrf=csrf)
+        return auth.owner_key(session.user_id)
+
     router = APIRouter(prefix='/api/projects', tags=['Design projects'])
+
+    @router.get('/{project_id}/workspace')
+    def get_workspace(project_id: str, request: Request):
+        key = workspace_owner(request)
+        with database() as db:
+            if not db.execute('SELECT 1 FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).fetchone():
+                raise HTTPException(404, '找不到你的這個專案，請重新載入。')
+            row = db.execute('SELECT data_json, updated_at FROM project_workspaces WHERE project_id = ? AND owner_key = ?',
+                             (project_id, key)).fetchone()
+        if row:
+            return {**json.loads(row['data_json']), 'updated_at': row['updated_at']}
+        return {**WorkspaceInput().model_dump(), 'updated_at': None}
+
+    @router.put('/{project_id}/workspace')
+    def save_workspace(project_id: str, body: WorkspaceInput, request: Request):
+        key = workspace_owner(request, csrf=True)
+        stamp = now_iso()
+        with database() as db:
+            if not db.execute('SELECT 1 FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).fetchone():
+                raise HTTPException(404, '找不到你的這個專案，請重新載入。')
+            data = body.model_dump()
+            db.execute('''INSERT INTO project_workspaces (project_id, owner_key, data_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(project_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at
+                WHERE project_workspaces.owner_key = excluded.owner_key''',
+                (project_id, key, json.dumps(data, ensure_ascii=False), stamp))
+        return {**data, 'updated_at': stamp}
 
     @router.post('', status_code=201)
     def create_project(body: ProjectInput, request: Request):
@@ -164,6 +240,8 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
         key = owner(request)
         with database() as db:
             deleted = db.execute('DELETE FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).rowcount
+            if deleted:
+                db.execute('DELETE FROM project_workspaces WHERE project_id = ? AND owner_key = ?', (project_id, key))
         if not deleted:
             raise HTTPException(404, '找不到你的這個專案，請重新載入。')
         return {'id': project_id, 'deleted': True}
