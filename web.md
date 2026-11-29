@@ -1968,6 +1968,7 @@ fetch 卻被 Browser 的 CORS 擋下來？」
 
 這就是 W05 到 W06 的銜接。
 
+功能是使用者使用網站的理由，但功能開發需要一步步優化而成，無法一蹴而就。
 ---
 
 # W06 — Fetch API/AJAX {#FetchAPI}

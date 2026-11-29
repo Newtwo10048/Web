@@ -5,6 +5,7 @@ import os
 from auth_api import AuthService, AuthSettings, create_auth_router, load_env_file, register_auth_errors
 from cookie_lab_api import create_cookie_lab_router
 from project_api import create_project_router, create_member_router
+from work_api import create_work_router
 from course_api import create_course_router
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -23,6 +24,7 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     app.include_router(create_auth_router(auth))
     app.include_router(create_project_router(path, auth))
     app.include_router(create_member_router(path, auth))
+    app.include_router(create_work_router(path, auth))
     app.include_router(create_course_router(path))
     app.include_router(create_cookie_lab_router(auth))
 

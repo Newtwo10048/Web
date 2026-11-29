@@ -2,23 +2,69 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
-const seed = {
- cards:[{id:'c1',name:'星火法師',game:'A',cost:3,type:'角色',symbol:'✧'},{id:'c2',name:'森林守護者',game:'A',cost:4,type:'角色',symbol:'♧'},{id:'c3',name:'能量泉源',game:'A',cost:1,type:'法術',symbol:'◈'},{id:'c4',name:'月光旅人',game:'B',cost:2,type:'角色',symbol:'☾'},{id:'c5',name:'浮空之石',game:'C',cost:2,type:'道具',symbol:'◇'}],
- decks:[{id:'d1',name:'星火循環 · 控制流',game:'A',cards:{c1:3,c2:2,c3:4}},{id:'d2',name:'月光下的冒險',game:'B',cards:{c4:3}}],
- boards:[{id:'b1',name:'浮空島世界觀企劃',game:'C',nodes:[{id:'n1',text:'浮空島冒險\n探索失落的天空文明',x:255,y:155,type:'idea'},{id:'n2',text:'世界觀\n漂浮島嶼與古代遺跡',x:40,y:45,type:'idea'},{id:'n3',text:'核心玩法\n滑翔、探索與建造',x:490,y:65,type:'idea'},{id:'n4',text:'下一步\n設計第一座島嶼！',x:470,y:280,type:'note'}],edges:[['n1','n2'],['n1','n3'],['n1','n4']]}]
-};
-let state;
-try { const saved=JSON.parse(localStorage.getItem('playground-v1')); state=saved && ['cards','decks','boards'].every(k=>Array.isArray(saved[k])) ? saved : structuredClone(seed); } catch { state=structuredClone(seed); }
-// The forum was removed: drop posts left over from older saves.
-if('posts' in state){delete state.posts;try{localStorage.setItem('playground-v1',JSON.stringify(state));}catch{}}
+try{localStorage.removeItem('playground-v1');}catch{}
+const state={cards:[],decks:[],boards:[]};
 const PAGES=['canvas','decks'];
 const pageFromHash=()=>PAGES.includes(location.hash.slice(1))?location.hash.slice(1):'canvas';
-let page='canvas',filter='all',query='',boardId=state.boards[0]?.id,selected=null,linkFrom=null;
+let page='canvas',filter='all',query='',boardId=null,selected=null,linkFrom=null,remoteSearch=null,searchGeneration=0;
+let auth={status:'unknown',csrfToken:''},dataLoaded=false,loadError='',canvasTimers=new Map();
 let toastTimer;
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2600);}
-function save(){try{localStorage.setItem('playground-v1',JSON.stringify(state));return true;}catch{toast('瀏覽器儲存空間不足，變更目前僅保留於此頁。');return false;}}
+async function apiJson(path,{method='GET',body}={}){
+ const headers={Accept:'application/json'};
+ if(body){headers['Content-Type']='application/json';}
+ if(method!=='GET'){
+  if(auth.status!=='signed-in'||!auth.csrfToken)throw new Error('請先登入，才能儲存或修改作品。');
+  headers['X-CSRF-Token']=auth.csrfToken;
+ }
+ let response;
+ try{
+  response=await fetch(path,{method,credentials:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})});
+ }catch{throw new Error('網路連線失敗，請檢查連線後再試。');}
+ let data;
+ try{data=await response.json();}catch{throw new Error('伺服器回傳的資料格式有誤。');}
+ if(!response.ok)throw new Error(typeof data?.detail==='string'?data.detail:`伺服器回應 HTTP ${response.status}。`);
+ return data;
+}
+async function loadWorks(){
+ dataLoaded=false;loadError='';
+ try{
+  const session=await fetch('api/auth/me',{credentials:'same-origin',headers:{Accept:'application/json'}});
+  if(session.ok){
+   const user=await session.json();
+   auth={status:'signed-in',csrfToken:user.csrf_token||''};
+  }else if(session.status===401){
+   auth={status:'anonymous',csrfToken:''};
+  }else{
+   auth={status:'error',csrfToken:''};
+  }
+  const data=await apiJson('api/works');
+  if(!Array.isArray(data?.items))throw new Error('作品資料格式有誤。');
+  state.boards=data.items.filter(item=>item.kind==='canvas');
+  state.cards=data.items.filter(item=>item.kind==='card');
+  state.decks=data.items.filter(item=>item.kind==='deck');
+  if(!state.boards.some(board=>board.id===boardId))boardId=state.boards[0]?.id||null;
+ }catch(error){loadError=error.message;}
+ dataLoaded=true;
+ render();
+}
+function canEdit(work){return auth.status==='signed-in'&&work?.is_owner===true;}
+function requireLogin(){if(auth.status==='signed-in')return true;toast('請先登入，才能建立或修改作品。');return false;}
+async function refreshWorks(){await loadWorks();}
+function scheduleCanvasSave(board,delay=350){
+ clearTimeout(canvasTimers.get(board.id));
+ canvasTimers.set(board.id,setTimeout(async()=>{
+  canvasTimers.delete(board.id);
+  try{
+   const saved=await apiJson(`api/works/${encodeURIComponent(board.id)}/canvas`,{
+    method:'PUT',body:{nodes:board.nodes,edges:board.edges}
+   });
+   Object.assign(board,saved);
+  }catch(error){toast(`畫布儲存失敗：${error.message}`);}
+ },delay));
+}
 function tag(game){return `<span class="tag ${game.toLowerCase()}">遊戲 ${game}</span>`;}
-function matches(item){return (filter==='all'||item.game===filter)&&(!query||[item.name,item.type].filter(Boolean).join(' ').toLowerCase().includes(query));}
+function matches(item){const nodeText=(item.nodes||[]).map(node=>node.text).join(' ');return (filter==='all'||item.game===filter)&&(!query||[item.name,item.type,nodeText].filter(Boolean).join(' ').toLowerCase().includes(query));}
 function empty(text='還沒有符合條件的內容，試試其他分類或搜尋文字。'){return `<div class="empty">${text}</div>`;}
 function openModal(title,html){$('#modal-title').textContent=title;$('#modal-body').innerHTML=html;if(!$('#modal').open)$('#modal').showModal();}
 function closeModal(){$('#modal').close();}
@@ -29,26 +75,204 @@ function render(){
  $('#breadcrumb').textContent=info[0];$('#section-en').textContent=info[1];$('#section-title').innerHTML=`${info[0]} <span>${info[2]}</span>`;$('#create-button').textContent=info[3];
  document.querySelectorAll('.nav-item').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false');});
  document.querySelectorAll('[data-filter]').forEach(b=>{b.classList.toggle('selected',b.dataset.filter===filter);b.setAttribute('aria-pressed',String(b.dataset.filter===filter));});
+ $('#create-button').hidden=auth.status!=='signed-in';
+ $('#hero-action').hidden=auth.status!=='signed-in';
  if(page==='decks')renderDecks();else renderCanvas();
+ renderSearchResults();
 }
-function renderDecks(){const decks=state.decks.filter(matches),cards=state.cards.filter(matches);$('#content').innerHTML=`<div class="deck-grid">${decks.map(d=>`<article class="deck-tile"><div class="deck-cover"><span>✧</span><span>♧</span><span>◈</span></div><div class="deck-info">${tag(d.game)}<h3>${esc(d.name)}</h3><p>${Object.values(d.cards).reduce((a,b)=>a+b,0)} 張卡牌 · ${Object.keys(d.cards).length} 種搭配</p><button class="outline" data-deck="${d.id}">編輯牌組 →</button></div></article>`).join('')||empty('尚無牌組，建立你的第一套搭配。')}</div><div class="subheading"><h3>我的卡牌收藏 <span class="muted">${cards.length} CARDS</span></h3><button class="outline" id="add-card">＋ 新增卡牌</button></div><div class="card-list">${cards.map(c=>`<div class="card-row"><span class="card-glyph">${esc(c.symbol)}</span><div><strong>${esc(c.name)}</strong><small>遊戲 ${c.game} · ${esc(c.type)} · 費用 ${c.cost}</small></div><div class="row-actions"><button class="outline" data-card="${c.id}">編輯</button></div></div>`).join('')||empty('還沒有符合條件的卡牌。')}</div>`;$('#add-card').onclick=()=>cardForm();}
-function deckForm(id){const d=state.decks.find(d=>d.id===id);openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${gameSelect(d?.game)}<button class="primary">${d?'儲存名稱與領域':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div><div id="deck-cards"></div>`:''}`);
- $('#deck-form').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(!data.name.trim())return;let deck=d;if(d){if(d.game!==data.game&&Object.keys(d.cards).length)return toast('請先移除牌組中的卡牌，再變更領域。');Object.assign(d,data);}else{deck={...data,id:uid(),cards:{}};state.decks.push(deck);}save();render();deckForm(deck.id);toast('牌組已儲存，現在可以加入卡牌。');};
- if(d){const draw=()=>{$('#deck-cards').innerHTML=state.cards.filter(c=>c.game===d.game).map(c=>`<div class="card-row"><span class="card-glyph">${esc(c.symbol)}</span><div><strong>${esc(c.name)}</strong><small>費用 ${c.cost}</small></div><div class="row-actions"><button class="icon-button" data-adjust="${c.id}" data-delta="-1" aria-label="減少 ${esc(c.name)}">−</button><span>${d.cards[c.id]||0}</span><button class="icon-button" data-adjust="${c.id}" data-delta="1" aria-label="增加 ${esc(c.name)}">＋</button></div></div>`).join('')||empty('先在卡牌收藏新增這個領域的卡牌。');$('#deck-cards').onclick=e=>{const b=e.target.closest('[data-adjust]');if(!b)return;const count=Math.max(0,(d.cards[b.dataset.adjust]||0)+Number(b.dataset.delta));if(count)d.cards[b.dataset.adjust]=count;else delete d.cards[b.dataset.adjust];save();draw();render();};};draw();$('#delete-deck').onclick=()=>{state.decks=state.decks.filter(x=>x.id!==id);save();closeModal();render();toast('牌組已刪除。');};}
+function renderSearchResults(){
+ if(!remoteSearch)return;
+ const section=document.createElement('section');
+ section.className='search-results';
+ const heading=document.createElement('h3');
+ heading.textContent=`作品搜尋：${remoteSearch.query}`;
+ const status=document.createElement('p');
+ status.setAttribute('role','status');
+ status.textContent=remoteSearch.status;
+ section.append(heading,status);
+ if(remoteSearch.items){
+  const list=document.createElement('ul');
+  remoteSearch.items.forEach(project=>{
+   const item=document.createElement('li');
+   const name=document.createElement('strong');
+   name.textContent=project.name;
+   const detail=document.createElement('span');
+   const kinds={canvas:'靈感畫布',card:'卡牌',deck:'牌組'};
+   detail.textContent=`${kinds[project.kind]||project.kind} · 遊戲 ${project.game} · ${project.is_public?'公開':'私人'}`;
+   item.append(name,document.createTextNode(' — '),detail);
+   list.append(item);
+  });
+  section.append(list);
+ }
+ $('#content').append(section);
 }
-function cardForm(id){const c=state.cards.find(c=>c.id===id);openModal(c?'編輯卡牌':'新增卡牌',`<form id="card-form"><label for="name">卡牌名稱</label><input id="name" name="name" required maxlength="40" value="${esc(c?.name||'')}">${gameSelect(c?.game)}<label for="cost">使用費用（0–99）</label><input id="cost" name="cost" type="number" min="0" max="99" required value="${c?.cost??1}"><label for="type">卡牌類型</label><select id="type" name="type">${['角色','法術','道具'].map(t=>`<option ${c?.type===t?'selected':''}>${t}</option>`).join('')}</select><div class="form-actions"><button class="primary">儲存卡牌</button>${c?'<button type="button" class="danger" id="delete-card">刪除卡牌</button>':''}</div></form>`);$('#card-form').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(!data.name.trim())return;if(c&&c.game!==data.game&&state.decks.some(d=>d.cards[c.id]))return toast('此卡牌已在牌組中，請先從牌組移除再變更領域。');data.cost=Number(data.cost);if(c)Object.assign(c,data);else state.cards.push({...data,id:uid(),symbol:'✧'});save();closeModal();render();toast('卡牌已儲存。');};if(c)$('#delete-card').onclick=()=>{state.cards=state.cards.filter(x=>x.id!==id);state.decks.forEach(d=>delete d.cards[id]);save();closeModal();render();toast('卡牌已從收藏與牌組移除。');};}
+function clearSearch(){query='';$('#search').value='';remoteSearch=null;searchGeneration++;}
+async function searchData(){
+ const term=$('#search').value.trim().toLocaleLowerCase();
+ const current=++searchGeneration;
+ if(!term){
+  remoteSearch={query:'',status:'請先輸入搜尋關鍵字。'};
+  render();
+  return;
+ }
+ remoteSearch={query:term,status:'正在搜尋公開專案…'};
+ render();
+ try{
+  const response=await fetch('api/works',{credentials:'same-origin',headers:{Accept:'application/json'}});
+  if(!response.ok)throw new Error(`搜尋失敗（HTTP ${response.status}）。`);
+  const data=await response.json();
+  if(!Array.isArray(data?.items))throw new Error('搜尋資料格式有誤。');
+  if(current!==searchGeneration)return;
+  const kinds={canvas:'靈感畫布',card:'卡牌',deck:'牌組'};
+  const items=data.items.filter(work=>{
+   const nodeText=(work.nodes||[]).map(node=>node.text).join(' ');
+   return `${work.name||''} ${work.game||''} ${kinds[work.kind]||work.kind||''} ${work.type||''} ${nodeText}`
+    .toLocaleLowerCase().includes(term);
+  });
+  remoteSearch={query:term,items,status:items.length?`找到 ${items.length} 項可檢視作品。`:'沒有找到符合條件的作品。'};
+ }catch(error){
+  if(current!==searchGeneration)return;
+  const message=error instanceof TypeError?'網路連線失敗，請檢查連線後再試。'
+   :error instanceof SyntaxError?'伺服器回傳的 JSON 格式有誤。':error.message;
+  remoteSearch={query:term,status:message};
+ }
+ if(current===searchGeneration)render();
+}
+function privacyField(work){return `<label>公開狀態<select name="is_public"><option value="false" ${work?.is_public?'':'selected'}>私人（只有作者可檢視）</option><option value="true" ${work?.is_public?'selected':''}>公開（所有人可檢視）</option></select></label>`;}
+function renderDecks(){
+ if(!dataLoaded){$('#content').innerHTML=empty('正在從伺服器載入作品…');return;}
+ if(loadError){$('#content').innerHTML=empty(`載入失敗：${esc(loadError)}`);return;}
+ const decks=state.decks.filter(matches),cards=state.cards.filter(matches);
+ $('#content').innerHTML=`<div class="deck-grid">${decks.map(d=>`<article class="deck-tile"><div class="deck-cover"><span>✧</span><span>♧</span><span>◈</span></div><div class="deck-info">${tag(d.game)}<h3>${esc(d.name)}</h3><p>${Object.values(d.cards).reduce((a,b)=>a+b,0)} 張卡牌 · ${Object.keys(d.cards).length} 種搭配 · ${d.is_public?'公開':'私人'}</p>${canEdit(d)?`<button class="outline" data-deck="${esc(d.id)}">編輯牌組 →</button>`:''}</div></article>`).join('')||empty('目前沒有可檢視的牌組。')}</div><div class="subheading"><h3>卡牌收藏 <span class="muted">${cards.length} CARDS</span></h3>${auth.status==='signed-in'?'<button class="outline" id="add-card">＋ 新增卡牌</button>':''}</div><div class="card-list">${cards.map(c=>`<div class="card-row"><span class="card-glyph">${esc(c.symbol)}</span><div><strong>${esc(c.name)}</strong><small>遊戲 ${c.game} · ${esc(c.type)} · 費用 ${c.cost} · ${c.is_public?'公開':'私人'}</small></div><div class="row-actions">${canEdit(c)?`<button class="outline" data-card="${esc(c.id)}">編輯</button>`:''}</div></div>`).join('')||empty('目前沒有可檢視的卡牌。')}</div>`;
+ $('#add-card')?.addEventListener('click',()=>cardForm());
+}
+function deckForm(id){
+ if(!requireLogin())return;
+ let d=state.decks.find(deck=>deck.id===id);
+ if(id&&!canEdit(d))return toast('只有作品作者可以編輯此牌組。');
+ openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${gameSelect(d?.game)}${privacyField(d)}<button class="primary">${d?'儲存牌組':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div><div id="deck-cards"></div>`:''}`);
+ $('#deck-form').onsubmit=async e=>{
+  e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const body={name:values.name.trim(),game:values.game,is_public:values.is_public==='true'};
+  if(d&&d.game!==body.game&&Object.keys(d.cards).length)return toast('請先移除牌組中的卡牌，再變更領域。');
+  try{
+   const saved=d?await apiJson(`api/works/${encodeURIComponent(d.id)}`,{method:'PATCH',body})
+    :await apiJson('api/works',{method:'POST',body:{...body,kind:'deck'}});
+   await refreshWorks();d=state.decks.find(deck=>deck.id===saved.id);deckForm(d.id);toast('牌組已儲存。');
+  }catch(error){toast(`牌組儲存失敗：${error.message}`);}
+ };
+ if(d){
+  const draw=deck=>{
+   const available=state.cards.filter(card=>card.game===deck.game&&(card.is_public||canEdit(card)));
+   $('#deck-cards').innerHTML=available.map(card=>`<div class="card-row"><span class="card-glyph">${esc(card.symbol)}</span><div><strong>${esc(card.name)}</strong><small>費用 ${card.cost} · ${card.is_public?'公開':'私人'}</small></div><div class="row-actions"><button class="icon-button" data-adjust="${esc(card.id)}" data-delta="-1" aria-label="減少 ${esc(card.name)}">−</button><span>${deck.cards[card.id]||0}</span><button class="icon-button" data-adjust="${esc(card.id)}" data-delta="1" aria-label="增加 ${esc(card.name)}">＋</button></div></div>`).join('')||empty('先建立同一遊戲分類的卡牌。');
+   $('#deck-cards').onclick=async event=>{
+    const button=event.target.closest('[data-adjust]');if(!button)return;
+    const cards={...deck.cards};const count=Math.max(0,(cards[button.dataset.adjust]||0)+Number(button.dataset.delta));
+    if(count)cards[button.dataset.adjust]=count;else delete cards[button.dataset.adjust];
+    try{await apiJson(`api/works/${encodeURIComponent(deck.id)}/deck`,{method:'PUT',body:{cards:Object.entries(cards).map(([card_id,quantity])=>({card_id,quantity}))}});await refreshWorks();draw(state.decks.find(item=>item.id===deck.id));}
+    catch(error){toast(`牌組卡牌儲存失敗：${error.message}`);}
+   };
+  };
+  draw(d);
+  $('#delete-deck').onclick=async()=>{if(!confirm('確定刪除這個牌組？'))return;try{await apiJson(`api/works/${encodeURIComponent(d.id)}`,{method:'DELETE'});closeModal();await refreshWorks();toast('牌組已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}};
+ }
+}
+function cardForm(id){
+ if(!requireLogin())return;
+ const card=state.cards.find(item=>item.id===id);
+ if(id&&!canEdit(card))return toast('只有作品作者可以編輯此卡牌。');
+ openModal(card?'編輯卡牌':'新增卡牌',`<form id="card-form"><label for="name">卡牌名稱</label><input id="name" name="name" required maxlength="60" value="${esc(card?.name||'')}">${gameSelect(card?.game)}<label for="cost">使用費用（0–99）</label><input id="cost" name="cost" type="number" min="0" max="99" required value="${card?.cost??1}"><label for="type">卡牌類型</label><select id="type" name="type">${['角色','法術','道具'].map(type=>`<option ${card?.type===type?'selected':''}>${type}</option>`).join('')}</select>${privacyField(card)}<div class="form-actions"><button class="primary">儲存卡牌</button>${card?'<button type="button" class="danger" id="delete-card">刪除卡牌</button>':''}</div></form>`);
+ $('#card-form').onsubmit=async event=>{
+  event.preventDefault();const data=new FormData(event.currentTarget);
+  const body={name:String(data.get('name')).trim(),game:data.get('game'),cost:Number(data.get('cost')),card_type:data.get('type'),is_public:data.get('is_public')==='true'};
+  if(card&&card.game!==body.game&&state.decks.some(deck=>deck.cards[card.id]))return toast('此卡牌已在牌組中，請先移除再變更領域。');
+  try{if(card)await apiJson(`api/works/${encodeURIComponent(card.id)}`,{method:'PATCH',body});else await apiJson('api/works',{method:'POST',body:{...body,kind:'card'}});closeModal();await refreshWorks();toast('卡牌已儲存。');}
+  catch(error){toast(`卡牌儲存失敗：${error.message}`);}
+ };
+ if(card)$('#delete-card').onclick=async()=>{if(!confirm('確定刪除這張卡牌？牌組中的份數也會移除。'))return;try{await apiJson(`api/works/${encodeURIComponent(card.id)}`,{method:'DELETE'});closeModal();await refreshWorks();toast('卡牌已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}};
+}
 function currentBoard(){return state.boards.find(b=>b.id===boardId);}
-function boardForm(){openModal('開啟一個新想法',`<form id="board-form"><label for="name">畫布名稱</label><input id="name" name="name" required maxlength="60" placeholder="我的遊戲企劃">${gameSelect()}<button class="primary">建立畫布</button></form>`);$('#board-form').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(!data.name.trim())return;const b={...data,id:uid(),nodes:[],edges:[]};state.boards.push(b);boardId=b.id;filter=b.game;query='';$('#search').value='';selected=null;save();closeModal();render();};}
-function renderCanvas(){const boards=state.boards.filter(matches);if(!boards.some(b=>b.id===boardId))boardId=boards[0]?.id;const b=currentBoard();$('#content').innerHTML=`<div class="board-tab">${boards.map(b=>`<button data-board="${b.id}" class="${b.id===boardId?'selected':''}">${esc(b.name)}</button>`).join('')}</div>${b?`<input class="canvas-title" id="board-name" aria-label="畫布名稱" maxlength="60" value="${esc(b.name)}"><div class="canvas-toolbar"><button data-canvas="idea">＋ 概念節點</button><button data-canvas="note">＋ 便利貼</button><button data-canvas="link">↗ 連線</button><button data-canvas="remove">刪除節點</button><button data-canvas="export">↓ 匯出 PNG</button><button data-canvas="delete">刪除畫布</button></div><div class="canvas-viewport"><div class="canvas-board" id="board"><svg aria-hidden="true"></svg></div></div><p class="canvas-help" id="canvas-help">拖曳節點頂部可移動位置；點選文字即可編輯。連線：先選取起點，按「連線」，再點選終點。方向鍵可移動選取節點。變更自動保存在此瀏覽器。</p>`:empty('還沒有符合條件的畫布，建立一張開始構思。')}`;if(!b)return;$('#board-name').onchange=e=>{if(!e.target.value.trim()){e.target.value=b.name;return;}b.name=e.target.value.trim();save();renderCanvas();};drawBoard();}
-function drawEdges(){const b=currentBoard();$('#board svg').innerHTML=b.edges.map(([a,z])=>{const n=b.nodes.find(n=>n.id===a),m=b.nodes.find(n=>n.id===z);return n&&m?`<line x1="${n.x+75}" y1="${n.y+50}" x2="${m.x+75}" y2="${m.y+50}" stroke="#b8a4d1" stroke-width="2" stroke-dasharray="5 4"/>`:'';}).join('');}
-function drawBoard(){const b=currentBoard();const board=$('#board');board.querySelectorAll('.node').forEach(n=>n.remove());drawEdges();b.nodes.forEach(n=>{const el=document.createElement('div');el.className=`node ${n.type==='note'?'note':''} ${selected===n.id?'selected':''}`;el.style.left=n.x+'px';el.style.top=n.y+'px';el.tabIndex=0;el.setAttribute('aria-label','概念節點：'+n.text);el.innerHTML=`<header>⠿ &nbsp; ${n.type==='note'?'NOTE':'CONCEPT'}</header><textarea aria-label="節點內容" maxlength="100">${esc(n.text)}</textarea>`;el.querySelector('textarea').oninput=e=>{n.text=e.target.value;save();};el.onpointerdown=e=>{if(linkFrom&&linkFrom!==n.id){if(!b.edges.some(edge=>edge.includes(linkFrom)&&edge.includes(n.id)))b.edges.push([linkFrom,n.id]);linkFrom=null;save();drawEdges();$('#canvas-help').textContent='連線已完成。可繼續拖曳或編輯節點。';}selected=n.id;board.querySelectorAll('.node').forEach(x=>x.classList.toggle('selected',x===el));if(e.target.tagName==='TEXTAREA')return;el.focus();e.preventDefault();const x=e.clientX,y=e.clientY,ox=n.x,oy=n.y;el.setPointerCapture(e.pointerId);el.onpointermove=ev=>{n.x=Math.round(Math.max(0,Math.min(540,ox+ev.clientX-x)));n.y=Math.round(Math.max(0,Math.min(315,oy+ev.clientY-y)));el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();};el.onpointerup=()=>{el.onpointermove=null;save();};el.onpointercancel=()=>{el.onpointermove=null;save();};};el.onkeydown=e=>{if(e.target.tagName==='TEXTAREA')return;const moves={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};if(!moves[e.key])return;e.preventDefault();selected=n.id;n.x=Math.max(0,Math.min(540,n.x+moves[e.key][0]));n.y=Math.max(0,Math.min(315,n.y+moves[e.key][1]));el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();save();};board.append(el);});}
+function boardForm(){
+ if(!requireLogin())return;
+ openModal('開啟一個新想法',`<form id="board-form"><label for="name">畫布名稱</label><input id="name" name="name" required maxlength="60" placeholder="我的遊戲企劃">${gameSelect()}${privacyField()}<button class="primary">建立畫布</button></form>`);
+ $('#board-form').onsubmit=async event=>{
+  event.preventDefault();const data=new FormData(event.currentTarget);
+  try{const board=await apiJson('api/works',{method:'POST',body:{kind:'canvas',name:String(data.get('name')).trim(),game:data.get('game'),is_public:data.get('is_public')==='true'}});closeModal();boardId=board.id;filter=board.game;clearSearch();selected=null;await refreshWorks();}
+  catch(error){toast(`畫布建立失敗：${error.message}`);}
+ };
+}
+function renderCanvas(){
+ if(!dataLoaded){$('#content').innerHTML=empty('正在從伺服器載入作品…');return;}
+ if(loadError){$('#content').innerHTML=empty(`載入失敗：${esc(loadError)}`);return;}
+ const boards=state.boards.filter(matches);
+ if(!boards.some(board=>board.id===boardId))boardId=boards[0]?.id||null;
+ const board=currentBoard();
+ if(!board){$('#content').innerHTML=empty(auth.status==='signed-in'?'目前沒有可檢視的畫布，建立一張開始構思。':'目前沒有公開畫布。登入後即可建立自己的作品。');return;}
+ const editable=canEdit(board);
+ $('#content').innerHTML=`<div class="board-tab">${boards.map(item=>`<button data-board="${esc(item.id)}" class="${item.id===boardId?'selected':''}">${esc(item.name)}${item.is_public?' · 公開':' · 私人'}</button>`).join('')}</div>${editable?`<input class="canvas-title" id="board-name" aria-label="畫布名稱" maxlength="60" value="${esc(board.name)}">`:`<h3>${esc(board.name)}</h3>`}<p>${tag(board.game)} ${board.is_public?'公開作品':'私人作品'}</p><div class="canvas-toolbar">${editable?`<button data-canvas="idea">＋ 概念節點</button><button data-canvas="note">＋ 便利貼</button><button data-canvas="link">↗ 連線</button><button data-canvas="remove">刪除節點</button><button data-canvas="toggle-visibility">設為${board.is_public?'私人':'公開'}</button><button data-canvas="delete">刪除畫布</button>`:''}<button data-canvas="export">↓ 匯出 PNG</button></div><div class="canvas-viewport"><div class="canvas-board" id="board"><svg aria-hidden="true"></svg></div></div><p class="canvas-help" id="canvas-help">${editable?'拖曳節點頂部可移動位置；編輯文字會自動儲存至帳號。連線：先選取起點，再點選終點。':'公開作品唯讀；登入作者帳號後可編輯。'}</p>`;
+ if(editable)$('#board-name').onchange=async event=>{
+  const name=event.target.value.trim();if(!name){event.target.value=board.name;return;}
+  try{await apiJson(`api/works/${encodeURIComponent(board.id)}`,{method:'PATCH',body:{name}});await refreshWorks();}
+  catch(error){toast(`畫布名稱儲存失敗：${error.message}`);event.target.value=board.name;}
+ };
+ drawBoard();
+}
+function drawEdges(){const boardData=currentBoard(),svg=$('#board svg');if(!boardData||!svg)return;svg.innerHTML=boardData.edges.map(([a,z])=>{const n=boardData.nodes.find(node=>node.id===a),m=boardData.nodes.find(node=>node.id===z);return n&&m?`<line x1="${n.x+75}" y1="${n.y+50}" x2="${m.x+75}" y2="${m.y+50}" stroke="#b8a4d1" stroke-width="2" stroke-dasharray="5 4"/>`:'';}).join('');}
+function drawBoard(){
+ const boardData=currentBoard(),board=$('#board');if(!boardData||!board)return;
+ board.querySelectorAll('.node').forEach(node=>node.remove());drawEdges();
+ boardData.nodes.forEach(node=>{
+  const element=document.createElement('div'),editable=canEdit(boardData);
+  element.className=`node ${node.type==='note'?'note':''} ${selected===node.id?'selected':''}`;
+  element.style.left=node.x+'px';element.style.top=node.y+'px';element.tabIndex=0;element.setAttribute('aria-label','概念節點：'+node.text);
+  element.innerHTML=`<header>⠿ &nbsp; ${node.type==='note'?'NOTE':'CONCEPT'}</header><textarea aria-label="節點內容" maxlength="500" ${editable?'':'readonly'}>${esc(node.text)}</textarea>`;
+  const text=element.querySelector('textarea');
+  if(editable)text.oninput=event=>{node.text=event.target.value;element.setAttribute('aria-label','概念節點：'+node.text);scheduleCanvasSave(boardData);};
+  element.onpointerdown=event=>{
+   if(!editable)return;
+   if(linkFrom&&linkFrom!==node.id){if(!boardData.edges.some(edge=>edge.includes(linkFrom)&&edge.includes(node.id)))boardData.edges.push([linkFrom,node.id]);linkFrom=null;scheduleCanvasSave(boardData);drawEdges();$('#canvas-help').textContent='連線已完成。可繼續拖曳或編輯節點。';}
+   selected=node.id;board.querySelectorAll('.node').forEach(item=>item.classList.toggle('selected',item===element));
+   if(event.target.tagName==='TEXTAREA')return;
+   element.focus();event.preventDefault();const x=event.clientX,y=event.clientY,ox=node.x,oy=node.y;
+   element.setPointerCapture(event.pointerId);
+   element.onpointermove=move=>{node.x=Math.round(Math.max(0,Math.min(540,ox+move.clientX-x)));node.y=Math.round(Math.max(0,Math.min(315,oy+move.clientY-y)));element.style.left=node.x+'px';element.style.top=node.y+'px';drawEdges();};
+   element.onpointerup=()=>{element.onpointermove=null;scheduleCanvasSave(boardData,0);};
+   element.onpointercancel=()=>{element.onpointermove=null;scheduleCanvasSave(boardData,0);};
+  };
+  element.onkeydown=event=>{if(!editable||event.target.tagName==='TEXTAREA')return;const moves={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};if(!moves[event.key])return;event.preventDefault();selected=node.id;node.x=Math.max(0,Math.min(540,node.x+moves[event.key][0]));node.y=Math.max(0,Math.min(315,node.y+moves[event.key][1]));element.style.left=node.x+'px';element.style.top=node.y+'px';drawEdges();scheduleCanvasSave(boardData);};
+  board.append(element);
+ });
+}
 function boardImage(b){const c=document.createElement('canvas');c.width=1380;c.height=980;const ctx=c.getContext('2d');ctx.scale(2,2);ctx.fillStyle='#faf9fc';ctx.fillRect(0,0,690,490);ctx.fillStyle='#766482';ctx.font='bold 20px sans-serif';ctx.fillText(b.name,25,35,640);ctx.translate(0,60);ctx.strokeStyle='#b8a4d1';ctx.lineWidth=2;b.edges.forEach(([a,z])=>{const n=b.nodes.find(n=>n.id===a),m=b.nodes.find(n=>n.id===z);if(n&&m){ctx.beginPath();ctx.moveTo(n.x+75,n.y+50);ctx.lineTo(m.x+75,m.y+50);ctx.stroke();}});b.nodes.forEach(n=>{ctx.fillStyle=n.type==='note'?'#fff1d9':'#ede5f8';ctx.beginPath();ctx.roundRect(n.x,n.y,150,105,8);ctx.fill();ctx.fillStyle='#746080';ctx.font='12px sans-serif';let lines=[];n.text.split('\n').forEach(line=>{let row='';for(const char of line){if(ctx.measureText(row+char).width>126){lines.push(row);row='';}row+=char;}lines.push(row);});lines.slice(0,5).forEach((line,i)=>ctx.fillText(line,n.x+12,n.y+22+i*17));});return c.toDataURL('image/png');}
-function canvasAction(action){const b=currentBoard();if(!b)return;if(['idea','note'].includes(action)){const n={id:uid(),text:action==='note'?'寫下待辦事項…':'新的遊戲想法…',x:50+(b.nodes.length*35)%450,y:40+(b.nodes.length*25)%270,type:action};b.nodes.push(n);selected=n.id;save();drawBoard();}else if(action==='link'){if(!selected||!b.nodes.some(n=>n.id===selected))return toast('請先點選一個起點節點。');linkFrom=selected;$('#canvas-help').textContent='請點選另一個節點，建立連線。';}else if(action==='remove'){if(!selected)return toast('請先選取要刪除的節點。');b.nodes=b.nodes.filter(n=>n.id!==selected);b.edges=b.edges.filter(edge=>!edge.includes(selected));selected=null;linkFrom=null;save();drawBoard();}else if(action==='export'){const a=document.createElement('a');a.href=boardImage(b);a.download=b.name+'.png';a.click();toast('概念圖已匯出為 PNG。');}else if(action==='delete'){state.boards=state.boards.filter(x=>x.id!==b.id);boardId=null;selected=null;linkFrom=null;save();render();toast('畫布已刪除。');}}
+async function canvasAction(action){
+ const board=currentBoard();if(!board)return;
+ if(action!=='export'&&!canEdit(board))return toast('只有作品作者可以修改這張畫布。');
+ if(['idea','note'].includes(action)){
+  const node={id:uid(),text:action==='note'?'寫下待辦事項…':'新的遊戲想法…',x:50+(board.nodes.length*35)%450,y:40+(board.nodes.length*25)%270,type:action};
+  board.nodes.push(node);selected=node.id;drawBoard();scheduleCanvasSave(board,0);
+ }else if(action==='link'){
+  if(!selected||!board.nodes.some(node=>node.id===selected))return toast('請先點選一個起點節點。');
+  linkFrom=selected;$('#canvas-help').textContent='請點選另一個節點，建立連線。';
+ }else if(action==='remove'){
+  if(!selected)return toast('請先選取要刪除的節點。');
+  board.nodes=board.nodes.filter(node=>node.id!==selected);board.edges=board.edges.filter(edge=>!edge.includes(selected));
+  selected=null;linkFrom=null;drawBoard();scheduleCanvasSave(board,0);
+ }else if(action==='export'){
+  const anchor=document.createElement('a');anchor.href=boardImage(board);anchor.download=board.name+'.png';anchor.click();toast('概念圖已匯出為 PNG。');
+ }else if(action==='toggle-visibility'){
+  try{await apiJson(`api/works/${encodeURIComponent(board.id)}`,{method:'PATCH',body:{is_public:!board.is_public}});await refreshWorks();toast(board.is_public?'畫布已設為私人。':'畫布已公開。');}
+  catch(error){toast(`變更公開狀態失敗：${error.message}`);}
+ }else if(action==='delete'){
+  if(!confirm('確定刪除這張畫布與所有節點？'))return;
+  try{await apiJson(`api/works/${encodeURIComponent(board.id)}`,{method:'DELETE'});boardId=null;selected=null;linkFrom=null;await refreshWorks();toast('畫布已刪除。');}
+  catch(error){toast(`畫布刪除失敗：${error.message}`);}
+ }
+}
 // Delegate dynamic controls so rerendered cards keep working.
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.href){location.href=b.dataset.href;}else if(b.dataset.page){query='';$('#search').value='';navigate(b.dataset.page);}else if(b.dataset.game){filter=b.dataset.game;selected=null;linkFrom=null;query='';$('#search').value='';render();}else if(b.dataset.filter){filter=b.dataset.filter;selected=null;linkFrom=null;render();}else if(b.dataset.deck)deckForm(b.dataset.deck);else if(b.dataset.card)cardForm(b.dataset.card);else if(b.dataset.board){boardId=b.dataset.board;selected=null;linkFrom=null;renderCanvas();}else if(b.dataset.canvas)canvasAction(b.dataset.canvas);});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.href){location.href=b.dataset.href;}else if(b.dataset.page){clearSearch();navigate(b.dataset.page);}else if(b.dataset.game){filter=b.dataset.game;selected=null;linkFrom=null;clearSearch();render();}else if(b.dataset.filter){filter=b.dataset.filter;selected=null;linkFrom=null;render();}else if(b.dataset.deck)deckForm(b.dataset.deck);else if(b.dataset.card)cardForm(b.dataset.card);else if(b.dataset.board){boardId=b.dataset.board;selected=null;linkFrom=null;renderCanvas();}else if(b.dataset.canvas)canvasAction(b.dataset.canvas);});
 $('#create-button').onclick=()=>({decks:()=>deckForm(),canvas:boardForm}[page]());
 $('#hero-action').onclick=()=>{if(page!=='canvas')navigate('canvas');boardForm();};$('#close-modal').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();}});
-$('#search').oninput=e=>{query=e.target.value.trim().toLowerCase();render();};
+$('#search').oninput=e=>{query=e.target.value.trim().toLowerCase();remoteSearch=null;searchGeneration++;render();};
+$('#search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchData();}});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('#modal').open){e.preventDefault();$('#search').focus();}if(e.key==='Escape')linkFrom=null;});
 window.addEventListener('hashchange',()=>{page=pageFromHash();render();});
-page=pageFromHash();render();
+page=pageFromHash();render();loadWorks();
