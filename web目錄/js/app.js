@@ -8,6 +8,7 @@ const PAGES=['canvas','decks'];
 const pageFromHash=()=>PAGES.includes(location.hash.slice(1))?location.hash.slice(1):'canvas';
 let page='canvas',filter='all',query='',boardId=null,selected=null,linkFrom=null,remoteSearch=null,searchGeneration=0;
 let auth={status:'unknown',csrfToken:''},dataLoaded=false,loadError='',canvasTimers=new Map();
+let rootCategories=[],rootError='',rootDetailState=null,rootDetailGeneration=0;
 let toastTimer;
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2600);}
 async function apiJson(path,{method='GET',body}={}){
@@ -70,13 +71,111 @@ function openModal(title,html){$('#modal-title').textContent=title;$('#modal-bod
 function closeModal(){$('#modal').close();}
 function gameSelect(value=filter==='all'?'A':filter){return `<label for="game">遊戲領域</label><select id="game" name="game">${['A','B','C'].map(g=>`<option ${g===value?'selected':''}>${g}</option>`).join('')}</select>`;}
 function navigate(next){page=PAGES.includes(next)?next:'canvas';location.hash=page;render();}
+function renderRootNavigation(){
+ const navigation=$('#rootNavigation'),status=$('#rootNavigationStatus'),cards=$('#dashboardCards');
+ navigation.replaceChildren();cards.replaceChildren();
+ if(rootError){
+  status.textContent=`分類載入失敗：${rootError}`;
+  cards.textContent=`分類載入失敗：${rootError}`;
+  cards.setAttribute('aria-busy','false');
+  return;
+ }
+ if(!rootCategories.length){
+  status.textContent='正在載入公開分類…';
+  cards.textContent='正在載入公開專案分類…';
+  cards.setAttribute('aria-busy','true');
+  return;
+ }
+ cards.setAttribute('aria-busy','false');
+ status.textContent='選擇分類，檢視公開專案';
+ rootCategories.forEach(category=>{
+  const navButton=document.createElement('button');
+  navButton.type='button';navButton.className='nav-item root-nav-item';
+  navButton.dataset.rootCategory=category.cid;
+  navButton.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
+  const name=document.createElement('span');name.textContent=category.name;
+  const count=document.createElement('small');count.textContent=String(category.n);
+  navButton.append(name,count);navigation.append(navButton);
+
+  const card=document.createElement('button');
+  card.type='button';card.className='dashboard-card';
+  card.dataset.rootCategory=category.cid;
+  card.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
+  const title=document.createElement('strong');title.textContent=category.name;
+  const amount=document.createElement('span');amount.textContent=String(category.n);
+  card.append(title,amount);cards.append(card);
+ });
+}
+function renderRootDetail(){
+ const section=$('#rootDetail');
+ section.hidden=!rootDetailState;
+ if(!rootDetailState)return;
+ $('#rootDetailTitle').textContent=rootDetailState.name;
+ $('#rootDetailStatus').textContent=rootDetailState.status;
+ const container=$('#rootDetailContent');
+ container.replaceChildren();
+ if(!rootDetailState.items)return;
+ if(!rootDetailState.items.length)return;
+ const labels={name:'專案名稱',genre:'類型',stage:'進度',updated_at:'最後更新'};
+ const values={genre:{card:'卡牌遊戲',board:'桌上遊戲',video:'電子遊戲'},stage:{idea:'構想',prototype:'原型',playtest:'試玩測試',done:'完成'}};
+ const columns=Object.keys(rootDetailState.items[0]).slice(0,4);
+ const table=document.createElement('table');
+ const head=document.createElement('thead'),headerRow=document.createElement('tr');
+ columns.forEach(column=>{
+  const cell=document.createElement('th');cell.scope='col';cell.textContent=labels[column]||column;headerRow.append(cell);
+ });
+ head.append(headerRow);table.append(head);
+ const body=document.createElement('tbody');
+ rootDetailState.items.forEach(item=>{
+  const row=document.createElement('tr');
+  columns.forEach(column=>{
+   const cell=document.createElement('td'),value=item[column];
+   cell.textContent=column==='updated_at'&&value?new Date(value).toLocaleString()
+    :values[column]?.[value]||String(value??'—');
+   row.append(cell);
+  });
+  body.append(row);
+ });
+ table.append(body);container.append(table);
+}
+async function loadRootCategory(category){
+ const current=++rootDetailGeneration;
+ rootDetailState={cid:category.cid,name:category.name,status:'正在載入公開專案…'};
+ renderRootNavigation();renderRootDetail();
+ try{
+  const data=await apiJson(`api/root/co/${encodeURIComponent(category.cid)}`);
+  if(current!==rootDetailGeneration)return;
+  if(!Array.isArray(data?.items)||data.items.some(item=>!item||typeof item!=='object'||Array.isArray(item))){
+   throw new Error('分類資料格式有誤。');
+  }
+  rootDetailState.items=data.items;
+  rootDetailState.status=data.items.length?`${data.items.length} 個公開專案`:'此分類還沒有專案。';
+ }catch(error){
+  if(current!==rootDetailGeneration)return;
+  rootDetailState.status=error.message;
+ }
+ renderRootNavigation();renderRootDetail();
+}
+async function loadRootCategories(){
+ rootError='';renderRootNavigation();
+ try{
+  const data=await apiJson('api/root');
+  if(!Array.isArray(data?.items)||data.items.some(item=>!item||!Number.isInteger(item.cid)||typeof item.name!=='string'||!Number.isFinite(item.n))){
+   throw new Error('公開分類資料格式有誤。');
+  }
+  rootCategories=data.items;
+ }catch(error){rootError=error.message;}
+ renderRootNavigation();
+}
 function render(){
  const info={decks:['卡牌與牌組','YOUR COLLECTION','每一張卡牌，都有無限可能','＋ 新建牌組'],canvas:['靈感畫布','IDEA STUDIO','把遊戲想法，連成一個世界','＋ 新建畫布']}[page];
  $('#breadcrumb').textContent=info[0];$('#section-en').textContent=info[1];$('#section-title').innerHTML=`${info[0]} <span>${info[2]}</span>`;$('#create-button').textContent=info[3];
  document.querySelectorAll('.nav-item').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false');});
  document.querySelectorAll('[data-filter]').forEach(b=>{b.classList.toggle('selected',b.dataset.filter===filter);b.setAttribute('aria-pressed',String(b.dataset.filter===filter));});
+ $('#memberNavigation').hidden=auth.status!=='signed-in';
  $('#create-button').hidden=auth.status!=='signed-in';
  $('#hero-action').hidden=auth.status!=='signed-in';
+ renderRootNavigation();renderRootDetail();
  if(page==='decks')renderDecks();else renderCanvas();
  renderSearchResults();
 }
@@ -268,11 +367,11 @@ async function canvasAction(action){
  }
 }
 // Delegate dynamic controls so rerendered cards keep working.
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.href){location.href=b.dataset.href;}else if(b.dataset.page){clearSearch();navigate(b.dataset.page);}else if(b.dataset.game){filter=b.dataset.game;selected=null;linkFrom=null;clearSearch();render();}else if(b.dataset.filter){filter=b.dataset.filter;selected=null;linkFrom=null;render();}else if(b.dataset.deck)deckForm(b.dataset.deck);else if(b.dataset.card)cardForm(b.dataset.card);else if(b.dataset.board){boardId=b.dataset.board;selected=null;linkFrom=null;renderCanvas();}else if(b.dataset.canvas)canvasAction(b.dataset.canvas);});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.href){location.href=b.dataset.href;}else if(b.dataset.rootCategory){const category=rootCategories.find(item=>String(item.cid)===b.dataset.rootCategory);if(category)loadRootCategory(category);}else if(b.dataset.page){clearSearch();navigate(b.dataset.page);}else if(b.dataset.game){filter=b.dataset.game;selected=null;linkFrom=null;clearSearch();render();}else if(b.dataset.filter){filter=b.dataset.filter;selected=null;linkFrom=null;render();}else if(b.dataset.deck)deckForm(b.dataset.deck);else if(b.dataset.card)cardForm(b.dataset.card);else if(b.dataset.board){boardId=b.dataset.board;selected=null;linkFrom=null;renderCanvas();}else if(b.dataset.canvas)canvasAction(b.dataset.canvas);});
 $('#create-button').onclick=()=>({decks:()=>deckForm(),canvas:boardForm}[page]());
 $('#hero-action').onclick=()=>{if(page!=='canvas')navigate('canvas');boardForm();};$('#close-modal').onclick=closeModal;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();}});
 $('#search').oninput=e=>{query=e.target.value.trim().toLowerCase();remoteSearch=null;searchGeneration++;render();};
 $('#search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchData();}});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('#modal').open){e.preventDefault();$('#search').focus();}if(e.key==='Escape')linkFrom=null;});
 window.addEventListener('hashchange',()=>{page=pageFromHash();render();});
-page=pageFromHash();render();loadWorks();
+page=pageFromHash();render();loadWorks();loadRootCategories();
