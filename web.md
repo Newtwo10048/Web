@@ -2627,17 +2627,1039 @@ Prompt：
 - OAuth 2.0 Login：了解第三方登入的運作與優缺點
 - JWT？伺服器「記得」卻不存session，登入防弊
 
+## 1. 學習目標
+- 了解網站為什麼需要登入。
+- 認識OAuth 2.0與Google第三方登入。
+- 理解Token、JWT與Session的基本概念。
+- 了解臺灣《個人資料保護法》與網站開發的關係。
+
+## 2. 為什麼網站需要登入？
+例如：學校教務系統
+- 學生：只能查詢自己的成績。
+- 老師：可以輸入自己授課班級的成績。
+- 管理員：可以管理使用者帳號。
+
+網站必須解決兩個問題：
+| 名詞 | 意義 | 範例 |
+|---|---|---|
+| Authentication（身分驗證） | 你是誰？ | 確認是學生A |
+| Authorization（授權） | 你可以做什麼？ | 學生A只能看自己的成績 |
+
+**登入成功不代表擁有所有權限。**
+
+## 3. OAuth 2.0：使用Google登入
+許多網站提供「使用Google登入」，使用者不需要為每個網站建立新的密碼。
+
+### 登入流程
+1. 使用者點擊「使用Google登入」。
+2. 網站將使用者導向Google。
+3. Google確認使用者身分。
+4. 使用者同意提供必要的資料。
+5. Google將驗證結果交給網站。
+6. 網站確認結果後，讓使用者登入。
+
+實際上，Google登入通常使用OAuth 2.0搭配OpenID Connect（OIDC）。簡單區分：
+- OAuth 2.0：讓應用程式取得特定資源的存取授權。
+- OIDC：建立在OAuth 2.0之上，讓網站確認使用者身分。
+
+### 優點與缺點
+| 優點 | 缺點 |
+|---|---|
+| 不必為網站另外記住密碼 | 依賴Google服務 |
+| 網站不必保存Google密碼 | 需要正確設定登入流程 |
+| 使用者登入方便 | 必須注意個資與權限 |
+
+**注意：使用Google登入，不代表網站可以任意讀取使用者的Google資料。**
+
+## 4. Token：登入後的通行證
+問題：使用者已經登入，為什麼切換到其他頁面時，不需要重新輸入密碼？
+> 因為**你開發的網站**可以透過Session或Token維持登入狀態。
+
+### Token的概念
+可以把Token想成一張「電子通行證」。
+
+1. 使用者登入成功。
+2. 伺服器發給使用者Token。
+3. 使用者呼叫API時帶上Token。
+4. 伺服器驗證Token。
+5. 驗證成功後，提供有權限使用的資料。
+
+例如：
+```http
+GET /api/my-grades
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+伺服器收到Request後：
+- Token有效：繼續檢查使用者權限。
+- Token無效或過期：回傳401 Unauthorized。
+- Token有效，但沒有權限：通常回傳403 Forbidden。
+
+## 5. JWT是什麼？
+JWT（JSON Web Token）是一種常見的Token格式。它可以記錄：
+```json
+{
+  "sub": "student001",
+  "role": "student",
+  "exp": 1793509200
+}
+```
+
+- `sub`：使用者識別碼。**相同Gmail OAuth登入不同client_ID網站，sub會相同。**
+- `role`：使用者角色。
+- `exp`：Token到期時間（Unix timestamp）。
+
+JWT通常包含數位簽章，讓伺服器可以驗證Token是否遭到竄改。
+
+### Session vs. JWT
+| Session | JWT |
+|---|---|
+| 伺服器保存登入狀態 | Token可攜帶登入資訊 |
+| 使用者持有Session ID | 使用者持有JWT |
+| 伺服器查詢Session | 伺服器驗證JWT |
+| 可以刪除Session使其失效 | JWT通常需要額外撤銷機制 |
+
+JWT的優點是伺服器不一定需要儲存每個使用者的Session。但要注意：
+- JWT不是加密，Payload通常可以被讀取。
+- JWT不應包含密碼或不必要的個資。
+- Token被偷走，攻擊者可能冒用使用者身分。
+- JWT不能取代後端權限檢查。
+
+## 6. 臺灣《個人資料保護法》
+網站開發除了功能正確，也必須保護使用者個資。
+
+### 什麼是個人資料？
+依《個人資料保護法》第2條，個人資料包含能直接或間接識別特定自然人的資料。例如：
+- 姓名、生日。
+- Email、電話、地址。
+- 身分證字號。
+- 學籍、成績等可識別學生的資料。
+
+### 開發網站應注意哪些法規？
+| 法條 | 主要觀念 | 網站開發實例 |
+|---|---|---|
+| 第2條 | 個人資料的定義 | Email、姓名可能是個資 **就算只存sub，降低直接識別及資料外洩風險，但仍可能屬於個資** |
+| 第5條 | 不得超過特定目的的必要範圍 | 註冊不應要求無關個資，**「資料最小化（Data Minimization）」，只蒐集特定目的所必要的資料** |
+| 第8條 | 蒐集個資時應依法告知 | 說明蒐集目的、使用方式等 **隱私權宣告內容必須符合第8條規定的告知事項** |
+| 第19條 | 非公務機關蒐集個資須有特定目的與合法依據 | 不能無理由蒐集會員資料 **隱私權與個資蒐集宣告** |
+| 第3條 | 當事人有查詢、更正、請求刪除等權利 | 提供合法的個資權利行使管道 **個人設定功能**，也可提供聯絡窗口處理查詢、更正、刪除等請求。 |
+
+### 範例：設計會員註冊系統
+假設網站只提供課程查詢功能。不合理設計：
+- 強制輸入身分證字號。
+- 強制提供住家地址。
+- 未告知用途就蒐集生日。
+
+較合理設計：
+- 只蒐集必要的帳號識別資料。
+- 清楚告知資料用途。
+- 不任意公開會員資料。
+- 使用HTTPS傳輸資料。
+- 依權限限制個資存取。
+
+**重要：取得使用者同意，不代表可以無限制蒐集或利用個資。**
+
+## 7. AI Coding實作練習
+
+### Task 1：製作登入頁面
+> 使用HTML、CSS、JavaScript製作簡單登入頁面，包含Email、密碼、登入按鈕及Google登入按鈕。先完成UI，不需要串接真實Google服務。
+
+### Task 2：理解Token
+> 使用JavaScript模擬登入成功後取得Token，並在頁面顯示登入狀態。這只是教學模擬，不需要真正的帳號驗證。
+
+### Task 3：思考個資保護
+> 檢查目前會員註冊表單，根據臺灣個人資料保護法第5條與第8條，分析哪些欄位沒有必要蒐集，以及應如何向使用者告知個資用途。
+
+## 8. 本週重點
+1. Authentication確認身分，Authorization確認權限。
+2. OAuth 2.0搭配OIDC可以實現Google第三方登入。
+3. Token讓使用者不必每次呼叫API都重新登入。
+4. JWT可以讓伺服器不儲存Session仍能驗證Token。
+5. JWT被竊取仍可能造成帳號遭冒用。
+6. 開發網站應遵守個資法，避免蒐集不必要的資料。
+
+## 9. 課後思考
+1. 使用Google登入，網站是否知道你的Google密碼？
+2. JWT有數位簽章，是否代表內容不會被別人看到？
+3. 學生A已經登入，能否修改API參數查看學生B的成績？
+4. 為什麼註冊會員不應要求填寫無關的個資？
+5. AI產生的登入系統，應如何檢查是否有個資外洩風險？
+
+## 參考資料
+- [全國法規資料庫：個人資料保護法](https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=I0050021)
+- [Google Identity：OAuth 2.0](https://developers.google.com/identity/protocols/oauth2)
+- [JWT標準：RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)
+
+
 ---
 
 # W10 — Session/Cookie狀態管理 {#Cookie}
 Cookie vs. LocalStorage vs. SessionStorage；CSRF攻擊原理
 
+## 1. 學習目標
+- 理解HTTP是Stateless（無狀態）協定。
+- 比較Cookie、LocalStorage與SessionStorage。
+- 理解Session ID與JWT如何維持登入狀態。
+- 了解Cookie的Domain、Path、HttpOnly、Secure、SameSite。
+- 理解跨子網域Cookie共享的資安風險。
+- 認識CSRF攻擊原理與基本防護。
+- 使用DevTools追蹤Cookie與HTTP Request。
+
+## 2. 為什麼需要Session？
+HTTP本身是Stateless，伺服器不會自動記住前一次Request的使用者。例如：
+```text
+Request 1：POST /login
+Request 2：GET /profile
+Request 3：GET /my-grades
+```
+
+問題：伺服器如何知道三次Request來自同一位已登入使用者？常見方法：
+1. Session：伺服器保存登入狀態，瀏覽器保存Session ID。
+2. JWT：瀏覽器保存Token，伺服器每次驗證Token。
+
+### Session登入流程
+```text
+Browser                         FastAPI
+   |                               |
+   |---- POST /login ------------->|
+   |                               | 驗證帳號密碼
+   |                               | 建立Session
+   |<--- Set-Cookie: session=abc --|
+   |                               |
+   |---- GET /profile ------------>|
+   |     Cookie: session=abc       |
+   |                               | 查詢Session
+   |<--- 個人資料 ------------------|
+```
+
+**Cookie負責保存並傳送Session ID，Session資料通常由伺服器管理。**
+
+## 3. Cookie vs. LocalStorage vs. SessionStorage
+三者都可以在瀏覽器端保存資料，但用途不同。
+| 比較 | Cookie | LocalStorage | SessionStorage |
+|---|---|---|---|
+| 保存位置 | 瀏覽器 | 瀏覽器 | 瀏覽器 |
+| 容量 | 通常約4KB/筆 | 通常數MB | 通常數MB |
+| 關閉分頁 | 依Cookie期限 | 保留 | 通常清除該分頁資料 |
+| 自動附帶HTTP Request | 是，符合條件時 | 否 | 否 |
+| JavaScript讀取 | 非HttpOnly可讀 | 可讀 | 可讀 |
+| 常見用途 | Session、偏好設定 | 主題、介面設定 | 暫時表單資料 |
+
+### JavaScript操作範例
+```javascript
+// LocalStorage：關閉瀏覽器後通常仍保留
+localStorage.setItem("theme", "dark");
+console.log(localStorage.getItem("theme"));
+
+// SessionStorage：分頁工作階段資料
+sessionStorage.setItem("step", "2");
+console.log(sessionStorage.getItem("step"));
+
+// Cookie：可設定有效期限與傳送範圍
+document.cookie = "language=zh-TW; Path=/; SameSite=Lax";
+```
+
+注意：
+- LocalStorage、SessionStorage不會自動隨HTTP Request送出。
+- Cookie會依Domain、Path等條件自動附帶。
+- HttpOnly Cookie無法透過JavaScript讀取。
+- 三者都不適合儲存使用者密碼。
+- LocalStorage與SessionStorage中的Token可能被XSS攻擊讀取。
+
+## 4. Cookie重要屬性
+伺服器可以透過HTTP Response設定Cookie：
+```http
+Set-Cookie: session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax
+```
+
+| 屬性 | 用途 |
+|---|---|
+| Domain | 指定哪些網域及子網域可收到Cookie |
+| Path | 指定Cookie適用的URL路徑 |
+| Secure | 僅透過HTTPS傳送（localhost有例外） |
+| HttpOnly | 禁止JavaScript直接讀取 |
+| SameSite | 限制跨站請求附帶Cookie |
+| Max-Age | 設定Cookie有效秒數 |
+| Expires | 設定Cookie到期時間 |
+
+瀏覽器可能多人使用，或同domain多網站服務存取，可能衍生問題？
+
+### Cookie沒有設定Domain會怎樣？
+```http
+Set-Cookie: session=abc123; Path=/; Secure; HttpOnly
+```
+這是Host-only Cookie，只會傳送到設定Cookie的主機。例如：
+```text
+a.example.com → 可以收到
+b.example.com → 不會收到
+```
+
+如果設定：
+```http
+Set-Cookie: session=abc123; Domain=example.com; Path=/; Secure; HttpOnly
+```
+
+那麼符合條件的子網域都可能收到：
+```text
+a.example.com → 可以收到
+b.example.com → 可以收到
+```
+
+**Cookie的Domain不是只影響儲存位置，也會影響登入憑證傳送到哪些伺服器。**
+
+> 一堆學生web apps以reverse proxy of demo.wke進行，cookie應該以student_no為 prefix，以免互相覆蓋？
+
+建議統一規範：
+- 名稱：<student_no>_<app_id>_session，避免同一學生多個 app 也撞名。
+- Path：對應 app 對外的路徑，例如 /s123/app1/。
+- Domain：省略，讓 Cookie 限定在目前 host。
+- 登出刪除 Cookie 時，使用相同的名稱、Path、Domain 設定。
+
+Cookie 是否覆蓋主要取決於 名稱、Domain、Path；不同 Path 可以保留同名 Cookie，但路徑重疊時可能同時送出，造成後端解析混淆。因此 prefix 加上 Path 會比較穩。
+
+## 5. 跨子網域Cookie的資安風險
+假設同一組織有三個網站：
+```text
+login.school.example
+student.school.example
+test.school.example
+```
+
+如果登入系統設定：
+```http
+Set-Cookie: access_token=JWT; Domain=school.example; Path=/; Secure; HttpOnly
+```
+
+使用者造訪`test.school.example`時，瀏覽器可能自動傳送：
+```http
+GET / HTTP/1.1
+Host: test.school.example
+Cookie: access_token=JWT
+```
+
+即使Cookie設定HttpOnly，測試網站的伺服器仍可能收到Token。
+
+### 兩種重要風險
+**風險A：Cookie洩漏**
+> 如果不同子網域由不同團隊管理，共用Domain Cookie可能讓不需要Token的伺服器收到登入憑證。
+
+**風險B：Cookie Tossing**
+> 子網域B可能設定父網域的同名Cookie，干擾子網域A的Cookie解析。例如：
+```http
+Set-Cookie: session=OTHER_VALUE; Domain=school.example; Path=/
+```
+
+即使A原本使用Host-only Cookie，瀏覽器也可能在請求A時附帶兩個同名Cookie，造成後端解析上的風險。
+
+### 建議：使用__Host- Cookie
+```http
+Set-Cookie: __Host-session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax
+```
+
+`__Host-`前綴要求：
+1. 必須設定Secure。
+2. Path必須是`/`。
+3. 不可以設定Domain。
+
+因此可以降低跨子網域Cookie植入與共用的風險。
+
+注意：`__Host-`不會防止所有XSS或CSRF攻擊。
+
+## 6. CSRF（Cross-Site Request Forgery）
+中文：跨站請求偽造。
+
+### 攻擊原理
+假設使用者已登入銀行網站：
+```text
+https://bank.example
+```
+
+瀏覽器保存銀行的Session Cookie。此時使用者開啟惡意網站：
+```text
+https://evil.example
+```
+
+惡意網站可能嘗試讓瀏覽器發送：
+```http
+POST https://bank.example/transfer
+```
+
+如果銀行的Session Cookie會隨該請求送出，且銀行沒有其他CSRF防護，伺服器可能誤以為這是使用者本人要求的轉帳。
+
+### CSRF攻擊流程
+```text
+1. 使用者登入銀行
+       ↓
+2. Browser保存Session Cookie
+       ↓
+3. 使用者開啟惡意網站
+       ↓
+4. 惡意網站誘使Browser送出Request
+       ↓
+5. Browser可能自動附帶銀行Cookie
+       ↓
+6. 銀行若缺乏CSRF防護，可能執行操作
+```
+
+**CSRF的核心不是偷走Cookie，而是利用瀏覽器可能自動附帶Cookie的特性，誘使伺服器執行非使用者本意的操作。**
+
+## 7. CSRF防護方法
+
+### 方法A：SameSite Cookie
+```http
+Set-Cookie: session=abc123; Secure; HttpOnly; SameSite=Lax
+```
+
+| SameSite | 行為 |
+|---|---|
+| Strict | 限制最嚴格，跨站請求不附帶Cookie |
+| Lax | 允許部分跨站頂層導覽，例如一般GET連結 |
+| None | 允許跨站附帶Cookie，須搭配Secure |
+
+注意：
+- SameSite=Lax能阻擋許多傳統跨站POST攻擊。
+- SameSite不能取代所有CSRF防護。
+- 同一Site內不同子網域通常仍屬Same-site。
+- GET不應用於轉帳、刪除等改變資料的操作。
+
+### 方法B：CSRF Token
+伺服器產生不可預測的CSRF Token，要求修改資料的Request附帶Token。
+```text
+Browser送出：
+POST /update-profile
+
+Cookie: session=abc123
+X-CSRF-Token: RANDOM_CSRF_TOKEN
+```
+
+伺服器驗證CSRF Token後，才允許修改資料。攻擊網站即使能誘使瀏覽器送出Request，也不應能取得或產生有效的CSRF Token。
+
+### 方法C：驗證Origin
+對敏感操作，後端可檢查HTTP Origin Header，確認請求是否來自允許的來源。Origin驗證通常作為多層防護的一部分。
+
+## 8. 使用DevTools追蹤Cookie
+使用Edge或Chrome：
+
+### Step 1：查看Cookie
+1. 開啟網站，按F12。
+2. 選擇Application。
+3. 找到Storage → Cookies。
+4. 觀察Name、Domain、Path、HttpOnly、Secure、SameSite。
+
+### Step 2：查看Request
+1. 切換Network。
+2. 選擇Fetch/XHR。
+3. 執行需要登入的操作。
+4. 點選API Request。
+5. 查看Headers → Request Headers → Cookie。
+
+觀察：
+- 哪些Cookie真的被送出？
+- Cookie的Domain是否涵蓋其他子網域？
+- 是否存在不必要的登入Token共享？
+
+### Step 3：比較不同子網域
+假設：
+```text
+a.school.example
+b.school.example
+```
+
+觀察兩個網站的Request Headers，確認是否收到相同的Cookie。
+
+注意：只觀察自己有權限測試的網站，不要複製或公開完整Session ID與JWT。
+
+## 9. AI Coding實作練習
+
+### Task 1：比較瀏覽器儲存方式
+> 使用HTML與JavaScript製作一個簡單頁面，提供LocalStorage、SessionStorage與Cookie三種資料保存功能。讓使用者輸入暱稱並儲存，再重新整理頁面，觀察三者差異。
+
+### Task 2：觀察Cookie安全屬性
+> 使用FastAPI建立一個測試API，回傳Set-Cookie，設定HttpOnly、Secure、SameSite=Lax。請解釋每個屬性的用途，並教我使用DevTools確認Cookie是否儲存及傳送。
+
+### Task 3：分析跨子網域風險
+> 假設a.example.com與b.example.com是不同系統，但共用Domain=example.com的Session Cookie。請分析Cookie外洩與Cookie Tossing風險，並提出安全的Cookie設定方式。
+
+### Task 4：分析CSRF
+> 解釋為什麼瀏覽器自動附帶Session Cookie可能造成CSRF攻擊，並比較SameSite=Lax與CSRF Token的防護效果。
+
+## 10. 本週重點
+1. HTTP是Stateless，需要額外機制維持登入狀態。
+2. Cookie可自動附帶Request；LocalStorage與SessionStorage不會。
+3. Session ID與JWT都可能成為需要保護的登入憑證。
+4. HttpOnly防止JavaScript直接讀取Cookie，但不阻止伺服器收到Cookie。
+5. Domain設定過廣可能造成跨子網域Token暴露。
+6. Host-only及__Host- Cookie可降低跨子網域共享與植入風險。
+7. CSRF利用瀏覽器自動附帶憑證的行為。
+8. SameSite與CSRF Token是重要的CSRF防護措施。
+
+## 11. 課後思考
+1. 為什麼Cookie會自動送到伺服器，而LocalStorage不會？
+2. HttpOnly Cookie是否代表伺服器不可能收到Token？
+3. 為什麼Domain=example.com可能讓多個子網域收到相同Session Cookie？
+4. Site B能否直接讀取Site A的Host-only Cookie？
+5. Cookie Tossing與Cookie Theft有什麼差異？
+6. CSRF攻擊者是否一定需要知道使用者的Session ID？
+7. SameSite=Lax能否完全防止CSRF？
+8. 為什麼API不能只檢查使用者已登入，還需要檢查操作權限？
+
+## 參考資料
+
+- [MDN：HTTP Cookies](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies)
+- [MDN：Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
+- [MDN：Web Storage API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API)
+- [OWASP：Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+- [OWASP：Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+
+## 反思：公用電腦登入安全
+為什麼不建議在公用電腦登入個人帳號？
+- Cookie可能保存Session ID或JWT，讓瀏覽器維持登入狀態。
+- LocalStorage可能保存登入相關資料。
+- 忘記登出時，下一位使用者可能直接進入帳號。
+- **公用電腦可能安裝惡意程式或不安全的瀏覽器擴充功能。**
+
+
+**若必須使用公用電腦：**
+0. **檢查瀏覽器Extensions（擴充功能）**：確認沒有可疑或不明來源的擴充功能，特別注意具有「讀取及變更所有網站資料」權限者。無痕模式也應確認是否允許擴充功能執行。
+1. **優先使用無痕模式**（InPrivate / Incognito），降低Cookie、LocalStorage等登入資料殘留的風險。
+2. 不勾選「記住我」，不儲存帳號密碼。
+3. 使用完畢後，主動登出所有使用過的帳號。
+4. 關閉所有無痕視窗，清除該工作階段的瀏覽資料。
+5. 避免在不可信的公用電腦操作銀行、個資等敏感系統。
+
+**注意：**
+- 無痕模式不代表沒有Extensions執行，部分擴充功能可能被允許在無痕模式運作。
+- 即使沒有可疑Extensions，仍可能存在Keylogger、惡意軟體或其他系統層級的監控。
+- HttpOnly Cookie可防止一般JavaScript直接讀取Cookie，但不能保證抵擋具有高權限的惡意擴充功能。
+- 最安全的方式仍是使用自己信任、持續更新且受到妥善管理的裝置。
+
+**重要：無痕模式主要防止本機瀏覽資料殘留，並不能防止惡意程式、Keylogger或Token在使用期間遭竊。**
+
+- 無痕模式是降低風險的方法，不是安全保證。
+- 安全登出（Logout）不應只是前端刪除Cookie，後端也應讓Session或可撤銷的登入憑證失效。
+- 對使用JWT的系統尤其重要：即使瀏覽器已刪除JWT，只要該JWT尚未過期且後端沒有撤銷機制，先前遭竊的Token仍可能被使用。
+
+
 ---
 
 # W11 — 專案整合與重構 {#Integration}
-API限流、API Key/Secrets、功能完整度達80%以上
+>本週目標：**把期末專案整理到可 Demo、可維護、基本安全。**  
+>不再大量新增功能，先完成核心流程。
+
+## 1. 本週優先順序
+
+```text
+核心功能 ≥ 80%
+↓
+Frontend / API / DB 串接正常
+↓
+錯誤處理
+↓
+Secrets 安全
+↓
+Rate Limiting
+↓
+小型重構
+↓
+可 Demo
+```
+
+>原則：先完成，再改善。
+
+## 2. 功能完整度 ≥ 80%
+
+先分類功能：
+- Must Have → 一定要完成
+- Should Have → 有時間再補
+- Nice to Have → 期末後再做
+
+>AI Prompt：這是我的期末專案功能列表。請分類成：1. Must Have 2. Should Have 3. Nice to Have
+
+目前接近期末，請以「能完整 Demo」為優先，不要建議大型新功能。
+
+## 3. 專案整合
+
+確認主要流程：
+
+```text
+User Event
+↓
+JavaScript Function
+↓
+fetch()
+↓
+API
+↓
+Database / External API
+↓
+JSON
+↓
+DOM
+↓
+UI
+```
+
+至少確認：
+[ ] Public Access正常：可假設帳號demo 80%功能 (你的AI人設)
+[ ] 新增正常
+[ ] 查詢正常
+[ ] 修改正常
+[ ] 刪除正常
+[ ] Login / Permission 正常
+[ ] 錯誤時有提示
+
+## 4. API Key / Secrets
+
+不要直接寫在程式：
+```text
+API Key
+Client Secret
+JWT Secret
+DB Password
+Private Key
+```
+
+錯誤：
+
+```python
+JWT_SECRET = "my-secret"
+```
+
+建議使用：
+
+```text
+.env
+```
+
+例如：
+
+```env
+JWT_SECRET=xxxx
+DATABASE_PASSWORD=xxxx
+API_KEY=xxxx
+```
+
+程式：
+
+```python
+import os
+
+jwt_secret = os.getenv("JWT_SECRET")
+```
+
+`.gitignore`：
+
+```gitignore
+.env
+```
+
+可以提供：
+
+```text
+.env.example
+```
+
+但不要放真正的 Secret。
+
+## 5. Frontend 不要藏 Secret
+
+Browser 中的：
+
+```text
+HTML
+CSS
+JavaScript
+```
+
+使用者都可以看到。
+
+所以：
+
+```text
+Client Secret
+Private API Key
+DB Password
+Service Account Private Key
+```
+
+不能放 Frontend。
+
+需要 Secret 時：
+
+```text
+Frontend
+↓
+Backend
+↓
+External API
+```
+
+## 6. 重構：只做小型修改
+
+不要現在重寫整個專案。只處理：
+
+```text
+重複 code
+過長 function
+命名不清楚
+明顯可以共用的 function
+```
+
+例如：
+
+```text
+validateInput()
+sendRequest()
+renderResult()
+handleError()
+```
+
+>AI Prompt：請 review 這支程式。不要重寫整份專案。只找：1. 重複 code 2. 過長 function 3. 命名不清楚 4. 可抽成共用 function 的地方
+
+請提出最小修改，不要改變現有功能。
+
+## 7. 最低錯誤處理
+
+Frontend：
+
+```js
+try {
+  // request
+} catch (error) {
+  console.error(error);
+  message.textContent = "操作失敗，請稍後再試";
+}
+```
+
+常見 HTTP status：
+
+```text
+400 Bad Request
+401 Unauthorized
+403 Forbidden
+404 Not Found
+429 Too Many Requests
+500 Internal Server Error
+```
+
+至少做到：
+
+```text
+成功有結果
+失敗有提示
+Console 有紀錄
+```
+
+## 8. AI 修改後要能回答
+
+1. 改了哪個檔案？
+2. 改了哪個 function？
+3. 有沒有改 API interface？
+4. 有沒有新增 dependency？
+5. Secret 放在哪？
+6. 是否影響原本功能？
+
+
+>如果答不出來：不要直接接受 AI 修改。
+
+## 9. 本週最小 Checklist
+
+[ ] 核心功能 ≥ 80%
+[ ] 主要 User Flow 可完整操作
+[ ] Frontend → API → DB 正常
+[ ] API error handling 完成
+[ ] .env 不在 GitHub
+[ ] 有 .env.example
+[ ] 沒有明顯重複或超長 function
+[ ] Console 沒有重大 error
+[ ] 專案可以完整 Demo
+
+
+>結論：接近期末時，AI Coding 的重點不是繼續叫 AI 加功能，而是讓 AI 協助你把現有專案「完成、整理、安全化、準備 Demo」。
 
 ---
 
 # W12 — 部署前資安檢查清單 {#Deployment}
-HTTPS、環境變數、CORS、可公開存取的部署連結
+>本週目標：在期末部署前，完成最基本的 Web Security Check，確保網站可以公開展示，又不會把明顯的資安問題一起部署出去。
+
+## 1. 本週檢查重點
+
+```text
+HTTPS
+↓
+Environment Variables
+↓
+CORS
+↓
+Public Deployment
+↓
+Final Security Check
+```
+
+>原則：能公開存取，不代表適合直接公開。
+
+## 2. HTTPS
+```text
+Internet
+  ↓
+HTTPS
+  ↓
+Reverse Proxy
+(Nginx / IIS / Apache)
+  ↓
+HTTP
+  ↓
+Backend
+(FastAPI / Node.js)
+```
+
+- 正式對外提供服務的網站應使用：`https://`
+- 若應用程式只在受控內網中提供服務，並由 Reverse Proxy 負責 TLS termination，Reverse Proxy 到 Backend 之間可使用：`http://`
+
+HTTPS可以保護：Browser ↔ Server之間傳輸的資料，避免內容被直接竊聽或竄改。
+>當然在校內網路還是不安全
+
+### 檢查
+
+[ ] 對外公開存取的網站使用 HTTPS
+[ ] 對外公開的 API 使用 HTTPS
+[ ] 沒有 HTTPS → HTTP 的 Mixed Content
+[ ] 若使用 Reverse Proxy，由 Reverse Proxy 負責 TLS termination
+[ ] Reverse Proxy → Backend 若使用 HTTP，僅限 localhost、同主機或可信任內網
+[ ] Backend 不直接暴露到 Internet
+[ ] 防火牆只開放必要的對外 Port，例如 80 / 443
+[ ] 若 Reverse Proxy 與 Backend 跨不可信任網路，內部連線也應使用 TLS / HTTPS
+[ ] 避免Mixed Content。例如：HTTPS 網頁 呼叫 → HTTP API，Browser可能直接阻擋。
+
+## 3. Environment Variables
+
+不要把Secret直接寫在程式碼。例如：
+
+```text
+API Key
+Client Secret
+JWT Secret
+Database Password
+Private Key
+```
+
+錯誤：
+
+```python
+JWT_SECRET = "my-secret"
+```
+
+建議：
+
+```env
+JWT_SECRET=xxxx
+DATABASE_PASSWORD=xxxx
+API_KEY=xxxx
+```
+
+並加入：
+
+```gitignore
+.env
+```
+
+### 部署時注意
+
+正式部署平台通常會提供：
+
+```text
+Environment Variables
+Secrets
+Configuration
+```
+
+請把真正的Secret設定在部署平台，而不是push到GitHub。
+
+## 4. Frontend 不應包含 Secret
+
+以下內容如果出現在：
+
+```text
+HTML
+CSS
+JavaScript
+```
+
+使用者通常都可以看到。因此不要放：
+
+```text
+Client Secret
+Private API Key
+DB Password
+Service Account Private Key
+```
+
+## 5. CORS
+
+部署後Frontend與Backend可能變成：
+
+```text
+Frontend: https://my-app.example
+
+Backend: https://api.example
+```
+
+如果Origin不同，就需要確認CORS設定。不要直接設定：
+
+```http
+Access-Control-Allow-Origin: *
+```
+
+尤其是有：
+
+```text
+Cookie
+Authentication
+Private API
+```
+
+建議只允許實際Frontend：
+
+```text
+https://my-app.example
+```
+
+### 檢查
+
+[ ] Production Origin 已加入允許清單
+[ ] localhost只保留給開發環境
+[ ] 沒有不必要的 *
+[ ] Credential設定正確
+
+## 6. Public Deployment
+
+部署完成後，網站會變成：任何知道URL的人 → 都可能存取
+
+因此公開前要確認：
+[ ] 沒有測試帳號密碼
+[ ] 沒有真實個資
+[ ] 沒有Debug資料
+[ ] 沒有Secret
+[ ] 沒有管理員測試功能
+[ ] API有Authentication / Authorization
+
+## 7. 不要只保護Frontend
+
+錯誤想法：按鈕隱藏了 → 使用者不能操作
+
+實際上使用者仍可能直接呼叫：POST /api/admin/delete
+
+所以真正權限檢查要放在：Backend API
+
+必須確認：Authentication + Authorization
+
+## 8. Deployment後用DevTools檢查
+
+### Console
+
+[ ] 沒有重大error
+[ ] 沒有token / password被console.log
+[ ] 沒有Mixed Content
+
+### Network
+
+[ ] API使用HTTPS
+[ ] Request URL正確
+[ ] Status Code正確
+[ ] CORS正常
+[ ] 沒有不必要的敏感資料
+
+### Application
+
+[ ] Cookie設定合理
+[ ] LocalStorage沒有Secret
+[ ] SessionStorage沒有不必要敏感資料
+
+## 9. GitHub最後檢查
+
+確認Repository沒有：
+
+```text
+.env
+password
+API secret
+private key
+database dump
+production token
+```
+
+可以執行：
+
+```bash
+git status
+```
+
+並再次檢查：
+
+```text
+.gitignore
+```
+
+>注意：把 `.env` 加入 `.gitignore`，不能自動刪除以前已經commit過的Secret。
+
+如果Secret曾經push過：
+
+```text
+應視為已外洩
+→ Rotate / Revoke
+→ 產生新的Secret
+```
+
+## 10. AI Coding Prompt：部署前Security Review
+
+```text
+我要準備公開部署這個Web專案。
+
+請不要增加新功能。
+
+請只檢查：
+
+1. HTTPS
+2. Environment Variables / Secrets
+3. CORS
+4. Authentication / Authorization
+5. Frontend是否暴露敏感資料
+6. Console / Debug資訊
+7. Public deployment風險
+
+請依：
+Critical
+Important
+Optional
+
+分類問題。
+
+優先提出最小修改方式。
+```
+
+## 11. 最小部署前Checklist
+
+[ ] Frontend使用HTTPS
+[ ] API使用HTTPS
+[ ] 沒有Mixed Content
+
+[ ] Secret使用Environment Variables
+[ ] .env沒有push到GitHub
+[ ] Frontend沒有Private Secret
+
+[ ] Production CORS設定正確
+[ ] 沒有不必要的 *
+
+[ ] API有Authentication
+[ ] 敏感操作有Authorization
+
+[ ] 沒有公開測試帳號密碼
+[ ] 沒有真實個資
+[ ] 沒有Debug資訊
+
+[ ] Console沒有重大Error
+[ ] Network Request正常
+
+[ ] 公開URL可以正常操作
+
+>結論：部署不是「把網站放上網」就完成，而是確認網站公開之後，HTTPS、Secrets、CORS與權限控制仍然安全。

@@ -20,6 +20,28 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     app = FastAPI()
     path = Path(database_path or os.environ.get('PLAYGROUND_DB') or ROOT / 'data' / 'playground.sqlite3')
     auth = AuthService(path, settings or AuthSettings.from_env(), google_exchange=google_exchange)
+
+    @app.middleware("http")
+    async def browser_security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' data: https://fonts.gstatic.com; "
+            "img-src 'self' data: https://googleusercontent.com https://*.googleusercontent.com; "
+            "connect-src 'self'; "
+            "frame-src 'self'; "
+            "frame-ancestors 'self'; "
+            "object-src 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     register_auth_errors(app)
     app.include_router(create_auth_router(auth))
     app.include_router(create_project_router(path, auth))

@@ -59,6 +59,9 @@ PLAYGROUND_PUBLIC_URL=https://demo.wke.csie.ncnu.edu.tw/s112321008/
 - `GET api/root/co/{cid}`：`items` 陣列，依序為 `name`、`genre`、`stage`、`updated_at` 四欄；頁面用字典把代碼轉成中文。
 - `POST api/forms/registration-check`：接收 `username`、`email`、`password`；成功回傳 `username`、`message`、`account_created:false`，不回傳密碼。
 - HTTP 422 回傳 `detail` 與 `errors` 欄位訊息，不包含提交的原始輸入。
+- 表單驗證由後端 Pydantic 模型執行；瀏覽器端驗證只改善操作體驗，不能取代伺服器驗證。
+- 動態文字使用 `textContent` 或經 `esc()` HTML 編碼後再放入受控範本；不可將使用者輸入直接插入 HTML。
+- 所有回應都附加 CSP 與安全標頭：腳本僅允許同源、禁止物件嵌入，並限制表單、連線與 iframe 來源。Google Fonts、Google 頭像及本站裝置預覽 iframe 依需求列入允許來源。CSP 是縱深防禦，不能取代伺服器驗證與安全輸出。
 
 驗收操作與心得提綱：[W07–W08 實作紀錄](docs/W07-W08-實作紀錄.md)（寫於交易功能移除前，當時的分類是刊登）。
 
