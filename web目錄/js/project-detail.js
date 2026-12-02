@@ -1,5 +1,5 @@
 import { authJson, authState, refreshAuth } from './auth.js';
-import { element } from './lab-tools.js';
+import { element } from './dom.js';
 
 const $ = selector => document.querySelector(selector);
 const projectId = new URLSearchParams(location.search).get('id') || '';

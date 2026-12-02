@@ -1,5 +1,5 @@
-// Design studio (studio.html) in a real browser: old-link redirect, W05 interactions, W07 overview,
-// W08 forms, design projects (create / edit / delete) and the mobile layout.
+// Design studio (studio.html) in a real browser: old-link redirect, overview, login form validation,
+// personal-data practice, design projects (create / edit / delete) and the mobile layout.
 // Run with Playwright installed (see README). Starts its own server on port 17878 with a temporary database.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -109,8 +109,8 @@ const { spawn } = require('node:child_process');
     assert.match(timeoutMessage, /逾時/);
     check('Timeout aborts a slow request with a readable error');
 
-    await page.locator('#sidebar [data-view="registration"]').hover();
-    assert.match(await page.locator('#nav-preview').innerText(), /W08/);
+    await page.locator('#sidebar [data-view="overview"]').hover();
+    assert.match(await page.locator('#nav-preview').innerText(), /依類型統計/);
     await page.locator('.sidebar-note [data-create-project]').click();
     await page.waitForURL(/#auth$/);
     await page.getByText('請先登入，才能建立設計專案。', { exact: true }).waitFor();
@@ -155,7 +155,7 @@ const { spawn } = require('node:child_process');
     await page.waitForFunction(() => document.querySelector('#member-navigation [data-view="my-projects"] small')?.textContent === '1');
     await top(page);
     await page.screenshot({ path: 'test-results/studio-projects.png', fullPage: true });
-    check('Projects: W08 field errors block the POST; the card renders as text; the member count updates');
+    check('Projects: field errors block the POST; the card renders as text; the member count updates');
 
     await page.locator('.project-card [data-edit-project]').click();
     assert.equal(await page.locator('#project-dialog-title').innerText(), '編輯設計專案');
@@ -186,7 +186,7 @@ const { spawn } = require('node:child_process');
     await page.waitForFunction(() => document.querySelector('#member-navigation [data-view="my-projects"] small')?.textContent === '0');
     check('Projects: deleting asks for confirmation (Escape cancels); list and menu count update');
 
-    await page.locator('#sidebar [data-view="registration"]').click();
+    await page.goto(`${base}/studio.html#auth`);
     let registrationPosts = 0;
     page.on('request', request => { if (request.url().endsWith('/api/forms/registration-check')) registrationPosts++; });
     await page.locator('#registration-form button').click();
@@ -210,7 +210,7 @@ const { spawn } = require('node:child_process');
     assert.equal(await page.locator('#registration-password').inputValue(), '');
     assert.equal(registrationPosts, 1);
     assert(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('fake-password-123'));
-    check('W08: inline validation blocks invalid POST; safe text output; password cleared and not persisted');
+    check('Login: inline validation blocks invalid POST; safe text output; password cleared and not persisted');
 
     await page.locator('#sidebar [data-view="overview"]').click();
     await page.locator('#overview-table tbody tr').first().waitFor();
@@ -218,7 +218,7 @@ const { spawn } = require('node:child_process');
     await page.screenshot({ path: 'test-results/studio-desktop.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();  // start at phone width instead of watching the desktop sidebar slide away
-    for (const view of ['overview', 'my-projects', 'registration']) {
+    for (const view of ['overview', 'my-projects', 'auth', 'account']) {
       await page.goto(`${base}/studio.html#${view}`);
       await page.locator(`#${view}-panel`).waitFor();
       assert(await noOverflow(page), `no horizontal scroll on ${view}`);

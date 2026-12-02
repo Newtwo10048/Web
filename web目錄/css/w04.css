@@ -160,7 +160,7 @@ dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; color: var(--text); 
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 
-/* ── W04 page layout, revisited with W09 login (full-width header) ──────────
+/* ── W04 page layout with a full-width header ───────────────────────────────
    Header spans the page with the login on the right; sidebar + main below; footer spans again. */
 body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "sidebar" "main" "footer"; min-height: 100dvh; }
 .skip-link { position: fixed; top: .6rem; left: .6rem; z-index: 40; padding: .7rem 1rem; border-radius: .5rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); }

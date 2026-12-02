@@ -4,14 +4,17 @@ import tempfile
 import unittest
 from pathlib import Path
 from fastapi.testclient import TestClient
+from auth_api import AuthSettings
 from server import create_app
+
+COOKIE_DEMO_NAME = f'{AuthSettings().cookie_prefix}_profile_cookie_demo'
 
 
 class CourseAPITest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / 'course.sqlite3'
-        self.client = TestClient(create_app(self.db))
+        self.client = TestClient(create_app(self.db), base_url='https://testserver')
 
     def tearDown(self):
         self.client.close()
@@ -55,6 +58,38 @@ class CourseAPITest(unittest.TestCase):
                 self.assertNotIn('course-only-123', response.text)
                 self.assertNotIn('"input"', response.text)
         self.assertIn(self.client.get('/api/forms/registration-check').status_code, (404, 405))
+
+    def test_cookie_demo_sets_secure_attributes_and_checks_cookie_transmission(self):
+        response = self.client.post('/api/cookie-demo/set')
+        self.assertEqual(response.status_code, 200)
+        header = response.headers['set-cookie']
+        self.assertTrue(header.startswith(f'{COOKIE_DEMO_NAME}=practice-only;'))
+        for attribute in ('Path=/', 'Max-Age=300', 'Secure', 'HttpOnly', 'SameSite=Lax'):
+            self.assertIn(attribute, header)
+        self.assertNotIn('Domain=', header)
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+
+        check = self.client.get('/api/cookie-demo/check')
+        self.assertEqual(check.json(), {'received': True})
+        self.assertNotIn('practice-only', check.text)
+
+        cleared = self.client.post('/api/cookie-demo/clear')
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIn('Max-Age=0', cleared.headers['set-cookie'])
+        self.assertEqual(self.client.get('/api/cookie-demo/check').json(), {'received': False})
+
+    def test_form_validation_and_cookie_practice_are_integrated_in_their_feature_views(self):
+        page = self.client.get('/studio.html')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('id="auth-panel"', page.text)
+        self.assertIn('id="registration-form"', page.text)
+        self.assertLess(page.text.index('id="auth-panel"'), page.text.index('id="registration-form"'))
+        self.assertIn('id="account-panel"', page.text)
+        self.assertIn('id="storage-title"', page.text)
+        self.assertIn('id="http-cookie-title"', page.text)
+        self.assertNotIn('課程實作', page.text)
+        self.assertNotIn('W08', page.text)
+        self.assertNotIn('W10', page.text)
 
 
 if __name__ == '__main__':

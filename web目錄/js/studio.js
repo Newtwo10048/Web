@@ -1,21 +1,18 @@
 import { onAuthChange } from './auth.js';
 import { setupCourse } from './course-progress.js';
-import { setupAuthView } from './w09-auth.js';
+import { setupLoginView } from './login.js';
 import { setupMember } from './member.js';
 import { setupProjects } from './projects.js';
-import { setupCookieLab } from './w10-cookie-lab.js';
 
 const $ = selector => document.querySelector(selector);
 let view = 'overview', toastTimer;
 
-// One entry per view: which panel it shows and the breadcrumb label. Hash (#auth) makes views linkable.
+// One entry per view: which panel it shows and the breadcrumb label.
 const VIEWS = {
   overview: { panel: '#overview-panel', label: '專案總覽' },
   'my-projects': { panel: '#my-projects-panel', label: '我的專案' },
-  registration: { panel: '#registration-panel', label: 'W08 表單驗證' },
-  auth: { panel: '#auth-panel', label: 'W09 登入與 Token' },
+  auth: { panel: '#auth-panel', label: '登入' },
   account: { panel: '#account-panel', label: '帳號與隱私' },
-  cookies: { panel: '#cookie-panel', label: 'W10 Cookie 實驗室' }
 };
 const PANELS = [...new Set(Object.values(VIEWS).map(item => item.panel))];
 const viewHooks = {};
@@ -105,18 +102,16 @@ window.addEventListener('hashchange', () => {
 });
 
 const refreshCourse = setupCourse(setView);
-const authView = setupAuthView({ notify });
+const loginView = setupLoginView({ notify });
 const member = setupMember({ notify, currentView: () => view });
 const projects = setupProjects({
   notify, showView: setView, currentView: () => view,
   // A new, edited or deleted project changes the member menu count and the W07 overview.
   onChange: () => { member.refreshMenu(); refreshCourse(); }
 });
-const cookieLab = setupCookieLab({ notify });
-viewHooks.auth = authView.show;
+viewHooks.auth = loginView.show;
 viewHooks.account = member.showAccount;
 viewHooks['my-projects'] = projects.show;
-viewHooks.cookies = cookieLab.show;
 
 onAuthChange(state => {
   $('#sidebar-note-text').textContent = state.status === 'signed-in'

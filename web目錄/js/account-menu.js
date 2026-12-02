@@ -1,7 +1,7 @@
-// Header account area shared by both pages (W06 AI Coding spec, W09):
+// Header account area shared by both pages:
 // signed out → 「登入」; signed in → avatar button that opens 個人設定 / 登出.
 import { onAuthChange, refreshAuth, logout, safeAvatar, providerLabel } from './auth.js';
-import { element } from './lab-tools.js';
+import { element } from './dom.js';
 
 const slot = document.querySelector('#account-slot');
 let dialog;

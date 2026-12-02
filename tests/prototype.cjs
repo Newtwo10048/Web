@@ -1,39 +1,149 @@
-﻿const {chromium}=require('playwright');
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-(async()=>{
- const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome',headless:true});
- const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
- const page=await context.newPage(),errors=[],passed=[];
- page.on('pageerror',e=>errors.push(e.message));
- const check=(name)=>{passed.push(name);console.log('PASS '+name)};
- const persisted=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('playground-v1')));
- const click=s=>page.locator(s).click();
- const close=()=>click('#close-modal');
- try {
- await page.goto(process.env.BASE_URL||'http://127.0.0.1:7777/');
- await page.locator('.canvas-board .node').first().waitFor();assert.equal(await page.locator('#breadcrumb').innerText(),'靈感畫布');
- assert.equal(await page.locator('[data-page="forum"], .post, #sort, [data-canvas="share"]').count(),0);
- assert.doesNotMatch(await page.locator('body').innerText(),/社群|論壇|發表文章|留言/);
- await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/desktop.png',fullPage:true});check('Initial desktop render opens the canvas with no forum features');
- await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('playground-v1'))||structuredClone(seed);s.posts=[{id:'old',title:'舊文章'}];localStorage.setItem('playground-v1',JSON.stringify(s));});
- await page.goto((process.env.BASE_URL||'http://127.0.0.1:7777/')+'#forum');await page.reload();await page.locator('.canvas-board .node').first().waitFor();
- assert.equal(await page.locator('#breadcrumb').innerText(),'靈感畫布');assert(!('posts' in await persisted()));assert((await persisted()).boards.length>0);check('Old #forum links and saved posts are cleaned up');
- await click('.nav-item[data-page="decks"]');await click('[data-filter="B"]');assert.equal(await page.locator('.deck-tile').count(),1);
- await page.locator('#search').fill('不存在的測試字串');assert.equal(await page.locator('.card-row').count(),0);await page.locator('#search').fill('');await click('[data-filter="all"]');check('Game and search filters');
- await click('.nav-item[data-page="decks"]');await click('#add-card');await page.locator('#name').fill('測試卡牌');await page.locator('#game').selectOption('A');await page.locator('#cost').fill('5');await click('#card-form .primary');
- await click('#create-button');await page.locator('#name').fill('測試牌組');await click('#deck-form .primary');const row=page.locator('#deck-cards .card-row').filter({hasText:'測試卡牌'});await row.getByRole('button',{name:'增加 測試卡牌',exact:true}).click();await row.getByRole('button',{name:'增加 測試卡牌',exact:true}).click();await row.getByRole('button',{name:'減少 測試卡牌',exact:true}).click();
- let data=await persisted();const card=data.cards.find(c=>c.name==='測試卡牌');assert.equal(data.decks.find(d=>d.name==='測試牌組').cards[card.id],1);assert.equal(await page.locator('#deck-cards').getByText('月光旅人').count(),0);await close();check('Create card and deck, adjust counts, enforce game domain');
- await page.locator('.card-row').filter({hasText:'測試卡牌'}).getByRole('button',{name:'編輯'}).click();await page.locator('#name').fill('已更新測試卡牌');await click('#card-form .primary');await page.locator('.card-row').filter({hasText:'已更新測試卡牌'}).getByRole('button',{name:'編輯'}).click();await click('#delete-card');data=await persisted();assert(!data.cards.some(c=>c.id===card.id));assert(!data.decks.find(d=>d.name==='測試牌組').cards[card.id]);check('Card edit and deletion remove deck references');
- await click('.nav-item[data-page="canvas"]');await click('[data-filter="all"]');await click('#create-button');await page.locator('#name').fill('測試概念圖');await page.locator('#game').selectOption('C');await click('#board-form .primary');await click('[data-canvas="idea"]');await page.locator('.node textarea').fill('核心玩法：探索');await click('[data-canvas="note"]');await page.locator('.node textarea').last().fill('下一步：設計關卡');
- const header=page.locator('.node header').first();await header.scrollIntoViewIfNeeded();const r=await header.boundingBox();await page.mouse.move(r.x+20,r.y+5);await page.mouse.down();await page.mouse.move(r.x+100,r.y+85,{steps:8});await page.mouse.up();data=await persisted();assert.equal(data.boards.find(b=>b.name==='測試概念圖').nodes[0].x,130);
- await click('[data-canvas="link"]');await page.locator('.node header').last().click();assert.equal((await persisted()).boards.find(b=>b.name==='測試概念圖').edges.length,1);check('Canvas nodes, editing, dragging and connections');
- const downloadPromise=page.waitForEvent('download');await click('[data-canvas="export"]');const download=await downloadPromise;await download.saveAs('test-results/canvas.png');assert(fs.statSync('test-results/canvas.png').size>1000);check('PNG download');
- await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/canvas-editor.png',fullPage:true});await page.reload();await page.getByRole('button',{name:'測試概念圖',exact:true}).waitFor();assert.equal((await persisted()).boards.find(b=>b.name==='測試概念圖').nodes.length,2);check('Canvas persistence after reload');
- await page.setViewportSize({width:390,height:844});await click('[data-filter="all"]');await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/mobile.png',fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="decks"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await click('.nav-item[data-page="canvas"]');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));check('Mobile navigation and no page overflow in all sections');
- await page.getByRole('button',{name:'測試概念圖',exact:true}).click();await page.locator('.node header').last().click();await click('[data-canvas="remove"]');data=await persisted();assert.equal(data.boards.find(b=>b.name==='測試概念圖').nodes.length,1);assert.equal(data.boards.find(b=>b.name==='測試概念圖').edges.length,0);check('Delete node removes its connections');
- assert.deepEqual(errors,[]);check('No JavaScript runtime errors');
- } catch(e){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'test-results/failure.png',fullPage:true});throw e;}
- finally {fs.writeFileSync('test-results/report.json',JSON.stringify({passed,errors},null,2));await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+// Verify the signed-in toolkit flow through the browser, API, and SQLite.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
 
+(async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'playground-toolbox-'));
+  const port = 17880;
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn('python', ['-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', String(port)], {
+    cwd: path.resolve(__dirname, '..'), windowsHide: true, stdio: 'pipe',
+    env: { ...process.env, PLAYGROUND_DB: path.join(directory, 'test.sqlite3'), PLAYGROUND_ENV_FILE: path.join(directory, 'none.env'),
+      GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', PLAYGROUND_PUBLIC_URL: '', PLAYGROUND_COOKIE_PATH: '/',
+      PLAYGROUND_COOKIE_SECURE: '1', PLAYGROUND_DEMO_LOGIN: '1' }
+  });
+  let logs = '';
+  server.stderr.on('data', data => logs += data);
+  let browser, page;
+  const passed = [], errors = [];
+  const check = name => { passed.push(name); console.log('PASS', name); };
+
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (server.exitCode !== null) throw Error(logs);
+      try {
+        ready = (await fetch(`${base}/api/root`)).ok;
+        if (ready) break;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    assert(ready, `server did not start: ${logs}`);
+
+    fs.mkdirSync('test-results', { recursive: true });
+    browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', error => errors.push(error.message));
+
+    await page.goto(`${base}/`);
+    await page.locator('.canvas-board .node').first().waitFor();
+    assert.equal(await page.locator('#breadcrumb').innerText(), '靈感畫布');
+    assert.equal(await page.locator('[data-page="forum"], .post, #sort, [data-canvas="share"]').count(), 0);
+    assert.doesNotMatch(await page.locator('body').innerText(), /社群|論壇|發表文章|留言/);
+    await page.screenshot({ path: 'test-results/desktop.png', fullPage: true });
+    check('Public design toolbox loads seeded works without removed forum features');
+
+    await page.evaluate(() => localStorage.setItem('playground-v1', JSON.stringify({ posts: [{ id: 'old' }] })));
+    await page.goto(`${base}/#forum`);
+    await page.reload();
+    await page.locator('.canvas-board .node').first().waitFor();
+    assert.equal(await page.locator('#breadcrumb').innerText(), '靈感畫布');
+    assert.equal(await page.evaluate(() => localStorage.getItem('playground-v1')), null);
+    check('Old forum links fall back to the canvas and obsolete browser data is cleared');
+
+    await page.goto(`${base}/studio.html#auth`);
+    await page.locator('#login-form').waitFor();
+    await page.locator('#login-email').fill('learner@example.com');
+    await page.locator('#login-password').fill('practice-only-123');
+    await page.locator('#login-form button[type=submit]').click();
+    await page.locator('#session-box').waitFor();
+    await page.goto(`${base}/`);
+    await page.locator('#account-button').waitFor();
+    await page.locator('#memberNavigation [data-page="decks"]').waitFor();
+    check('Demo login is shared between the studio and design toolbox');
+
+    const suffix = Date.now();
+    const canvasName = `E2E 畫布 ${suffix}`;
+    const noteText = `E2E 節點 ${suffix}`;
+    await page.locator('#hero-action').click();
+    await page.locator('#board-form').waitFor();
+    await page.locator('#board-form [name="name"]').fill(canvasName);
+    await page.locator('#board-form [name="game"]').selectOption('C');
+    await page.locator('#board-form button').click();
+    await page.locator('#board-name').waitFor();
+    await page.waitForFunction(name => document.querySelector('#board-name')?.value === name, canvasName);
+    const canvasSaveFor = text => response => {
+      const request = response.request();
+      if (!response.url().includes('/canvas') || request.method() !== 'PUT') return false;
+      return response.status() === 200 && request.postDataJSON().nodes.some(node => node.text === text);
+    };
+    const initialNodeSave = page.waitForResponse(canvasSaveFor('新的遊戲想法…'));
+    await page.locator('[data-canvas="idea"]').click();
+    await initialNodeSave;
+    const nodeSave = page.waitForResponse(canvasSaveFor(noteText));
+    await page.locator('.node textarea').last().fill(noteText);
+    const savedCanvas = await nodeSave;
+    assert((await savedCanvas.json()).nodes.some(node => node.text === noteText));
+    await page.reload();
+    await page.waitForFunction(name => document.querySelector('#board-name')?.value === name, canvasName);
+    const savedAfterReload = await page.evaluate(async ({ name, text }) => {
+      const { items } = await fetch('api/works').then(response => response.json());
+      const board = items.find(item => item.kind === 'canvas' && item.name === name);
+      return board?.nodes.some(node => node.text === text) === true;
+    }, { name: canvasName, text: noteText });
+    assert(savedAfterReload);
+    assert.equal(await page.locator('.node textarea').last().inputValue(), noteText);
+    check('A private canvas and node are written through the API and survive reload');
+
+    await page.locator('#memberNavigation [data-page="decks"]').click();
+    const cardName = `E2E 卡牌 ${suffix}`;
+    await page.locator('#add-card').click();
+    await page.locator('#card-form [name="name"]').fill(cardName);
+    await page.locator('#card-form [name="game"]').selectOption('A');
+    await page.locator('#card-form [name="cost"]').fill('5');
+    await page.locator('#card-form button.primary').click();
+    await page.locator('.card-row').filter({ hasText: cardName }).waitFor();
+
+    const deckName = `E2E 牌組 ${suffix}`;
+    await page.locator('#create-button').click();
+    await page.locator('#deck-form [name="name"]').fill(deckName);
+    await page.locator('#deck-form [name="game"]').selectOption('A');
+    await page.locator('#deck-form button.primary').click();
+    await page.locator(`#deck-cards button[aria-label="增加 ${cardName}"]`).click();
+    await page.waitForFunction(async ({ deckName: name, cardName: card }) => {
+      const { items } = await fetch('api/works').then(response => response.json());
+      const deck = items.find(item => item.kind === 'deck' && item.name === name);
+      const savedCard = items.find(item => item.kind === 'card' && item.name === card);
+      return Boolean(deck && savedCard && deck.cards[savedCard.id] === 1);
+    }, { deckName, cardName });
+    await page.locator('#close-modal').click();
+    await page.locator('.deck-tile').filter({ hasText: deckName }).waitFor();
+    assert.match(await page.locator('.deck-tile').filter({ hasText: deckName }).innerText(), /1 張卡牌/);
+    check('Cards and deck composition persist through the API and database');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const view of ['canvas', 'decks']) {
+      await page.locator(`#memberNavigation [data-page="${view}"]`).click();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll on ${view}`);
+    }
+    await page.screenshot({ path: 'test-results/mobile.png', fullPage: true });
+    assert.deepEqual(errors, []);
+    check('Mobile layouts fit and no uncaught JavaScript errors occur');
+  } catch (error) {
+    if (browser && page) await page.screenshot({ path: 'test-results/failure.png', fullPage: true });
+    throw error;
+  } finally {
+    if (browser) await browser.close();
+    server.kill();
+    await new Promise(resolve => server.exitCode !== null ? resolve() : server.once('exit', resolve));
+    fs.mkdirSync('test-results', { recursive: true });
+    fs.writeFileSync('test-results/report.json', JSON.stringify({ passed, errors }, null, 2));
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

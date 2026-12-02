@@ -2620,6 +2620,8 @@ Prompt：
 - 如果資料經過後端驗證，是否就一定不會發生XSS？
 - AI產生的程式碼應如何檢查是否存在XSS風險？
 
+對於網站方而言，在前端流動的資料越少越好，因為只要出現在前端，就有洩漏的風險，而從前端透過表單傳進後端的資料也可能被植入惡意程式，對網站造成攻擊，所以需要後端驗證來避免可能的攻擊。
+
 
 --- 
 
@@ -3075,6 +3077,7 @@ b.school.example
 > 使用HTML與JavaScript製作一個簡單頁面，提供LocalStorage、SessionStorage與Cookie三種資料保存功能。讓使用者輸入暱稱並儲存，再重新整理頁面，觀察三者差異。
 
 ### Task 2：觀察Cookie安全屬性
+
 > 使用FastAPI建立一個測試API，回傳Set-Cookie，設定HttpOnly、Secure、SameSite=Lax。請解釋每個屬性的用途，並教我使用DevTools確認Cookie是否儲存及傳送。
 
 ### Task 3：分析跨子網域風險

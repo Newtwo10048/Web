@@ -60,7 +60,8 @@ function scheduleCanvasSave(board,delay=350){
    const saved=await apiJson(`api/works/${encodeURIComponent(board.id)}/canvas`,{
     method:'PUT',body:{nodes:board.nodes,edges:board.edges}
    });
-   Object.assign(board,saved);
+   // Editor handlers close over node objects; preserve those references after the save.
+   board.updated_at=saved.updated_at;
   }catch(error){toast(`畫布儲存失敗：${error.message}`);}
  },delay));
 }

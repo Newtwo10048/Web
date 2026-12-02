@@ -1,9 +1,9 @@
-"""W09 login (Google OAuth 2.0 + OpenID Connect, course demo login), JWT lab and W10 session cookies.
+"""Login (Google OAuth 2.0 + OpenID Connect and demonstration login) and server-side sessions.
 
 Design notes
 - Login state lives in a server-side session. The browser only holds a random session ID in an
   HttpOnly cookie; SQLite stores the SHA-256 of that ID, so a leaked database has no usable cookie.
-- Cookie names follow the course rule <student_no>_<app_id>_*. Domain is never set (host-only) and
+- Cookie names use a host-specific application prefix. Domain is never set (host-only) and
   Path follows the public app path, so other student apps on the same host do not receive it.
 - Requests that change data must send X-CSRF-Token and pass an Origin check.
 - Google secrets come only from environment variables / .env, never from browser code.
@@ -15,16 +15,19 @@ import base64
 import hashlib
 import hmac
 import json
+from math import ceil
 import os
 from pathlib import Path
 import re
 import secrets
 import sqlite3
-from typing import Annotated, Callable
+from threading import Lock
+from time import monotonic
+from typing import Callable
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -37,8 +40,6 @@ NO_STORE = {'Cache-Control': 'no-store'}
 GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 GOOGLE_ISSUERS = {'https://accounts.google.com', 'accounts.google.com'}
-JWT_ISSUER = f'{APP_ID}-{STUDENT_NO}'
-TOKEN_SECONDS = 300
 OAUTH_STATE_SECONDS = 600
 # OAuth/redirect pages resolve relative to /<prefix>/api/auth/google/*, keeping the reverse-proxy prefix.
 LOGIN_PAGE = '../../../studio.html'
@@ -86,7 +87,6 @@ class AuthSettings:
     session_seconds: int = 8 * 60 * 60
     google_client_id: str = ''
     google_client_secret: str = field(default='', repr=False)
-    jwt_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
     demo_login: bool = True
     cookie_prefix: str = f'{STUDENT_NO}_{APP_ID}'
 
@@ -97,10 +97,6 @@ class AuthSettings:
     @property
     def oauth_cookie(self):
         return f'{self.cookie_prefix}_oauth'
-
-    @property
-    def lab_cookie(self):
-        return f'{self.cookie_prefix}_lab'
 
     @property
     def oauth_cookie_path(self):
@@ -127,15 +123,12 @@ class AuthSettings:
         if public_url and urlsplit(public_url).scheme not in {'http', 'https'}:
             public_url = ''
         path = env.get('PLAYGROUND_COOKIE_PATH', '') or (urlsplit(public_url).path if public_url else '/')
-        secret = env.get('PLAYGROUND_JWT_SECRET', '')
         return cls(
             public_url=public_url,
             cookie_path=_cookie_path(path),
             cookie_secure=_flag(env.get('PLAYGROUND_COOKIE_SECURE'), True),
             google_client_id=env.get('GOOGLE_CLIENT_ID', '').strip(),
             google_client_secret=env.get('GOOGLE_CLIENT_SECRET', '').strip(),
-            # Shorter secrets are ignored: HS256 needs a long random key.
-            jwt_secret=secret.encode() if len(secret) >= 32 else secrets.token_bytes(32),
             demo_login=_flag(env.get('PLAYGROUND_DEMO_LOGIN'), True),
         )
 
@@ -146,6 +139,30 @@ class ApiProblem(Exception):
     def __init__(self, status, detail, code, headers=None):
         super().__init__(detail)
         self.status, self.detail, self.code, self.headers = status, detail, code, headers or {}
+
+
+class FixedWindowRateLimiter:
+    def __init__(self, window_seconds=60):
+        self.window_seconds = window_seconds
+        self._requests: dict[tuple[str, str], tuple[int, float]] = {}
+        self._next_cleanup = 0.0
+        self._lock = Lock()
+
+    def retry_after(self, request: Request, bucket: str, limit: int):
+        now = monotonic()
+        client = request.client.host if request.client else 'unknown'
+        key = (bucket, client)
+        with self._lock:
+            if now >= self._next_cleanup:
+                self._requests = {key: value for key, value in self._requests.items() if value[1] > now}
+                self._next_cleanup = now + self.window_seconds
+            count, expires_at = self._requests.get(key, (0, now + self.window_seconds))
+            if expires_at <= now:
+                count, expires_at = 0, now + self.window_seconds
+            if count >= limit:
+                return max(1, ceil(expires_at - now))
+            self._requests[key] = (count + 1, expires_at)
+        return None
 
 
 def register_auth_errors(app):
@@ -159,12 +176,6 @@ class GoogleLoginError(Exception):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
-
-
-class TokenError(Exception):
-    def __init__(self, message, code='token_invalid'):
-        super().__init__(message)
-        self.message, self.code = message, code
 
 
 @dataclass
@@ -223,37 +234,6 @@ def b64url_decode(segment):
     if not re.fullmatch(r'[A-Za-z0-9_-]*', segment):
         raise ValueError('not base64url')
     return base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4))
-
-
-def sign_jwt(claims, secret):
-    header = b64url(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',', ':')).encode())
-    payload = b64url(json.dumps(claims, separators=(',', ':')).encode())
-    signature = hmac.new(secret, f'{header}.{payload}'.encode(), hashlib.sha256).digest()
-    return f'{header}.{payload}.{b64url(signature)}'
-
-
-def verify_jwt(token, secret, now):
-    parts = token.split('.')
-    if len(parts) != 3:
-        raise TokenError('Token 格式錯誤：JWT 應由 header.payload.signature 三段組成。')
-    try:
-        header = json.loads(b64url_decode(parts[0]))
-        claims = json.loads(b64url_decode(parts[1]))
-        signature = b64url_decode(parts[2])
-    except (ValueError, UnicodeDecodeError):
-        raise TokenError('Token 無法解析。')
-    if not isinstance(header, dict) or not isinstance(claims, dict) or header.get('alg') != 'HS256':
-        # Never trust the token to choose its algorithm (blocks alg=none downgrades).
-        raise TokenError('Token 使用不接受的簽章演算法。')
-    expected = hmac.new(secret, f'{parts[0]}.{parts[1]}'.encode(), hashlib.sha256).digest()
-    if not hmac.compare_digest(signature, expected):
-        raise TokenError('簽章驗證失敗：Token 內容可能遭到竄改。')
-    if claims.get('iss') != JWT_ISSUER or not isinstance(claims.get('sub'), str):
-        raise TokenError('Token 的發行者或使用者識別碼不正確。')
-    exp = claims.get('exp')
-    if not isinstance(exp, int) or exp <= now:
-        raise TokenError('Token 已過期，請重新取得。', 'token_expired')
-    return claims
 
 
 def verify_google_id_token(id_token, client_id, nonce, now):
@@ -461,17 +441,6 @@ class AuthService:
             return f'{self.settings.public_url}api/auth/google/callback'
         return str(request.url_for('google_callback'))
 
-    def bearer_claims(self, authorization):
-        if not authorization or not authorization.startswith('Bearer '):
-            raise ApiProblem(401, '缺少 Authorization: Bearer Token。', 'token_missing',
-                             {'WWW-Authenticate': 'Bearer realm="playground"'})
-        try:
-            return verify_jwt(authorization[7:].strip(), self.settings.jwt_secret, int(self.now().timestamp()))
-        except TokenError as error:
-            raise ApiProblem(401, error.message, error.code,
-                             {'WWW-Authenticate': 'Bearer realm="playground", error="invalid_token"'})
-
-
 class DemoLogin(BaseModel):
     model_config = ConfigDict(extra='forbid')
     email: str = Field(max_length=254)
@@ -514,15 +483,19 @@ class ProfileUpdate(BaseModel):
         return value
 
 
-AuthorizationHeader = Annotated[str | None, Header()]
-
-
 def create_auth_router(auth: AuthService) -> APIRouter:
     settings = auth.settings
-    router = APIRouter(tags=['W09 login and W10 session'])
+    router = APIRouter(tags=['authentication'])
+    rate_limiter = FixedWindowRateLimiter()
 
     def login_redirect(query):
         return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
+
+    def enforce_rate_limit(request, bucket):
+        retry_after = rate_limiter.retry_after(request, bucket, limit=10)
+        if retry_after is not None:
+            raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited',
+                             {'Retry-After': str(retry_after)})
 
     @router.get('/api/auth/config')
     def config():
@@ -543,10 +516,11 @@ def create_auth_router(auth: AuthService) -> APIRouter:
 
     @router.post('/api/auth/demo-login')
     def demo_login(body: DemoLogin, request: Request):
-        """W09 Task 2: simulated login. Only formats are checked; email and password are not stored."""
+        """A simulated login that checks field formats but never stores the supplied email or password."""
         if not settings.demo_login:
             raise ApiProblem(404, '此伺服器未開放示範登入。', 'demo_disabled')
         auth.check_origin(request)  # login CSRF: another site must not sign the browser in
+        enforce_rate_limit(request, 'demo-login')
         now = iso(auth.now())
         user_id = uuid4().hex
         with auth.database() as db:
@@ -561,6 +535,7 @@ def create_auth_router(auth: AuthService) -> APIRouter:
 
     @router.get('/api/auth/google/login')
     def google_login(request: Request):
+        enforce_rate_limit(request, 'google-login')
         if not settings.google_enabled:
             return login_redirect('login_error=google_not_configured')
         binding, state, nonce = (secrets.token_urlsafe(32) for _ in range(3))
@@ -654,35 +629,5 @@ def create_auth_router(auth: AuthService) -> APIRouter:
         response = JSONResponse({'deleted': True}, headers=NO_STORE)
         auth.clear_cookie(response, settings.session_cookie)
         return response
-
-    @router.post('/api/auth/csrf-check')
-    def csrf_check(request: Request):
-        """W10 lab: the same protection as real writes, without changing any data."""
-        auth.require_session(request, csrf=True)
-        return {'ok': True, 'message': 'CSRF Token 與 Origin 檢查通過。'}
-
-    @router.post('/api/auth/token')
-    def issue_token(request: Request):
-        """W09 lab: a short-lived JWT. It carries a random user ID, never email, name or password."""
-        session = auth.require_session(request, csrf=True)
-        issued = int(auth.now().timestamp())
-        claims = {'iss': JWT_ISSUER, 'sub': session.user_id, 'role': 'member', 'iat': issued,
-                  'exp': issued + TOKEN_SECONDS}
-        return JSONResponse({'token': sign_jwt(claims, settings.jwt_secret), 'token_type': 'Bearer',
-                             'expires_in': TOKEN_SECONDS}, headers=NO_STORE)
-
-    @router.get('/api/token-lab/profile')
-    def token_profile(authorization: AuthorizationHeader = None):
-        claims = auth.bearer_claims(authorization)
-        return JSONResponse({'message': 'Token 有效：伺服器只驗證簽章與期限，沒有查詢 Session。',
-                             'claims': {key: claims[key] for key in ('sub', 'role', 'iat', 'exp') if key in claims}},
-                            headers=NO_STORE)
-
-    @router.get('/api/token-lab/admin')
-    def token_admin(authorization: AuthorizationHeader = None):
-        claims = auth.bearer_claims(authorization)
-        if claims.get('role') != 'admin':
-            raise ApiProblem(403, f"Token 有效，但角色 {claims.get('role')} 沒有管理員權限（403 Forbidden）。", 'forbidden')
-        return {'message': '管理員示範資料'}
 
     return router

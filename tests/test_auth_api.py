@@ -1,4 +1,4 @@
-"""W09 login/token and W10 session-cookie behavior against a real SQLite file."""
+"""Login and server-side session behavior against a real SQLite file."""
 import base64
 from contextlib import closing
 import hashlib
@@ -14,11 +14,9 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from auth_api import (JWT_ISSUER, AuthSettings, GOOGLE_AUTH_URL, TokenError, load_env_file, sign_jwt,
-                      verify_jwt)
+from auth_api import AuthSettings, GOOGLE_AUTH_URL, load_env_file
 from server import create_app
 
-SECRET = b'test-secret-for-hs256-signing-0123456789'
 COOKIE = 's112321008_playground_session'
 LOGIN = {'email': 'learner@example.com', 'password': 'practice-only-123'}
 
@@ -32,7 +30,7 @@ def id_token(claims):
 
 
 class AuthTestCase(unittest.TestCase):
-    settings = AuthSettings(jwt_secret=SECRET)
+    settings = AuthSettings()
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -58,6 +56,15 @@ class AuthTestCase(unittest.TestCase):
 
 
 class SessionCookieTest(AuthTestCase):
+    def test_demo_login_is_rate_limited(self):
+        for _ in range(10):
+            self.assertEqual(self.client.post('/api/auth/demo-login', json=LOGIN).status_code, 200)
+        response = self.client.post('/api/auth/demo-login', json=LOGIN)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()['code'], 'rate_limited')
+        self.assertGreaterEqual(int(response.headers['retry-after']), 1)
+        self.assertLessEqual(int(response.headers['retry-after']), 60)
+
     def test_demo_login_sets_hardened_host_only_cookie_and_stores_only_hashes(self):
         self.assertEqual(self.client.get('/api/auth/me').status_code, 401)
         response = self.client.post('/api/auth/demo-login', json=LOGIN)
@@ -139,12 +146,14 @@ class SessionCookieTest(AuthTestCase):
                                           headers={'Origin': 'https://testserver'}).status_code, 200)
         csrf = self.client.get('/api/auth/me').json()['csrf_token']
         self.assertEqual(self.client.post('/api/auth/logout', headers={**evil, 'X-CSRF-Token': csrf}).status_code, 403)
-        self.assertEqual(self.client.post('/api/auth/csrf-check').status_code, 403)
-        self.assertEqual(self.client.post('/api/auth/csrf-check', headers={'X-CSRF-Token': 'wrong'}).json()['code'], 'csrf')
-        self.assertEqual(self.client.post('/api/auth/csrf-check', headers={'X-CSRF-Token': 'café'.encode()}).status_code, 403)
-        self.assertEqual(self.client.post('/api/auth/csrf-check', headers={'X-CSRF-Token': csrf}).status_code, 200)
+        change = {'display_name': '安全測試'}
+        self.assertEqual(self.client.patch('/api/auth/profile', json=change).status_code, 403)
+        self.assertEqual(self.client.patch('/api/auth/profile', json=change,
+                                           headers={'X-CSRF-Token': 'wrong'}).json()['code'], 'csrf')
+        self.assertEqual(self.client.patch('/api/auth/profile', json=change,
+                                           headers={'X-CSRF-Token': csrf}).status_code, 200)
         with TestClient(self.app, base_url='https://testserver') as anonymous:
-            self.assertEqual(anonymous.post('/api/auth/csrf-check').status_code, 401)
+            self.assertEqual(anonymous.patch('/api/auth/profile', json=change).status_code, 401)
 
     def test_member_area_requires_login_and_project_writes_need_csrf(self):
         for path in ('/api/member/menu', '/api/member/projects'):
@@ -194,56 +203,8 @@ class SessionCookieTest(AuthTestCase):
                                                   'secure': True, 'same_site': 'Lax', 'max_age': 28800})
 
 
-class TokenLabTest(AuthTestCase):
-    def test_bearer_token_flow_401_and_403(self):
-        self.assertEqual(self.client.post('/api/auth/token').status_code, 401)
-        csrf = self.login()
-        self.assertEqual(self.client.post('/api/auth/token').status_code, 403)
-        issued = self.client.post('/api/auth/token', headers={'X-CSRF-Token': csrf}).json()
-        token = issued['token']
-        header, payload, _ = token.split('.')
-        decoded = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
-        self.assertEqual(json.loads(base64.urlsafe_b64decode(header + '==')), {'alg': 'HS256', 'typ': 'JWT'})
-        self.assertEqual(set(decoded), {'iss', 'sub', 'role', 'iat', 'exp'})  # no email, name or password
-        self.assertEqual(decoded['exp'] - decoded['iat'], 300)
-        anonymous = TestClient(self.app, base_url='https://testserver')  # no cookie: the token alone is enough
-        ok = anonymous.get('/api/token-lab/profile', headers={'Authorization': f'Bearer {token}'})
-        self.assertEqual(ok.status_code, 200)
-        self.assertEqual(ok.json()['claims']['role'], 'member')
-        missing = anonymous.get('/api/token-lab/profile')
-        self.assertEqual(missing.status_code, 401)
-        self.assertIn('Bearer', missing.headers['www-authenticate'])
-        forged = f"{header}.{b64({**decoded, 'role': 'admin'})}.{token.split('.')[2]}"
-        self.assertEqual(anonymous.get('/api/token-lab/profile', headers={'Authorization': f'Bearer {forged}'}).json()['code'], 'token_invalid')
-        unsigned = f"{b64({'alg': 'none', 'typ': 'JWT'})}.{b64({**decoded, 'role': 'admin'})}."
-        self.assertEqual(anonymous.get('/api/token-lab/admin', headers={'Authorization': f'Bearer {unsigned}'}).status_code, 401)
-        forbidden = anonymous.get('/api/token-lab/admin', headers={'Authorization': f'Bearer {token}'})
-        self.assertEqual(forbidden.status_code, 403)
-        expired = sign_jwt({'iss': JWT_ISSUER, 'sub': decoded['sub'], 'role': 'member', 'iat': 1, 'exp': 2}, SECRET)
-        response = anonymous.get('/api/token-lab/profile', headers={'Authorization': f'Bearer {expired}'})
-        self.assertEqual((response.status_code, response.json()['code']), (401, 'token_expired'))
-        # Stateless JWT: logging out deletes the session, but the token stays valid until exp.
-        self.client.post('/api/auth/logout', headers={'X-CSRF-Token': csrf})
-        self.assertEqual(anonymous.get('/api/token-lab/profile', headers={'Authorization': f'Bearer {token}'}).status_code, 200)
-        anonymous.close()
-
-    def test_verify_jwt_rejects_bad_shapes(self):
-        good = sign_jwt({'iss': JWT_ISSUER, 'sub': 'u1', 'role': 'member', 'iat': 1, 'exp': 100}, SECRET)
-        self.assertEqual(verify_jwt(good, SECRET, 50)['sub'], 'u1')
-        other_issuer = sign_jwt({'iss': 'someone-else', 'sub': 'u1', 'role': 'member', 'iat': 1, 'exp': 100}, SECRET)
-        for token in ('abc', 'a.b', good + 'x', other_issuer, good.replace('.', '.!', 1)):
-            with self.subTest(token=token[:20]):
-                with self.assertRaises(TokenError):
-                    verify_jwt(token, SECRET, 50)
-        with self.assertRaises(TokenError) as raised:
-            verify_jwt(good, SECRET, 100)
-        self.assertEqual(raised.exception.code, 'token_expired')
-        with self.assertRaises(TokenError):
-            verify_jwt(good, b'another-secret-another-secret-12345', 50)
-
-
 class GoogleOAuthTest(AuthTestCase):
-    settings = AuthSettings(jwt_secret=SECRET, google_client_id='client-123.apps.googleusercontent.com',
+    settings = AuthSettings(google_client_id='client-123.apps.googleusercontent.com',
                             google_client_secret='server-only-secret', public_url='https://demo.example/s112321008/',
                             cookie_path='/s112321008/')
 
@@ -258,6 +219,14 @@ class GoogleOAuthTest(AuthTestCase):
     def fake_exchange(self, code, code_verifier, redirect_uri, settings):
         self.exchanges.append((code, code_verifier, redirect_uri))
         return {'id_token': id_token(self.claims), 'access_token': 'not-used'}
+
+    def test_google_login_start_is_rate_limited(self):
+        for _ in range(10):
+            self.assertEqual(self.client.get('/s112321008/api/auth/google/login', follow_redirects=False).status_code, 302)
+        response = self.client.get('/s112321008/api/auth/google/login', follow_redirects=False)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()['code'], 'rate_limited')
+        self.assertGreaterEqual(int(response.headers['retry-after']), 1)
 
     def start(self):
         response = self.client.get('/s112321008/api/auth/google/login', follow_redirects=False)
@@ -337,41 +306,26 @@ class GoogleNotConfiguredTest(AuthTestCase):
         self.assertEqual(response.headers['location'], '../../../studio.html?login_error=google_not_configured#auth')
 
 
-class CookieLabTest(AuthTestCase):
-    def test_set_echo_and_delete_http_only_lab_cookie(self):
-        response = self.client.post('/api/cookie-lab/cookie')
-        header = response.headers['set-cookie']
-        for attribute in ('s112321008_playground_lab=', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=600'):
-            self.assertIn(attribute, header)
-        value = self.client.cookies.get('s112321008_playground_lab')
-        self.assertNotIn(value, response.text)
-        self.client.cookies.set('s112321008_playground_nickname', '%E5%B0%8F%E6%98%8E')
-        self.client.cookies.set('other_student_session', 'should-not-be-listed')
-        echo = self.client.get('/api/cookie-lab/echo')
-        data = echo.json()
-        self.assertTrue(data['lab_cookie_received'])
-        self.assertFalse(data['session_cookie_received'])
-        self.assertEqual(data['other_cookie_count'], 1)
-        self.assertNotIn(value, echo.text)
-        self.assertNotIn('other_student_session', echo.text)
-        nickname = [item for item in data['cookies'] if item['name'].endswith('_nickname')][0]
-        self.assertEqual(nickname['value'], '小明')
-        deleted = self.client.delete('/api/cookie-lab/cookie')
-        self.assertIn('Max-Age=0', deleted.headers['set-cookie'])
-        self.assertFalse(self.client.get('/api/cookie-lab/echo').json()['lab_cookie_received'])
-
-
 class SettingsTest(unittest.TestCase):
     def test_public_url_sets_cookie_path_and_origin(self):
         settings = AuthSettings.from_env({'PLAYGROUND_PUBLIC_URL': 'https://demo.wke.csie.ncnu.edu.tw/s112321008',
-                                          'PLAYGROUND_COOKIE_SECURE': '0', 'PLAYGROUND_JWT_SECRET': 'short'})
+                                          'PLAYGROUND_COOKIE_SECURE': '0'})
         self.assertEqual(settings.cookie_path, '/s112321008/')
         self.assertEqual(settings.public_origin, 'https://demo.wke.csie.ncnu.edu.tw')
         self.assertFalse(settings.cookie_secure)
-        self.assertEqual(len(settings.jwt_secret), 32)
         self.assertFalse(settings.google_enabled)
         self.assertEqual(AuthSettings.from_env({}).cookie_path, '/')
         self.assertEqual(AuthSettings.from_env({'PLAYGROUND_COOKIE_PATH': 'bad;path'}).cookie_path, '/')
+
+    def test_removed_course_lab_routes_are_not_exposed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / 'removed-labs.sqlite3', settings=AuthSettings(cookie_secure=False))
+            with TestClient(app, base_url='http://testserver') as client:
+                self.assertEqual(client.get('/api/auth/token').status_code, 404)
+                self.assertEqual(client.post('/api/auth/token').status_code, 405)
+                self.assertEqual(client.get('/api/token-lab/profile').status_code, 404)
+                self.assertEqual(client.get('/api/cookie-lab/echo').status_code, 404)
+                self.assertEqual(client.post('/api/auth/csrf-check').status_code, 405)
 
     def test_env_file_loader_keeps_existing_values(self):
         with tempfile.TemporaryDirectory() as folder:

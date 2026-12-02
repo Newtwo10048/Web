@@ -1,8 +1,8 @@
-// W07 member navigation and W09 personal-data rights (查詢、更正、刪除).
+// Member navigation and personal-data rights (查詢、更正、刪除).
 // Every request here needs the login session: the API answers 401 otherwise.
 import { authJson, authState, deleteAccount, onAuthChange, providerLabel, updateProfile } from './auth.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
-import { $, element, formatTime } from './lab-tools.js';
+import { $, element, formatTime } from './dom.js';
 
 const MEMBER_VIEWS = {
   'my-projects': { icon: '▣', preview: '建立、編輯與刪除你的設計專案' },

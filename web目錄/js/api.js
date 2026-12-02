@@ -1,5 +1,5 @@
 // W06: one boundary for timeout, HTTP errors and JSON parsing. Every API call on the site goes through here.
-// W10: the CSRF token comes from api/auth/me (auth.js). It is kept in memory, never in storage.
+// The CSRF token comes from api/auth/me (auth.js). It is kept in memory, never in storage.
 let csrfToken = '';
 
 export function setCsrfToken(token) {

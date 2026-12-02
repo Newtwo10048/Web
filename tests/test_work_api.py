@@ -18,7 +18,7 @@ class WorkAPITest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / 'works.sqlite3'
-        self.app = create_app(self.db, settings=AuthSettings(jwt_secret=b'work-test-secret-0123456789abcdef'))
+        self.app = create_app(self.db, settings=AuthSettings())
         self.client = TestClient(self.app, base_url='https://testserver')
 
     def tearDown(self):

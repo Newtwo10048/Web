@@ -1,6 +1,6 @@
 import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors } from './form-validation.js';
-import { formatTime } from './lab-tools.js';
+import { formatTime } from './dom.js';
 import { GENRES, STAGES } from './projects.js';
 const $ = selector => document.querySelector(selector);
 function node(tag, text) {
@@ -74,7 +74,7 @@ export function setupCourse(showView) {
           $(target).append(button);
         }
       }
-      $('#overview-summary-status').textContent = '統計所有公開的設計專案，含課程示範資料。';
+      $('#overview-summary-status').textContent = '統計所有公開的設計專案，含示範資料。';
       markSelected();
       const selected = data.items.find(item => item.cid === active) || data.items[0];
       if (selected) await detail(selected.cid, selected.name);

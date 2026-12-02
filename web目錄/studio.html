@@ -11,6 +11,7 @@
   <script type="module" src="js/studio.js"></script>
   <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
+  <script defer src="js/browser-storage.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -23,7 +24,7 @@
       <span class="header-section">設計工作室</span>
     </div>
     <div class="header-actions">
-      <span class="demo-pill">課程示範</span>
+      <span class="demo-pill">示範資料</span>
       <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
       <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
       <div id="account-slot" class="account-slot" data-login-href="#auth" data-settings-href="#account"></div>
@@ -34,19 +35,13 @@
   <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽">
     <p class="nav-caption" id="nav-explore">探索專案 <small>不必登入</small></p>
     <nav class="studio-nav" aria-labelledby="nav-explore">
-      <button type="button" data-view="overview" aria-current="page" data-preview="W07：依類型統計所有公開專案，點分類看列表"><span aria-hidden="true">▤</span> 專案總覽</button>
+      <button type="button" data-view="overview" aria-current="page" data-preview="依類型統計所有公開專案，點分類看列表"><span aria-hidden="true">▤</span> 專案總覽</button>
     </nav>
     <nav id="category-nav" class="studio-nav sub-nav" aria-label="專案類型"></nav>
 
     <p class="nav-caption" id="nav-member">會員功能 <small id="member-caption">登入後顯示</small></p>
     <nav id="member-navigation" class="studio-nav" aria-labelledby="nav-member"></nav>
 
-    <p class="nav-caption" id="nav-course">課程實作</p>
-    <nav class="studio-nav" aria-labelledby="nav-course">
-      <button type="button" data-view="registration" data-preview="W08 表單驗證與 XSS 安全輸出"><span aria-hidden="true">✎</span> W08 表單驗證</button>
-      <button type="button" data-view="auth" data-preview="W09 Google OAuth、示範登入與 JWT 實驗"><span aria-hidden="true">⚿</span> W09 登入與 Token</button>
-      <button type="button" data-view="cookies" data-preview="W10 Cookie、Storage 比較與 CSRF 測試"><span aria-hidden="true">◎</span> W10 Cookie 實驗室</button>
-    </nav>
     <p id="nav-preview" class="nav-preview"></p>
 
     <div class="sidebar-note"><strong>把點子整理成專案。</strong><p id="sidebar-note-text">登入後建立設計專案，記錄類型與目前進度。</p><button type="button" data-create-project>＋ 建立專案</button></div>
@@ -61,7 +56,7 @@
       <div><p class="eyebrow">IDEA. PROTOTYPE. PLAYTEST.</p><h1 id="hero-title">把遊戲點子，<br>整理成可以試玩的專案。</h1><p class="hero-description">替每個點子建立專案，標上類型與進度，<br>從構想、原型一路追到試玩測試。</p><button class="primary" type="button" data-create-project>＋ 建立設計專案 <span aria-hidden="true">↗</span></button><span class="hero-footnote">專案名稱、類型與進度會公開在總覽；簡介只有你看得到。</span></div>
       <div class="hero-art" aria-hidden="true"><span class="orbit-word">SKETCH · TEST · REPEAT</span><div class="art-card card-back"><small>PROTOTYPE / 02</small><span>◇</span><b>BUILD<br>IT ROUGH.</b></div><div class="art-card card-front"><small>IDEA / 01</small><span>✳</span><b>SKETCH<br>IT FIRST.</b></div><span class="art-note">✎ &nbsp; 每個點子，都值得一個原型</span></div>
     </section>
-    <p id="demo-notice" class="demo-notice"><b>課程示範：</b>總覽包含示範專案；用示範登入建立的專案會在登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
+    <p id="demo-notice" class="demo-notice"><b>示範資料：</b>總覽包含示範專案；用示範登入建立的專案會在登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
 
     <section id="overview-panel" aria-labelledby="overview-title">
       <div class="section-heading"><div><p class="eyebrow">PROJECT OVERVIEW</p><h2 id="overview-title">專案總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
@@ -80,31 +75,9 @@
       <div id="project-list" class="project-grid" aria-busy="false"></div>
     </section>
 
-    <section id="registration-panel" aria-labelledby="registration-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">W08 FORM PRACTICE</p><h2 id="registration-title">會員表單驗證練習</h2></div></div>
-      <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼。真正的登入請到「W09 登入與 Token」。</p>
-      <form id="registration-form" class="registration-form">
-        <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
-        <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
-        <label>練習密碼<input id="registration-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="8–128 個字元"></label>
-        <button class="primary" type="submit">檢查表單</button>
-        <p id="registration-result" role="status"></p>
-      </form>
-      <aside class="pdpa-review" aria-labelledby="pdpa-review-title">
-        <h3 id="pdpa-review-title">W09 個資檢查：這張表單需要哪些欄位？</h3>
-        <p>依《個人資料保護法》第 5 條的必要範圍原則，本站只用來管理遊戲設計專案：</p>
-        <ul>
-          <li><b>顯示名稱</b>：必要，用來在畫面上稱呼你；可用暱稱，不必是真名。</li>
-          <li><b>Email、密碼</b>：改用 Google 登入後就不需要由本站蒐集與保存，因此正式登入不採用這張表單。</li>
-          <li><b>不蒐集</b>：身分證字號、生日、電話、住址都與遊戲設計無關。</li>
-        </ul>
-        <p>依第 8 條，蒐集前要告知目的、資料類別、利用方式與你的權利；本站的告知內容在「帳號與隱私」。</p>
-      </aside>
-    </section>
-
     <section id="auth-panel" aria-labelledby="auth-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">W09 OAUTH 2.0 · TOKEN</p><h2 id="auth-title">登入與 Token</h2></div></div>
-      <p class="section-description">Authentication 確認「你是誰」，Authorization 決定「你可以做什麼」。登入後伺服器建立 Session，瀏覽器只保存 HttpOnly Cookie；Token 實驗則示範伺服器不查 Session、只驗證簽章的 JWT。</p>
+      <div class="section-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="auth-title">登入</h2></div></div>
+      <p class="section-description">登入後即可建立與管理自己的設計專案。</p>
       <p id="login-message" class="notice" role="status" hidden></p>
       <div class="lab-grid">
         <article class="lab-card" aria-labelledby="login-card-title">
@@ -112,51 +85,49 @@
             <h3 id="login-card-title">登入 PLAYGROUND</h3>
             <a id="google-login" class="google-button" href="api/auth/google/login"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號登入</a>
             <p id="google-hint" class="form-hint">正在確認伺服器是否已設定 Google OAuth…</p>
-            <p class="divider"><span>或使用課程示範登入</span></p>
+            <p class="divider"><span>或使用示範登入</span></p>
             <form id="login-form" class="stack-form">
               <label>Email<input id="login-email" type="email" required maxlength="254" autocomplete="username" placeholder="learner@example.com"></label>
               <label>密碼<input id="login-password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" placeholder="8–128 個字元的練習密碼"></label>
               <button class="primary full-width" type="submit">示範登入</button>
               <p id="login-error" class="notice error" role="alert" hidden></p>
-              <p class="form-hint">示範登入只檢查格式，不核對帳號，也不保存你輸入的 Email 與密碼；成功後會得到一個隨機的示範身分，登出時刪除。請勿輸入真實密碼。</p>
+              <p class="form-hint">示範登入只檢查格式，不核對帳號，也不保存你輸入的 Email 與密碼；成功後會得到一個隨機身分，登出時刪除。請勿輸入真實密碼。</p>
             </form>
           </div>
           <div id="session-box" hidden>
             <p class="status-pill">已登入</p>
             <h3 id="session-name"></h3>
             <dl id="session-facts" class="facts"></dl>
-            <p class="form-hint">Session ID 存在 HttpOnly Cookie：JavaScript 讀不到，但每次同源請求瀏覽器都會自動附上。</p>
-            <p class="code-line"><code>document.cookie</code> 目前讀到：<code id="visible-cookies"></code></p>
             <div class="button-row"><button type="button" data-view="account">個人設定</button><button type="button" id="session-logout">登出</button></div>
           </div>
           <button class="text-button" type="button" data-toggle="privacy-short" aria-expanded="false" aria-controls="privacy-short">個資告知（個資法第 8 條）</button>
           <div id="privacy-short" class="privacy-notice" hidden>
-            <p><b>蒐集者：</b>PLAYGROUND 課程專題（學號 112321008）。<b>目的：</b>會員登入與設計專案管理。</p>
+            <p><b>蒐集者：</b>PLAYGROUND。<b>目的：</b>會員登入與設計專案管理。</p>
             <p><b>資料類別：</b>Google 登入時取得顯示名稱、Email、大頭貼網址；示範登入不保存你輸入的資料。</p>
             <p><b>期間與方式：</b>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱保存到你刪除帳號為止。資料只在本站使用，不提供給第三方。</p>
             <p><b>你的權利：</b>可在「帳號與隱私」查詢、更正顯示名稱或刪除帳號。不提供資料時仍可瀏覽專案總覽，但無法建立專案。</p>
           </div>
         </article>
-
-        <article class="lab-card token-card" aria-labelledby="token-title">
-          <h3 id="token-title">Token 實驗：登入後的通行證</h3>
-          <p class="form-hint">按下「取得 Token」，伺服器簽發 5 分鐘有效的 JWT（HS256）。Token 只放在這個分頁的變數裡，重新整理就消失；沒有寫進 localStorage，避免被 XSS 讀走。</p>
-          <div class="button-row"><button id="token-issue" class="primary" type="button" disabled>取得 Token</button><span id="token-hint" class="form-hint">請先登入。</span></div>
-          <div id="token-output" hidden>
-            <p class="jwt" id="token-string" aria-label="JWT 內容"></p>
-            <div class="jwt-decoded">
-              <div><h4><span class="swatch header"></span>Header</h4><pre id="token-header"></pre></div>
-              <div><h4><span class="swatch payload"></span>Payload（任何人都能解碼）</h4><pre id="token-payload"></pre></div>
-            </div>
-            <p class="form-hint"><span class="swatch signature"></span>Signature：用伺服器密鑰簽章，改動 Payload 後簽章就對不上。<span id="token-expiry"></span></p>
-            <div class="button-row wrap">
-              <button type="button" data-token-test="valid">帶 Token 呼叫 API</button>
-              <button type="button" data-token-test="admin">呼叫管理員 API</button>
-              <button type="button" data-token-test="tampered">竄改 Token 後呼叫</button>
-              <button type="button" data-token-test="missing">不帶 Token 呼叫</button>
-            </div>
+        <article class="lab-card" aria-labelledby="simulated-login-title">
+          <h3 id="simulated-login-title">JavaScript 模擬登入</h3>
+          <p class="form-hint">教學示範：不驗證帳號、不連接伺服器。產生的 Token 只是示意文字，不是 JWT，也不能存取會員 API；重新整理頁面就會清除。</p>
+          <div class="button-row">
+            <button id="simulate-login" class="primary" type="button">模擬登入並取得 Token</button>
+            <button id="simulate-logout" type="button" hidden>清除模擬登入</button>
           </div>
-          <ol id="token-log" class="result-log" aria-live="polite"></ol>
+          <p id="simulation-status" role="status" aria-live="polite">目前為模擬登出狀態。</p>
+          <p id="simulation-token-row" hidden>模擬 Token：<code id="simulation-token"></code></p>
+        </article>
+        <article class="lab-card" aria-labelledby="registration-title">
+          <h3 id="registration-title">表單欄位檢查</h3>
+          <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼。</p>
+          <form id="registration-form" class="registration-form">
+            <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
+            <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
+            <label>練習密碼<input id="registration-password" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="8–128 個字元"></label>
+            <button class="primary" type="submit">檢查表單</button>
+            <p id="registration-result" role="status"></p>
+          </form>
         </article>
       </div>
     </section>
@@ -183,102 +154,70 @@
         <article class="lab-card wide" aria-labelledby="notice-title">
           <h3 id="notice-title">個人資料蒐集告知（個資法第 8 條）</h3>
           <dl class="notice-list">
-            <dt>蒐集者</dt><dd>PLAYGROUND 課程專題（學號 112321008），僅供 Web Programming 課程展示。</dd>
+            <dt>蒐集者</dt><dd>PLAYGROUND 網站（學號 112321008），提供登入與設計專案管理功能。</dd>
             <dt>蒐集目的</dt><dd>會員登入、保存你的設計專案。</dd>
             <dt>資料類別</dt><dd>Google 登入：顯示名稱、Email、大頭貼網址，以及 Google 帳號識別碼（以雜湊保存）。示範登入：不保存你輸入的 Email 與密碼。</dd>
-            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與設計專案保存到你刪除帳號為止。資料存放在課程伺服器，只在本站使用，不提供給第三方。</dd>
+            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與設計專案保存到你刪除帳號為止。資料存放在本站伺服器，只在本站使用，不提供給第三方。</dd>
             <dt>你的權利</dt><dd>依第 3 條，可查詢、閱覽、更正或請求刪除你的資料：本頁提供查詢、更正顯示名稱與刪除帳號。</dd>
-            <dt>不提供的影響</dt><dd>不登入仍可瀏覽專案總覽與使用課程練習，但無法建立專案或使用會員功能。</dd>
+            <dt>不提供的影響</dt><dd>不登入仍可瀏覽專案總覽與使用公開功能，但無法建立專案或使用會員功能。</dd>
           </dl>
         </article>
-      </div>
-    </section>
-
-    <section id="cookie-panel" aria-labelledby="cookie-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">W10 SESSION · COOKIE</p><h2 id="cookie-title">Cookie 實驗室</h2></div></div>
-      <p class="section-description">HTTP 本身不記得你是誰。登入後，伺服器靠瀏覽器自動附上的 Session Cookie 認出同一位使用者；LocalStorage 與 SessionStorage 則不會自己送出去。</p>
-      <div class="lab-grid">
         <article class="lab-card wide" aria-labelledby="storage-title">
-          <h3 id="storage-title">三種瀏覽器儲存比較</h3>
-          <form id="storage-form" class="storage-form">
-            <label>暱稱<input id="storage-nickname" required maxlength="20" autocomplete="off" placeholder="例如：新手設計師"></label>
-            <div class="button-row wrap">
-              <button type="submit" data-store="local">存到 LocalStorage</button>
-              <button type="button" data-store="session">存到 SessionStorage</button>
-              <button type="button" data-store="cookie">存到 Cookie</button>
-              <button type="button" data-store="clear" class="secondary">全部清除</button>
-            </div>
-          </form>
-          <div class="table-scroll"><table class="data-table storage-table"><thead><tr><th scope="col">儲存方式</th><th scope="col">目前的值</th><th scope="col">重新整理後</th><th scope="col">開新分頁</th><th scope="col">自動送到伺服器</th><th scope="col">JavaScript 可讀</th></tr></thead><tbody id="storage-rows"></tbody></table></div>
-          <div class="button-row wrap"><button type="button" id="storage-reload">重新整理頁面</button><a class="button-link" href="studio.html#cookies" target="_blank" rel="noopener">在新分頁開啟</a><button type="button" id="storage-echo">伺服器收到什麼？</button></div>
-          <p id="storage-echo-result" class="notice" role="status" hidden></p>
-        </article>
-
-        <article class="lab-card" aria-labelledby="server-cookie-title">
-          <h3 id="server-cookie-title">FastAPI 回傳的 HttpOnly Cookie</h3>
-          <div class="button-row wrap">
-            <button type="button" data-cookie-lab="set">請伺服器設定 Cookie</button>
-            <button type="button" data-cookie-lab="read">用 JavaScript 讀取</button>
-            <button type="button" data-cookie-lab="echo">伺服器收到哪些 Cookie</button>
-            <button type="button" data-cookie-lab="delete" class="secondary">刪除測試 Cookie</button>
+          <h3 id="storage-title">瀏覽器資料保存方式</h3>
+          <p>使用虛構暱稱觀察不同儲存方式。請勿在練習中輸入密碼、Session ID 或其他敏感資料。</p>
+          <label for="nickname">練習暱稱</label>
+          <input id="nickname" maxlength="40" autocomplete="off" placeholder="例如：練習者 01">
+          <div class="button-row wrap" aria-label="選擇儲存方式">
+            <button type="button" data-save="local">儲存到 LocalStorage</button>
+            <button type="button" data-save="session">儲存到 SessionStorage</button>
+            <button type="button" data-save="cookie">儲存到 Cookie</button>
           </div>
-          <pre id="set-cookie-output" class="code-block" hidden></pre>
-          <ol id="cookie-log" class="result-log" aria-live="polite"></ol>
-          <dl class="attribute-list">
-            <dt>HttpOnly</dt><dd>JavaScript 讀不到，但瀏覽器照樣會送給伺服器。</dd>
-            <dt>Secure</dt><dd>只走 HTTPS（localhost 例外）。</dd>
-            <dt>SameSite=Lax</dt><dd>跨站的 POST、fetch 不附帶；從別站點連結進來的一般導覽仍會附帶。</dd>
-            <dt>Path</dt><dd>只送到本站路徑，同一台主機上其他同學的網站收不到。</dd>
-            <dt>Max-Age</dt><dd>幾秒後失效；登出時以 Max-Age=0 刪除。</dd>
-            <dt>Domain</dt><dd>不設定，成為 Host-only Cookie，子網域收不到。</dd>
+          <p id="storage-status" class="status" role="status" aria-live="polite"></p>
+          <div class="storage-grid">
+            <article class="storage-item">
+              <h4>LocalStorage</h4>
+              <p>通常會跨瀏覽器工作階段保留；不會自動隨 HTTP Request 傳送。</p>
+              <output id="local-value">尚未儲存</output>
+            </article>
+            <article class="storage-item">
+              <h4>SessionStorage</h4>
+              <p>通常限於目前分頁的工作階段，重新整理仍保留；關閉分頁後通常清除。</p>
+              <output id="session-value">尚未儲存</output>
+            </article>
+            <article class="storage-item">
+              <h4>Cookie</h4>
+              <p>此暱稱 Cookie 可由 JavaScript 讀取；符合條件時會隨 Request 傳送。</p>
+              <output id="cookie-value">尚未儲存</output>
+            </article>
+          </div>
+          <button id="clear-storage" class="secondary" type="button">清除這三種練習資料</button>
+        </article>
+        <article class="lab-card wide" aria-labelledby="http-cookie-title">
+          <h3 id="http-cookie-title">Cookie 安全屬性與傳送狀態</h3>
+          <p>FastAPI 會設定一個短效、僅供練習的 HttpOnly Cookie。頁面不會讀取或顯示它的值。</p>
+          <div class="button-row wrap">
+            <button id="set-http-cookie" type="button">請 API 設定 Cookie</button>
+            <button id="check-http-cookie" class="secondary" type="button">檢查 Request 是否帶上 Cookie</button>
+            <button id="clear-http-cookie" class="secondary" type="button">清除 API Cookie</button>
+          </div>
+          <p id="http-cookie-status" class="status" role="status" aria-live="polite">尚未檢查。</p>
+          <dl class="security-facts">
+            <dt>HttpOnly</dt><dd>阻止頁面 JavaScript 直接讀取 Cookie；不會阻止瀏覽器將它送給符合條件的伺服器。</dd>
+            <dt>Secure</dt><dd>一般情況下只透過 HTTPS 傳送。使用本機 HTTP 測試時若未送出，請改用 HTTPS；瀏覽器對 localhost 可能有特殊處理。</dd>
+            <dt>SameSite=Lax</dt><dd>限制許多跨站情境自動附帶 Cookie，但不是完整的 CSRF 防護。</dd>
           </dl>
-        </article>
-
-        <article class="lab-card" aria-labelledby="csrf-title">
-          <h3 id="csrf-title">CSRF 防護測試</h3>
-          <p class="form-hint">CSRF 不需要偷走 Cookie，只要誘使瀏覽器送出請求，Cookie 就會自動附上。本站因此要求會改資料的請求同時通過三道檢查：SameSite=Lax、X-CSRF-Token 與 Origin。</p>
-          <div class="button-row wrap">
-            <button type="button" data-csrf-test="missing">不帶 CSRF Token 送出</button>
-            <button type="button" data-csrf-test="valid">帶正確 CSRF Token 送出</button>
-          </div>
-          <p id="csrf-hint" class="form-hint">這兩個按鈕需要先登入。</p>
-          <ol id="csrf-log" class="result-log" aria-live="polite"></ol>
-        </article>
-
-        <article class="lab-card" aria-labelledby="policy-title">
-          <h3 id="policy-title">本站的 Session Cookie</h3>
-          <dl id="cookie-policy" class="facts"></dl>
-          <p id="cookie-path-warning" class="notice error" hidden></p>
-          <p class="form-hint">課程網站共用 demo.wke 主機，以反向代理分到各學號路徑。所以名稱加上學號前綴、Path 限定本站路徑、不設定 Domain，避免與其他同學的 Cookie 互相覆蓋或被送到別人的伺服器。</p>
-          <p class="form-hint"><code>__Host-</code> 前綴要求 Path=/，在共用主機上反而會把 Cookie 送給每個學號網站，所以只適合獨占整個主機時使用。</p>
-        </article>
-
-        <article class="lab-card" aria-labelledby="devtools-title">
-          <h3 id="devtools-title">用 DevTools 追蹤 Cookie</h3>
-          <button class="text-button" type="button" data-toggle="devtools-steps" aria-expanded="false" aria-controls="devtools-steps">顯示操作步驟</button>
-          <ol id="devtools-steps" class="steps" hidden>
-            <li>按 F12 → Application → Storage → Cookies，選本站網址，觀察 Name、Path、HttpOnly、Secure、SameSite。</li>
-            <li>切到 Network → Fetch/XHR，按上方「伺服器收到哪些 Cookie」。</li>
-            <li>點 <code>cookie-lab/echo</code> → Headers → Request Headers → Cookie，確認 HttpOnly Cookie 真的有送出。</li>
-            <li>登入後點 <code>auth/me</code>，比較 Request 的 Cookie 與 Response 的 JSON。</li>
-            <li>只觀察自己有權限測試的網站，也不要截圖或公開完整的 Session ID。</li>
+          <ol class="devtools-steps">
+            <li>開啟 DevTools → <b>Application</b> → <b>Cookies</b>，檢查 HttpOnly、Secure、SameSite 欄位。</li>
+            <li>在 <b>Network</b> 點選 <code>api/cookie-demo/set</code>，查看 Response Headers 的 <code>Set-Cookie</code>。</li>
+            <li>執行「檢查 Request」後，查看 <code>api/cookie-demo/check</code> 的 Request Headers；成功時 API 回報已收到，但不會回傳 Cookie 值。</li>
           </ol>
         </article>
-
-        <article class="lab-card" aria-labelledby="public-pc-title">
-          <h3 id="public-pc-title">在公用電腦登入時</h3>
-          <ul class="checklist">
-            <li>先檢查瀏覽器擴充功能，留意可「讀取及變更所有網站資料」的項目。</li>
-            <li>使用無痕視窗，不勾選「記住我」，不儲存密碼。</li>
-            <li>用完按「登出」：本站會在伺服器刪除 Session，複製走的 Cookie 也會失效。</li>
-            <li>關閉所有無痕視窗。無痕模式只減少資料殘留，擋不住 Keylogger 或惡意程式。</li>
-          </ul>
-        </article>
       </div>
     </section>
+
   </main>
 
-  <footer class="site-footer"><span>PLAYGROUND © 2026 · Web Programming 課程專題</span><span>W04 版面 · W07 API · W08 表單 · W09 登入 · W10 Cookie</span></footer>
+  <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>專案總覽 · 設計專案 · 會員功能</span></footer>
 
 
   <dialog id="project-dialog" aria-labelledby="project-dialog-title">

@@ -1,4 +1,4 @@
-// W09/W10: the page's view of the login session.
+// The page's view of the login session.
 // The session ID itself stays in an HttpOnly cookie that JavaScript cannot read; the browser
 // attaches it to same-origin requests, and api/auth/me tells the page who is signed in.
 import { ApiError, fetchJson, setCsrfToken, csrfHeaders } from './api.js';
@@ -39,7 +39,7 @@ export function refreshAuth() {
   return pending;
 }
 
-// Same-origin JSON request for auth/member APIs. Writes carry X-CSRF-Token (W10 CSRF defence).
+// Same-origin JSON request for auth/member APIs. Writes carry an X-CSRF-Token.
 export async function authJson(path, { method = 'GET', body, headers = {}, retry = true } = {}) {
   const options = {
     method, credentials: 'same-origin',

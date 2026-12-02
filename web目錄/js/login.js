@@ -1,8 +1,8 @@
-// W09: login page (Task 1), simulated login + token (Task 2) and the JWT lab.
-import { authJson, authState, demoLogin, onAuthChange, providerLabel } from './auth.js';
+// Sign-in view shared by Google OAuth and the demonstration login.
+import { authState, demoLogin, onAuthChange, providerLabel } from './auth.js';
 import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
-import { $, element, formatTime, logResult, probe } from './lab-tools.js';
+import { $, element, formatTime } from './dom.js';
 import { askLogout } from './account-menu.js';
 
 const LOGIN_ERRORS = {
@@ -16,23 +16,31 @@ const LOGIN_ERRORS = {
   google_unreachable: '伺服器連不到 Google，請稍後再試。'
 };
 
-function decodeSegment(segment) {
-  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const bytes = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), char => char.charCodeAt(0));
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-function encodeSegment(value) {
-  let binary = '';
-  new TextEncoder().encode(JSON.stringify(value)).forEach(byte => { binary += String.fromCharCode(byte); });
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-export function setupAuthView({ notify }) {
+export function setupLoginView({ notify }) {
   const form = $('#login-form');
-  const tokenLog = $('#token-log');
-  let config = null, token = '', expiryTimer;
+  const simulateLoginButton = $('#simulate-login');
+  const simulateLogoutButton = $('#simulate-logout');
+  let simulatedToken = '';
+  let config = null;
   prepareForm(form);
+
+  simulateLoginButton.addEventListener('click', () => {
+    simulatedToken = `demo-token-${Date.now().toString(36)}`;
+    $('#simulation-status').textContent = '模擬登入成功（本站實際登入狀態未變更）。';
+    $('#simulation-token').textContent = simulatedToken;
+    $('#simulation-token-row').hidden = false;
+    simulateLoginButton.disabled = true;
+    simulateLogoutButton.hidden = false;
+  });
+
+  simulateLogoutButton.addEventListener('click', () => {
+    simulatedToken = '';
+    $('#simulation-token').textContent = '';
+    $('#simulation-token-row').hidden = true;
+    $('#simulation-status').textContent = '目前為模擬登出狀態。';
+    simulateLoginButton.disabled = false;
+    simulateLogoutButton.hidden = true;
+  });
 
   function message(text, error = false) {
     $('#login-message').textContent = text;
@@ -40,7 +48,6 @@ export function setupAuthView({ notify }) {
     $('#login-message').classList.toggle('error', error);
   }
 
-  // OAuth callback lands on studio.html?login=google#auth or ?login_error=<reason>#auth.
   const params = new URLSearchParams(location.search);
   if (params.has('login') || params.has('login_error')) {
     const reason = params.get('login_error');
@@ -78,8 +85,6 @@ export function setupAuthView({ notify }) {
     const signedIn = state.status === 'signed-in';
     $('#login-box').hidden = signedIn;
     $('#session-box').hidden = !signedIn;
-    $('#token-issue').disabled = !signedIn;
-    $('#token-hint').textContent = signedIn ? '' : '請先登入。';
     if (!signedIn) return;
     const user = state.user;
     $('#session-name').textContent = user.name;
@@ -90,7 +95,6 @@ export function setupAuthView({ notify }) {
       ['Session 到期', formatTime(user.session_expires_at)]
     ];
     $('#session-facts').replaceChildren(...facts.flatMap(([term, value]) => [element('dt', '', term), element('dd', '', value)]));
-    $('#visible-cookies').textContent = document.cookie ? `"${document.cookie}"` : '""（空字串：Session Cookie 是 HttpOnly）';
   }
 
   form.addEventListener('submit', async event => {
@@ -118,64 +122,6 @@ export function setupAuthView({ notify }) {
   });
 
   $('#session-logout').addEventListener('click', askLogout);
-
-  function renderToken() {
-    const [header, payload, signature] = token.split('.');
-    const output = $('#token-string');
-    output.replaceChildren(element('span', 'jwt-header', header), document.createTextNode('.'),
-      element('span', 'jwt-payload', payload), document.createTextNode('.'), element('span', 'jwt-signature', signature));
-    const claims = decodeSegment(payload);
-    $('#token-header').textContent = JSON.stringify(decodeSegment(header), null, 2);
-    $('#token-payload').textContent = JSON.stringify(claims, null, 2);
-    $('#token-output').hidden = false;
-    clearInterval(expiryTimer);
-    const tick = () => {
-      const left = claims.exp - Math.floor(Date.now() / 1000);
-      $('#token-expiry').textContent = left > 0
-        ? ` 剩 ${Math.floor(left / 60)} 分 ${String(left % 60).padStart(2, '0')} 秒過期。`
-        : ' 已過期：再呼叫 API 會得到 401。';
-      if (left <= 0) clearInterval(expiryTimer);
-    };
-    tick();
-    expiryTimer = setInterval(tick, 1000);
-  }
-
-  $('#token-issue').addEventListener('click', async () => {
-    const button = $('#token-issue');
-    button.disabled = true;
-    try {
-      const data = await authJson('api/auth/token', { method: 'POST' });
-      token = data.token;
-      renderToken();
-      logResult(tokenLog, { request: 'POST api/auth/token', status: 200, message: '取得 JWT。登出後它仍會有效到過期為止，這就是 JWT 需要撤銷機制的原因。' });
-    } catch (error) {
-      logResult(tokenLog, { request: 'POST api/auth/token', status: error.status, message: error.message });
-    } finally {
-      button.disabled = authState().status !== 'signed-in';
-    }
-  });
-
-  const tests = {
-    valid: () => ['api/token-lab/profile', token],
-    admin: () => ['api/token-lab/admin', token],
-    tampered: () => {
-      // Change the readable payload without the server's key: the signature no longer matches.
-      const [header, payload, signature] = token.split('.');
-      return ['api/token-lab/admin', `${header}.${encodeSegment({ ...decodeSegment(payload), role: 'admin' })}.${signature}`];
-    },
-    missing: () => ['api/token-lab/profile', '']
-  };
-  $('#token-output').addEventListener('click', async event => {
-    const button = event.target.closest('[data-token-test]');
-    if (!button || !token) return;
-    const [path, bearer] = tests[button.dataset.tokenTest]();
-    button.disabled = true;
-    const result = await probe(path, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
-    button.disabled = false;
-    const label = bearer ? `GET ${path}（Bearer ${button.dataset.tokenTest === 'tampered' ? '竄改過的 Token' : 'Token'}）` : `GET ${path}（沒有 Authorization）`;
-    logResult(tokenLog, { request: label, status: result.status, message: result.data.message || result.data.detail || '' });
-  });
-
   onAuthChange(renderSession);
   return {
     show() {

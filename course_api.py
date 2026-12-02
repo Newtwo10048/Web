@@ -1,12 +1,16 @@
-"""W07 public summaries and W08 non-persistent form validation."""
+"""Public project summaries, non-persistent form checks, and browser-cookie settings."""
 from contextlib import closing
 import re
 import sqlite3
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 EMAIL_PATTERN = r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*"
+COOKIE_DEMO_NAME = 'cookie_demo'
+COOKIE_DEMO_VALUE = 'practice-only'
+COOKIE_DEMO_MAX_AGE = 300
 
 
 class RegistrationCheck(BaseModel):
@@ -35,8 +39,8 @@ class RegistrationCheck(BaseModel):
         return value
 
 
-def create_course_router(path):
-    """W07: public summary of the design projects (no login), read by the sidebar and the dashboard cards."""
+def create_course_router(path, cookie_path='/', cookie_name=COOKIE_DEMO_NAME):
+    """Public project summaries (no login), read by the sidebar and dashboard cards."""
     router = APIRouter()
     categories = [(1, '全部專案', None), (2, '卡牌遊戲', 'card'), (3, '桌上遊戲', 'board'), (4, '電子遊戲', 'video')]
 
@@ -62,5 +66,23 @@ def create_course_router(path):
     @router.post('/api/forms/registration-check')
     def registration_check(data: RegistrationCheck):
         return {'username': data.username, 'account_created': False, 'message': '驗證成功；此練習不建立帳號，也不儲存密碼。'}
+
+    @router.post('/api/cookie-demo/set')
+    def set_cookie_demo():
+        response = JSONResponse({'set': True}, headers={'Cache-Control': 'no-store'})
+        response.set_cookie(cookie_name, COOKIE_DEMO_VALUE, max_age=COOKIE_DEMO_MAX_AGE, path=cookie_path,
+                            secure=True, httponly=True, samesite='Lax')
+        return response
+
+    @router.get('/api/cookie-demo/check')
+    def check_cookie_demo(request: Request):
+        return JSONResponse({'received': request.cookies.get(cookie_name) == COOKIE_DEMO_VALUE},
+                            headers={'Cache-Control': 'no-store'})
+
+    @router.post('/api/cookie-demo/clear')
+    def clear_cookie_demo():
+        response = JSONResponse({'cleared': True}, headers={'Cache-Control': 'no-store'})
+        response.delete_cookie(cookie_name, path=cookie_path, secure=True, httponly=True, samesite='Lax')
+        return response
 
     return router

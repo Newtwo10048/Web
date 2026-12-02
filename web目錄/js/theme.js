@@ -1,6 +1,6 @@
 'use strict';
 
-// W04 dark mode; W10: a UI preference is a good fit for LocalStorage (it never travels to the server).
+// Dark mode is a UI preference, so LocalStorage is appropriate (it never travels to the server).
 const themeButton = document.querySelector('#theme-toggle');
 const themeKey = 'playground-theme';
 let storedTheme = null;

@@ -1,8 +1,8 @@
 // Design projects (member area): list, create, edit and delete.
-// Writes go through authJson, so they carry the login cookie and the W10 CSRF token.
+// Writes go through authJson, so they carry the login cookie and CSRF token.
 import { authJson, authState, onAuthChange, refreshAuth } from './auth.js';
 import { prepareForm, validateForm, clearErrors, serverErrors } from './form-validation.js';
-import { $, element, formatTime } from './lab-tools.js';
+import { $, element, formatTime } from './dom.js';
 
 // W07 dictionary: the API sends codes, the page shows words.
 export const GENRES = { card: '卡牌遊戲', board: '桌上遊戲', video: '電子遊戲' };

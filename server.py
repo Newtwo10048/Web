@@ -3,7 +3,6 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 import os
 from auth_api import AuthService, AuthSettings, create_auth_router, load_env_file, register_auth_errors
-from cookie_lab_api import create_cookie_lab_router
 from project_api import create_project_router, create_member_router
 from work_api import create_work_router
 from course_api import create_course_router
@@ -11,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 ROOT = Path(__file__).parent
-# W09/W10 secrets (Google client secret, JWT secret) live in .env, which .gitignore keeps out of git.
+# Google client secret lives in .env, which .gitignore keeps out of git.
 # Tests point PLAYGROUND_ENV_FILE at an empty file so a personal .env cannot change their results.
 load_env_file(os.environ.get('PLAYGROUND_ENV_FILE') or ROOT / '.env')
 
@@ -47,8 +46,8 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     app.include_router(create_project_router(path, auth))
     app.include_router(create_member_router(path, auth))
     app.include_router(create_work_router(path, auth))
-    app.include_router(create_course_router(path))
-    app.include_router(create_cookie_lab_router(auth))
+    app.include_router(create_course_router(path, auth.settings.cookie_path,
+                                            f'{auth.settings.cookie_prefix}_profile_cookie_demo'))
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):

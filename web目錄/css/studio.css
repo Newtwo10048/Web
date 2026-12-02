@@ -136,7 +136,7 @@ dialog label { font-size:13px; }
 #toast { position:fixed; bottom:24px; left:50%; transform:translate(-50%,20px); max-width:calc(100% - 32px); padding:12px 20px; border-radius:10px; color:var(--surface); background:var(--ink); box-shadow:var(--shadow); z-index:40; opacity:0; pointer-events:none; transition:.2s; font-size:13px; }
 #toast.show { opacity:1; transform:translate(-50%,0); }
 
-/* ── W07 overview, W08 form ────────────────────────────────────── */
+/* ── Project overview and form validation ─────────────────────── */
 .overview-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:18px 0 28px; }
 .overview-cards button { display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; padding:20px; background:var(--surface); border-radius:14px; }
 .overview-cards button span { font-size:14px; color:var(--muted); }
