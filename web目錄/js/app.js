@@ -7,7 +7,7 @@ const state={cards:[],decks:[],boards:[]};
 const PAGES=['canvas','decks'];
 const pageFromHash=()=>PAGES.includes(location.hash.slice(1))?location.hash.slice(1):'canvas';
 let page='canvas',filter='all',query='',boardId=null,selected=null,linkFrom=null,remoteSearch=null,searchGeneration=0;
-let auth={status:'unknown',csrfToken:''},dataLoaded=false,loadError='',canvasTimers=new Map();
+let auth={status:'unknown',csrfToken:''},dataLoaded=false,loadError='',canvasTimers=new Map(),canvasSaves=new Map();
 let rootCategories=[],rootError='',rootDetailState=null,rootDetailGeneration=0;
 let toastTimer;
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2600);}
@@ -24,7 +24,7 @@ async function apiJson(path,{method='GET',body}={}){
  }catch{throw new Error('網路連線失敗，請檢查連線後再試。');}
  let data;
  try{data=await response.json();}catch{throw new Error('伺服器回傳的資料格式有誤。');}
- if(!response.ok)throw new Error(typeof data?.detail==='string'?data.detail:`伺服器回應 HTTP ${response.status}。`);
+ if(!response.ok){const error=new Error(typeof data?.detail==='string'?data.detail:`伺服器回應 HTTP ${response.status}。`);error.status=response.status;throw error;}
  return data;
 }
 async function loadWorks(){
@@ -56,13 +56,20 @@ function scheduleCanvasSave(board,delay=350){
  clearTimeout(canvasTimers.get(board.id));
  canvasTimers.set(board.id,setTimeout(async()=>{
   canvasTimers.delete(board.id);
-  try{
+  const previous=canvasSaves.get(board.id)||Promise.resolve();
+  const pending=previous.catch(()=>{}).then(async()=>{
+   if(board.saveConflict)return;
    const saved=await apiJson(`api/works/${encodeURIComponent(board.id)}/canvas`,{
-    method:'PUT',body:{nodes:board.nodes,edges:board.edges}
+    method:'PUT',body:{nodes:board.nodes,edges:board.edges,updated_at:board.updated_at}
    });
    // Editor handlers close over node objects; preserve those references after the save.
    board.updated_at=saved.updated_at;
-  }catch(error){toast(`畫布儲存失敗：${error.message}`);}
+  });
+  canvasSaves.set(board.id,pending);
+  pending.catch(error=>{
+   if(error.status===409)board.saveConflict=true;
+   toast(`畫布儲存失敗：${error.message}`);
+  });
  },delay));
 }
 function tag(game){return `<span class="tag ${game.toLowerCase()}">遊戲 ${game}</span>`;}
@@ -118,7 +125,7 @@ function renderRootDetail(){
  if(!rootDetailState.items)return;
  if(!rootDetailState.items.length)return;
  const labels={name:'專案名稱',genre:'類型',stage:'進度',updated_at:'最後更新'};
- const values={genre:{card:'卡牌遊戲',board:'桌上遊戲',video:'電子遊戲'},stage:{idea:'構想',prototype:'原型',playtest:'試玩測試',done:'完成'}};
+ const values={genre:{card:'卡牌遊戲',board:'桌上遊戲',video:'電子遊戲'},stage:{idea:'構想',prototype:'原型',playtest:'試玩測試',production:'製作',done:'完成'}};
  const columns=Object.keys(rootDetailState.items[0]).slice(0,4);
  const table=document.createElement('table');
  const head=document.createElement('thead'),headerRow=document.createElement('tr');
@@ -268,7 +275,7 @@ function deckForm(id){
     const button=event.target.closest('[data-adjust]');if(!button)return;
     const cards={...deck.cards};const count=Math.max(0,(cards[button.dataset.adjust]||0)+Number(button.dataset.delta));
     if(count)cards[button.dataset.adjust]=count;else delete cards[button.dataset.adjust];
-    try{await apiJson(`api/works/${encodeURIComponent(deck.id)}/deck`,{method:'PUT',body:{cards:Object.entries(cards).map(([card_id,quantity])=>({card_id,quantity}))}});await refreshWorks();draw(state.decks.find(item=>item.id===deck.id));}
+    try{await apiJson(`api/works/${encodeURIComponent(deck.id)}/deck`,{method:'PUT',body:{cards:Object.entries(cards).map(([card_id,quantity])=>({card_id,quantity})),updated_at:deck.updated_at}});await refreshWorks();draw(state.decks.find(item=>item.id===deck.id));}
     catch(error){toast(`牌組卡牌儲存失敗：${error.message}`);}
    };
   };

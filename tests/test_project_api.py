@@ -66,7 +66,8 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual([(item['cid'], item['n']) for item in menu], [('my-projects', 1), ('account', None)])
 
         # PATCH changes only the fields it sends and moves updated_at forward.
-        patched = self.client.patch(f"/api/projects/{project['id']}", json={'stage': 'playtest'}, headers=csrf)
+        patched = self.client.patch(f"/api/projects/{project['id']}",
+                                    json={'stage': 'playtest', 'updated_at': project['updated_at']}, headers=csrf)
         self.assertEqual(patched.status_code, 200)
         self.assertEqual((patched.json()['stage'], patched.json()['name'], patched.json()['genre']), ('playtest', '午後實驗室', 'board'))
         self.assertGreaterEqual(datetime.fromisoformat(patched.json()['updated_at']), datetime.fromisoformat(project['updated_at']))
@@ -77,7 +78,9 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual([item['name'] for item in self.client.get('/api/member/projects').json()['items']], ['午後實驗室'])
 
         workspace_path = f"/api/projects/{project['id']}/workspace"
-        self.assertEqual(self.client.put(workspace_path, json={'idea': '待刪除'}, headers=csrf).status_code, 200)
+        empty_workspace = self.client.get(workspace_path).json()
+        self.assertEqual(self.client.put(workspace_path, json={'idea': '待刪除', 'updated_at': empty_workspace['updated_at']},
+                                         headers=csrf).status_code, 200)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}").status_code, 403)
         deleted = self.client.delete(f"/api/projects/{project['id']}", headers=csrf)
         self.assertEqual(deleted.json(), {'id': project['id'], 'deleted': True})
@@ -115,12 +118,20 @@ class ProjectAPITest(unittest.TestCase):
             'repository_url': 'https://github.com/example/moon-game',
             'branch': 'main'
         }
+        workspace['updated_at'] = self.client.get(path).json()['updated_at']
         self.assertEqual(self.client.put(path, json=workspace).status_code, 403)
         saved = self.client.put(path, json=workspace, headers=csrf)
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()['idea'], workspace['idea'])
-        self.assertEqual(self.client.get(path).json()['tasks'], workspace['tasks'])
+        stored_tasks = self.client.get(path).json()['tasks']
+        self.assertEqual((stored_tasks[0]['id'], stored_tasks[0]['title'], stored_tasks[0]['status']),
+                         (workspace['tasks'][0]['id'], workspace['tasks'][0]['title'], workspace['tasks'][0]['status']))
+        self.assertEqual(stored_tasks[0]['stage'], 'idea')
+        self.assertIsNone(stored_tasks[0]['due_date'])
         self.assertIsNotNone(self.client.get(path).json()['updated_at'])
+        stale = self.client.put(path, json=workspace, headers=csrf)
+        self.assertEqual(stale.status_code, 409)
+        workspace['updated_at'] = self.client.get(path).json()['updated_at']
 
         with TestClient(self.app, base_url='https://testserver') as other:
             bob = self.login(other)
@@ -131,6 +142,97 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
         invalid = {**workspace, 'tasks': [{'id': 'task-2', 'title': 'bad', 'status': 'blocked'}]}
         self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
+
+    def test_stage_criteria_history_and_stage_aware_tasks(self):
+        csrf = self.login()
+        project = self.create(csrf).json()
+        base = f"/api/projects/{project['id']}"
+        workflow = self.client.get(f'{base}/workflow').json()
+        criteria = self.client.put(f'{base}/criteria/idea', headers=csrf, json={
+            'items': [{'text': '完成核心玩法原型', 'completed': False}],
+            'updated_at': workflow['updated_at']
+        })
+        self.assertEqual(criteria.status_code, 200, criteria.text)
+        version = criteria.json()['updated_at']
+        too_many = self.client.put(f'{base}/criteria/idea', headers=csrf, json={
+            'items': [{'text': f'準則 {index}'} for index in range(21)], 'updated_at': version
+        })
+        self.assertEqual(too_many.status_code, 422)
+        stale_stage = self.client.patch(f'{base}/stage', headers=csrf, json={
+            'stage': 'prototype', 'updated_at': workflow['updated_at']
+        })
+        self.assertEqual(stale_stage.status_code, 409)
+
+        early = self.client.patch(f'{base}/stage', headers=csrf, json={
+            'stage': 'prototype', 'updated_at': version
+        })
+        self.assertEqual(early.status_code, 422)
+        moved = self.client.patch(f'{base}/stage', headers=csrf, json={
+            'stage': 'prototype', 'reason': '先驗證操作手感', 'updated_at': version
+        })
+        self.assertEqual(moved.status_code, 200, moved.text)
+        self.assertEqual(moved.json()['stage'], 'prototype')
+        history = self.client.get(f'{base}/workflow').json()['history']
+        self.assertEqual((history[0]['from_stage'], history[0]['to_stage'], history[0]['reason']),
+                         ('idea', 'prototype', '先驗證操作手感'))
+
+        task = self.client.post(f'{base}/tasks', headers=csrf, json={
+            'id': 'task-1', 'title': '試玩原型', 'stage': 'prototype',
+            'due_date': '2027-01-15', 'updated_at': moved.json()['updated_at']
+        })
+        self.assertEqual(task.status_code, 201, task.text)
+        self.assertEqual((task.json()['task']['stage'], task.json()['task']['due_date']),
+                         ('prototype', '2027-01-15'))
+        stale = self.client.post(f'{base}/tasks', headers=csrf, json={
+            'id': 'task-2', 'title': '過期資料', 'updated_at': moved.json()['updated_at']
+        })
+        self.assertEqual(stale.status_code, 409)
+        updated = self.client.patch(f'{base}/tasks/task-1', headers=csrf, json={
+            'status': 'done', 'due_date': None, 'updated_at': task.json()['updated_at']
+        })
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual((updated.json()['task']['status'], updated.json()['task']['due_date']), ('done', None))
+        deleted = self.client.request('DELETE', f'{base}/tasks/task-1', headers=csrf,
+                                      json={'updated_at': updated.json()['updated_at']})
+        self.assertEqual(deleted.json()['deleted'], True)
+        self.assertEqual(self.client.get(f'{base}/tasks').json()['items'], [])
+
+    def test_existing_database_migrates_stage_constraint_and_json_tasks(self):
+        legacy_db = Path(self.tmp.name) / 'legacy.sqlite3'
+        stamp = '2026-01-01T00:00:00.000000+00:00'
+        with closing(sqlite3.connect(legacy_db)) as db:
+            db.executescript('''
+                CREATE TABLE projects (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, genre TEXT NOT NULL,
+                    stage TEXT NOT NULL CHECK (stage IN ('idea', 'prototype', 'playtest', 'done')),
+                    summary TEXT NOT NULL DEFAULT '', owner_key TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX projects_by_owner ON projects(owner_key);
+                CREATE TABLE project_workspaces (
+                    project_id TEXT PRIMARY KEY, owner_key TEXT NOT NULL,
+                    data_json TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+            ''')
+            db.execute('INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                       ('legacy-project', '舊專案', 'card', 'idea', '', 'owner', stamp, stamp))
+            db.execute('INSERT INTO project_workspaces VALUES (?, ?, ?, ?)', (
+                'legacy-project', 'owner',
+                '{"idea":"舊想法","gdd":{},"tasks":[{"id":"legacy-task","title":"舊待辦","status":"doing"}],"repository_url":"","branch":"main"}',
+                stamp
+            ))
+            db.commit()
+
+        app = create_app(legacy_db, settings=AuthSettings())
+        with closing(sqlite3.connect(legacy_db)) as db:
+            db.execute("UPDATE projects SET stage = 'production' WHERE id = 'legacy-project'")
+            migrated = db.execute('SELECT title, status, stage FROM project_tasks WHERE id = ?',
+                                  ('legacy-task',)).fetchone()
+            workspace_data = db.execute('SELECT data_json FROM project_workspaces WHERE project_id = ?',
+                                        ('legacy-project',)).fetchone()[0]
+            db.commit()
+        self.assertEqual(migrated, ('舊待辦', 'doing', 'idea'))
+        self.assertNotIn('"tasks"', workspace_data)
 
     def test_validation_errors_name_the_fields_without_echoing_input(self):
         csrf = self.login()

@@ -225,7 +225,8 @@
     <h2 id="project-dialog-title">建立設計專案</h2>
     <form id="project-form">
       <label>專案名稱<input id="project-name" required maxlength="60" autocomplete="off" placeholder="例如：星砂航線"></label>
-      <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><label>目前進度<select id="project-stage"><option value="idea">構想</option><option value="prototype">原型</option><option value="playtest">試玩測試</option><option value="done">完成</option></select></label></div>
+      <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><label>目前進度<select id="project-stage"><option value="idea">構想</option><option value="prototype">原型</option><option value="playtest">試玩測試</option><option value="production">製作</option><option value="done">完成</option></select></label></div>
+      <label>提前切換階段原因（選填，最多 200 字）<input id="project-stage-reason" maxlength="200" placeholder="目前階段準則未完成時必填"></label>
       <label>簡介（選填，只有你看得到）<textarea id="project-summary" maxlength="300" rows="4" placeholder="核心玩法、目前卡關的地方…請勿填寫個人聯絡資料。"></textarea></label>
       <p id="project-error" class="notice error" role="alert" hidden></p>
       <p class="form-hint">專案名稱、類型、進度與更新時間會公開在專案總覽。</p>

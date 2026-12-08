@@ -6,12 +6,15 @@
 
 設計工作室（`studio.html`）提供設計專案管理、個人資料與瀏覽器儲存設定。
 
-- **設計專案**：登入後建立、編輯與刪除專案；每個專案有名稱、類型、進度與私人簡介。
+- **設計專案**：登入後建立、編輯與刪除專案；每個專案有名稱、類型、進度與私人簡介，支援構想、原型、試玩測試、製作及完成五階段。
+- **階段工作流**：各階段可設定最多 20 項完成準則並記錄切換歷程；未完成準則仍可提前切換，但必須填寫原因。
+- **專案任務**：待辦獨立存入 SQLite，可按階段分類、設定到期日、更新狀態或刪除；每個專案最多 100 項。
+- **並行編輯保護**：工作區、靈感畫布與牌組寫入皆檢查 `updated_at`；資料已被其他分頁更新時回傳 HTTP 409，不覆蓋新資料。
 - **專案總覽**：公開顯示各類型統計與專案摘要。
 - **帳號與隱私**：更正或刪除帳號資料；個人資料頁整合 LocalStorage、SessionStorage 與 Cookie 操作。
 - **登入**：支援 Google OAuth 與不儲存輸入內容的示範登入。
 - **已移除**：卡牌交易市場、收藏、外部卡牌資料庫及瀏覽器示範身分（`X-Demo-Session`）。
-- 專案包含類型（卡牌遊戲／桌上遊戲／電子遊戲）、進度（構想／原型／試玩測試／完成）與只有擁有者看得到的簡介；寫入要求 CSRF Token。
+- 專案包含類型（卡牌遊戲／桌上遊戲／電子遊戲）、進度（構想／原型／試玩測試／製作／完成）與只有擁有者看得到的簡介；寫入要求 CSRF Token。
 - **舊網址**：`trading.html` 只剩轉址，會把舊連結（例如 `trading.html#auth`）帶到設計工作室的對應畫面。
 - **資料庫**：預設改為 `data/playground.sqlite3`。舊的 `data/trade.sqlite3` 沒有被刪除；確認不需要後可自行刪除。改用新資料庫後，原本的登入狀態需要重新登入。
 - **外部服務**：目前只有 Google 登入（OAuth）。
@@ -25,10 +28,17 @@
 | GET | `api/member/menu` | 會員選單：我的專案（數量）、帳號與隱私 | 登入 |
 | GET | `api/member/projects` | 我的專案（含簡介） | 登入 |
 | POST | `api/projects` | 建立專案 | 登入 + CSRF |
-| PATCH | `api/projects/{id}` | 只修改送出的欄位，例如 `{"stage": "playtest"}` | 登入 + CSRF，限本人 |
+| PATCH | `api/projects/{id}` | 修改送出的欄位；切換階段須附目前 `updated_at`，未完成準則時另附原因 | 登入 + CSRF，限本人 |
 | DELETE | `api/projects/{id}` | 刪除專案 | 登入 + CSRF，限本人 |
+| GET | `api/projects/{id}/workspace` | 讀取 GDD／想法工作區及 `updated_at` | 登入，限本人 |
+| PUT | `api/projects/{id}/workspace` | 儲存工作區；須送出讀取時取得的 `updated_at`，版本過期回 409 | 登入 + CSRF，限本人 |
+| GET | `api/projects/{id}/workflow` | 讀取階段、準則與階段歷程 | 登入，限本人 |
+| PUT | `api/projects/{id}/criteria/{stage}` | 設定該階段的完成準則與勾選狀態 | 登入 + CSRF，限本人 |
+| PATCH | `api/projects/{id}/stage` | 切換階段；需帶目前 `updated_at`，提前切換需填原因 | 登入 + CSRF，限本人 |
+| GET／POST | `api/projects/{id}/tasks` | 列出／新增階段任務（含可選到期日） | 登入；寫入另需 CSRF |
+| PATCH／DELETE | `api/projects/{id}/tasks/{task_id}` | 更新／刪除任務；寫入須附最新專案 `updated_at` | 登入 + CSRF，限本人 |
 
-別人的專案一律回 404，不透露是誰的。每個帳號最多 50 個專案。示範登入建立的專案會在登出或 Session 過期時，連同示範身分一起刪除；刪除帳號時也會刪除自己的專案。
+別人的專案一律回 404，不透露是誰的。每個帳號最多 50 個專案。示範登入建立的專案會在登出或 Session 過期時，連同示範身分一起刪除；刪除帳號時也會刪除自己的專案與相關任務、準則及歷程。既有資料庫會自動擴充 `production` 階段，並將舊工作區 JSON 任務搬到 `project_tasks`。
 
 ## 登入與會員功能
 
@@ -102,7 +112,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 
 畫布操作：點選起點節點後按「連線」，再點選終點；拖曳節點頂部移動。選取節點後可使用方向鍵移動。
 
-工具箱作品透過 API 儲存在 SQLite，登入後可在同一伺服器的不同裝置管理；公開示範作品由伺服器提供。示範帳號的作品會在登出或 Session 過期時一併刪除。瀏覽器本機儲存僅用於介面偏好，不保存作品。畫布是自製的概念圖編輯器，沒有串接 Canva 服務。
+工具箱作品透過 API 儲存在 SQLite，登入後可在同一伺服器的不同裝置管理；公開示範作品由伺服器提供。畫布與牌組儲存使用 `updated_at` 防止舊分頁覆蓋新資料。示範帳號的作品會在登出或 Session 過期時一併刪除。瀏覽器本機儲存僅用於介面偏好，不保存作品。畫布是自製的概念圖編輯器，沒有串接 Canva 服務。
 
 ## 檔案
 
@@ -110,7 +120,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 - `web目錄/css/style.css`：工具箱首頁的視覺與響應式樣式；`web目錄/css/w04.css`：版面變數、手機優先樣式、深色模式與全寬 Header。
 - `web目錄/preview.html`、`web目錄/css/preview.css`、`web目錄/js/preview.js`：手機版預覽（兩個頁面 Header 的「手機預覽」會在新分頁開啟）；用 iframe 以裝置實際寬度載入真實頁面，可切換頁面、裝置（iPhone SE／iPhone 15／Android／iPad mini／筆電）、橫向，或手機、平板、筆電三種並排；設定會寫進網址，方便分享同一個預覽。
 - `web目錄/studio.html`、`web目錄/css/studio.css`、`web目錄/js/studio.js`：設計工作室的版面與畫面切換；`web目錄/trading.html`：舊網址轉址。
-- `web目錄/js/projects.js`：我的專案（建立、編輯、刪除）；`web目錄/js/course-progress.js`：專案總覽與表單檢查。
+- `web目錄/js/projects.js`：我的專案（建立、編輯、刪除）；`web目錄/js/project-detail.js`：階段準則、歷程與任務工作流；`web目錄/js/course-progress.js`：專案總覽與表單檢查。
 - `web目錄/js/api.js`：所有 API 請求共用的逾時、錯誤與 JSON 處理；`web目錄/js/theme.js`：色彩模式切換與偏好保存。
 - `web目錄/css/account.css`、`web目錄/js/account-menu.js`：兩頁共用的右上角登入／帳號選單。
 - `web目錄/js/auth.js`：讀取 `api/auth/me` 的登入狀態、CSRF Token、登入登出；`web目錄/js/login.js`：登入畫面。
@@ -131,7 +141,7 @@ npm install --no-save --package-lock=false playwright
 npm run check
 # API 與資料庫整合測試
 npm test
-# 設計工作室：舊網址轉址、專案總覽、表單檢查、專案建立／編輯／刪除、手機版；自行啟動 17878 埠與獨立測試資料庫
+# 設計工作室：舊網址轉址、專案 CRUD、階段準則／歷程、階段任務、手機版；自行啟動 17878 埠與獨立測試資料庫
 npm run test:studio
 # 登入、會員功能與個人資料操作；自行啟動 17879 埠與獨立測試資料庫，不受個人 .env 影響
 npm run test:auth

@@ -6,7 +6,7 @@ import { $, element, formatTime } from './dom.js';
 
 // W07 dictionary: the API sends codes, the page shows words.
 export const GENRES = { card: '卡牌遊戲', board: '桌上遊戲', video: '電子遊戲' };
-export const STAGES = { idea: '構想', prototype: '原型', playtest: '試玩測試', done: '完成' };
+export const STAGES = { idea: '構想', prototype: '原型', playtest: '試玩測試', production: '製作', done: '完成' };
 
 export function setupProjects({ notify, showView, currentView, onChange }) {
   let projects = [], editing = null, deleting = null, busy = false, generation = 0, identity = 'unknown';
@@ -97,6 +97,7 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
       $('#project-stage').value = editing.stage;
       $('#project-summary').value = editing.summary;
     }
+    $('#project-stage-reason').value = '';
     $('#project-dialog').showModal();
   }
 
@@ -110,7 +111,8 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     submit.textContent = '正在儲存…';  // W05: the button text reflects the current state
     $('#project-error').hidden = true;
     const body = { name: $('#project-name').value, genre: $('#project-genre').value,
-      stage: $('#project-stage').value, summary: $('#project-summary').value };
+      stage: $('#project-stage').value, summary: $('#project-summary').value,
+      ...(editing ? { updated_at: editing.updated_at, reason: $('#project-stage-reason').value.trim() } : {}) };
     const created = !editing;
     try {
       if (editing) await authJson(`api/projects/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body });

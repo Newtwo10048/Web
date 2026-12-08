@@ -47,12 +47,13 @@ class WorkAPITest(unittest.TestCase):
         canvas = {'nodes': [
             {'id': 'idea-1', 'text': '核心玩法', 'x': 20, 'y': 30, 'type': 'idea'},
             {'id': 'note-1', 'text': '製作原型', 'x': 60, 'y': 90, 'type': 'note'}
-        ], 'edges': [['idea-1', 'note-1']]}
+        ], 'edges': [['idea-1', 'note-1']], 'updated_at': created.json()['updated_at']}
         self.assertEqual(self.client.put(f'/api/works/{work_id}/canvas', json=canvas).status_code, 403)
         saved = self.client.put(f'/api/works/{work_id}/canvas', headers=alice, json=canvas)
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()['nodes'], canvas['nodes'])
         self.assertEqual(saved.json()['edges'], canvas['edges'])
+        self.assertEqual(self.client.put(f'/api/works/{work_id}/canvas', headers=alice, json=canvas).status_code, 409)
 
         with TestClient(self.app, base_url='https://testserver') as anonymous:
             self.assertEqual(anonymous.get(f'/api/works/{work_id}').status_code, 404)
@@ -92,11 +93,18 @@ class WorkAPITest(unittest.TestCase):
         self.assertEqual(deck.status_code, 201, deck.text)
         deck_id, card_id = deck.json()['id'], card.json()['id']
         path = f'/api/works/{deck_id}/deck'
-        self.assertEqual(self.client.put(path, headers=csrf, json={
-            'cards': [{'card_id': card_id, 'quantity': 3}]
-        }).status_code, 200)
+        deck_version = deck.json()['updated_at']
+        saved_deck = self.client.put(path, headers=csrf, json={
+            'cards': [{'card_id': card_id, 'quantity': 3}], 'updated_at': deck_version
+        })
+        self.assertEqual(saved_deck.status_code, 200, saved_deck.text)
+        stale_deck = self.client.put(path, headers=csrf, json={
+            'cards': [{'card_id': card_id, 'quantity': 4}], 'updated_at': deck_version
+        })
+        self.assertEqual(stale_deck.status_code, 409)
         rejected_public = self.client.patch(f'/api/works/{deck_id}', headers=csrf, json={'is_public': True})
         self.assertEqual(rejected_public.status_code, 409)
+        self.assertIn('牌組包含私人卡牌', rejected_public.json()['detail'])
 
         self.assertEqual(self.client.patch(f'/api/works/{card_id}', headers=csrf,
                                            json={'is_public': True}).status_code, 200)

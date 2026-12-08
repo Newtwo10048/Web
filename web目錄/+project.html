@@ -39,6 +39,22 @@
 
     <p id="workspace-status" class="notice" role="status" aria-live="polite">正在確認登入狀態…</p>
     <div id="workspace-content" hidden>
+      <section class="workflow-card" aria-labelledby="workflow-title">
+        <div class="panel-intro"><div><p class="eyebrow">PROJECT FLOW</p><h2 id="workflow-title">專案階段與完成準則</h2></div><p>記錄各階段完成條件；未完成時仍可提前切換，但需留下原因。</p></div>
+        <p class="current-stage">目前階段：<strong id="current-stage"></strong></p>
+        <form id="stage-form" class="stage-form">
+          <label>切換至<select id="stage-target" name="stage"></select></label>
+          <label>提前切換原因（最多 200 字）<input id="stage-reason" name="reason" maxlength="200" placeholder="準則尚未完成時必填"></label>
+          <button class="primary" type="submit">更新階段</button>
+        </form>
+        <form id="criteria-form" class="criteria-form">
+          <label>編輯哪個階段的準則<select id="criteria-stage"></select></label>
+          <div id="criteria-list" class="criteria-list"></div>
+          <div class="criterion-add"><input id="criterion-text" maxlength="120" placeholder="新增一項完成準則"><button id="add-criterion" type="button">新增準則</button></div>
+          <div class="form-actions"><span class="save-hint">每個階段最多 20 項，每項 1–120 字。</span><button class="primary" type="submit">儲存準則</button></div>
+        </form>
+        <details class="stage-history"><summary>階段轉換紀錄</summary><ol id="stage-history-list"></ol></details>
+      </section>
       <nav class="workspace-tabs" aria-label="專案管理區域" role="tablist">
         <button type="button" role="tab" id="tab-ideas" aria-controls="panel-ideas" aria-selected="true" data-panel="ideas"><span>✦</span> 想法與總覽</button>
         <button type="button" role="tab" id="tab-kanban" aria-controls="panel-kanban" aria-selected="false" data-panel="kanban" tabindex="-1"><span>▦</span> Kanban <small id="task-count">0</small></button>
@@ -69,6 +85,8 @@
         <form id="task-form" class="task-form">
           <label class="visually-hidden" for="task-title">新增待辦事項</label>
           <input id="task-title" name="title" required maxlength="120" placeholder="例如：完成第一版戰鬥流程">
+          <label>所屬階段<select id="task-stage" name="stage"></select></label>
+          <label>到期日<input id="task-due-date" name="due_date" type="date"></label>
           <button type="submit" class="primary">＋ 新增待辦</button>
         </form>
         <div id="kanban-board" class="kanban-board"></div>

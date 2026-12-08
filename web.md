@@ -2792,7 +2792,7 @@ JWT的優點是伺服器不一定需要儲存每個使用者的Session。但要�
 - [Google Identity：OAuth 2.0](https://developers.google.com/identity/protocols/oauth2)
 - [JWT標準：RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)
 
-
+身分與權限，就像管理團隊一樣，避免使用者擁有過高的權限或可執行的操作，才能避免網站、伺服器輕易遭受攻擊。而相對於使用者來說，也應該避免被網站索取不必要的個資(網站也要主動避免要求過分的個人資訊)。
 ---
 
 # W10 — Session/Cookie狀態管理 {#Cookie}
@@ -3142,6 +3142,7 @@ b.school.example
 - 安全登出（Logout）不應只是前端刪除Cookie，後端也應讓Session或可撤銷的登入憑證失效。
 - 對使用JWT的系統尤其重要：即使瀏覽器已刪除JWT，只要該JWT尚未過期且後端沒有撤銷機制，先前遭竊的Token仍可能被使用。
 
+cookies ，儲存使用者的登入狀態與工作階段識別碼，方便在同一網域的子網域切換時不需要重新登入，cookies可以設定 Domain 與 Path ，但瀏覽器可能因 Cookies 自動夾帶而造成憑證暴露或CSRF攻擊，所以要使用 Httponly 、 secure 、 Samesite 等屬性搭配 CSRF 防護措施，方式避免駭客取的使用者的資訊或利用使用者的cookies送出陷阱的要求。
 
 ---
 

@@ -1,6 +1,6 @@
 """Account-owned canvas, card and deck data with public read-only sharing."""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import sqlite3
 from pathlib import Path
 from typing import Literal
@@ -54,6 +54,7 @@ class CanvasInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     nodes: list[CanvasNodeInput] = Field(max_length=200)
     edges: list[tuple[str, str]] = Field(max_length=1000)
+    updated_at: str = Field(min_length=1)
 
     @model_validator(mode='after')
     def valid_graph(self):
@@ -81,6 +82,7 @@ class DeckCardInput(BaseModel):
 class DeckInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     cards: list[DeckCardInput] = Field(max_length=100)
+    updated_at: str = Field(min_length=1)
 
     @model_validator(mode='after')
     def unique_cards(self):
@@ -90,8 +92,13 @@ class DeckInput(BaseModel):
         return self
 
 
-def now_iso():
-    return datetime.now(timezone.utc).isoformat(timespec='microseconds')
+def now_iso(previous=None):
+    current = datetime.now(timezone.utc)
+    if previous:
+        prior = datetime.fromisoformat(previous)
+        if current <= prior:
+            current = prior + timedelta(microseconds=1)
+    return current.isoformat(timespec='microseconds')
 
 
 def create_work_router(database_path: Path, auth) -> APIRouter:
@@ -270,7 +277,7 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
                 private_card = db.execute('''SELECT 1 FROM deck_cards dc JOIN works c ON c.id = dc.card_id
                     WHERE dc.deck_id = ? AND c.is_public = 0 LIMIT 1''', (work_id,)).fetchone()
                 if private_card:
-                    raise HTTPException(409, '牌組包含其他作者的私人卡牌，請先移除後再公開。')
+                    raise HTTPException(409, '牌組包含私人卡牌，請先公開或移除後再公開牌組。')
             core = {key: changes.pop(key) for key in ('name', 'game', 'is_public') if key in changes}
             if core:
                 assignments = ', '.join(f'{key} = :{key}' for key in core)
@@ -297,16 +304,22 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
     def save_canvas(work_id: str, body: CanvasInput, request: Request):
         owner_key = require_owner(request)
         with database() as db:
-            row = db.execute('SELECT 1 FROM work_canvases b JOIN works w ON w.id = b.work_id '
+            row = db.execute('SELECT w.updated_at FROM work_canvases b JOIN works w ON w.id = b.work_id '
                              'WHERE b.work_id = ? AND w.owner_key = ?', (work_id, owner_key)).fetchone()
             if not row:
                 raise HTTPException(404, '找不到你擁有的靈感畫布。')
+            if row['updated_at'] != body.updated_at:
+                raise HTTPException(409, '畫布已在其他分頁更新，請重新載入最新內容後再編輯。')
+            stamp = now_iso(row['updated_at'])
+            changed = db.execute('UPDATE works SET updated_at = ? WHERE id = ? AND owner_key = ? AND updated_at = ?',
+                                 (stamp, work_id, owner_key, body.updated_at)).rowcount
+            if not changed:
+                raise HTTPException(409, '畫布已在其他分頁更新，請重新載入最新內容後再編輯。')
             db.execute('DELETE FROM canvas_nodes WHERE work_id = ?', (work_id,))
             db.executemany('INSERT INTO canvas_nodes (id, work_id, text, x, y, type) VALUES (?, ?, ?, ?, ?, ?)',
                            [(node.id, work_id, node.text, node.x, node.y, node.type) for node in body.nodes])
             db.executemany('INSERT INTO canvas_edges (work_id, source_id, target_id) VALUES (?, ?, ?)',
                            [(work_id, source, target) for source, target in body.edges])
-            db.execute('UPDATE works SET updated_at = ? WHERE id = ?', (now_iso(), work_id))
             row = db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone()
             return serialize_work(db, row, owner_key)
 
@@ -314,10 +327,12 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
     def save_deck(work_id: str, body: DeckInput, request: Request):
         owner_key = require_owner(request)
         with database() as db:
-            deck = db.execute('''SELECT w.game, w.is_public FROM work_decks d JOIN works w ON w.id = d.work_id
+            deck = db.execute('''SELECT w.game, w.is_public, w.updated_at FROM work_decks d JOIN works w ON w.id = d.work_id
                 WHERE d.work_id = ? AND w.owner_key = ?''', (work_id, owner_key)).fetchone()
             if not deck:
                 raise HTTPException(404, '找不到你擁有的牌組。')
+            if deck['updated_at'] != body.updated_at:
+                raise HTTPException(409, '牌組已在其他分頁更新，請重新載入最新內容後再編輯。')
             for entry in body.cards:
                 card = db.execute('''SELECT w.game, w.owner_key, w.is_public FROM work_cards c
                     JOIN works w ON w.id = c.work_id WHERE c.work_id = ?''', (entry.card_id,)).fetchone()
@@ -327,10 +342,14 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
                     raise HTTPException(422, '牌組與卡牌必須屬於相同遊戲分類。')
                 if deck['is_public'] and not card['is_public']:
                     raise HTTPException(409, '公開牌組不能包含私人卡牌。')
+            stamp = now_iso(deck['updated_at'])
+            changed = db.execute('UPDATE works SET updated_at = ? WHERE id = ? AND owner_key = ? AND updated_at = ?',
+                                 (stamp, work_id, owner_key, body.updated_at)).rowcount
+            if not changed:
+                raise HTTPException(409, '牌組已在其他分頁更新，請重新載入最新內容後再編輯。')
             db.execute('DELETE FROM deck_cards WHERE deck_id = ?', (work_id,))
             db.executemany('INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)',
                            [(work_id, card.card_id, card.quantity) for card in body.cards])
-            db.execute('UPDATE works SET updated_at = ? WHERE id = ?', (now_iso(), work_id))
             row = db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone()
             return serialize_work(db, row, owner_key)
 
