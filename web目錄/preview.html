@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f5f2">
+  <script src="js/theme-boot.js"></script>
   <title>PLAYGROUND — 手機版預覽</title>
   <link rel="stylesheet" href="css/preview.css">
   <script defer src="js/theme.js"></script>
@@ -20,11 +21,25 @@
   <form class="toolbar" id="preview-controls" aria-label="預覽設定">
     <label>頁面
       <select id="preview-page">
-        <option value="./#canvas">工具箱：靈感畫布</option>
-        <option value="./#decks">工具箱：卡牌與牌組</option>
-        <option value="studio.html#overview">設計工作室：專案總覽</option>
-        <option value="studio.html#auth">設計工作室：登入</option>
-        <option value="studio.html#account">設計工作室：帳號與隱私</option>
+        <optgroup label="工具箱">
+          <option value="./#canvas">工具箱：靈感畫布</option>
+          <option value="./#decks">工具箱：卡牌與牌組</option>
+        </optgroup>
+        <optgroup label="設計工作室">
+          <option value="studio.html#overview">設計工作室：專案總覽</option>
+          <option value="studio.html#my-projects">設計工作室：我的專案</option>
+          <option value="studio.html#designers">設計工作室：設計者展示頁</option>
+          <option value="studio.html#auth">設計工作室：登入</option>
+          <option value="studio.html#account">設計工作室：帳號與隱私</option>
+        </optgroup>
+        <!-- preview.js fills this group with your newest projects (it needs the login in this browser). -->
+        <optgroup label="專案工作區" id="workspace-pages">
+          <option value="" disabled>專案工作區（正在找你的專案…）</option>
+        </optgroup>
+        <optgroup label="展示頁">
+          <option value="showcase.html?u=me">展示頁：我的展示頁</option>
+          <option value="showcase.html?u=playground">展示頁：示範工作室</option>
+        </optgroup>
       </select>
     </label>
 

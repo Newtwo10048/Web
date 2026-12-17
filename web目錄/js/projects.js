@@ -1,5 +1,6 @@
-// Design projects (member area): list, create, edit and delete.
+// Design projects (member area): list, create, edit, publish and delete.
 // Writes go through authJson, so they carry the login cookie and CSRF token.
+// Projects start private; publishing shows name, genre, stage and tagline on the owner's showcase.
 import { authJson, authState, onAuthChange, refreshAuth } from './auth.js';
 import { prepareForm, validateForm, clearErrors, serverErrors } from './form-validation.js';
 import { $, element, formatTime } from './dom.js';
@@ -10,6 +11,7 @@ export const STAGES = { idea: '構想', prototype: '原型', playtest: '試玩�
 
 export function setupProjects({ notify, showView, currentView, onChange }) {
   let projects = [], editing = null, deleting = null, busy = false, generation = 0, identity = 'unknown';
+  let publishing = null;  // {project, works}: private works offered for publishing with their project
   const form = $('#project-form');
   prepareForm(form);
 
@@ -30,15 +32,21 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     const item = element('article', 'project-card');
     const tags = element('div', 'card-tags');
     tags.append(element('span', `tag genre-${project.genre}`, GENRES[project.genre] || project.genre),
-      element('span', `tag stage-${project.stage}`, STAGES[project.stage] || project.stage));
+      element('span', `tag stage-${project.stage}`, STAGES[project.stage] || project.stage),
+      element('span', project.is_public ? 'tag visibility is-public' : 'tag visibility', project.is_public ? '公開' : '不公開'));
+    const tagline = element('p', 'project-tagline', project.tagline ? `一句話介紹：${project.tagline}` : '');
+    tagline.hidden = !project.tagline;
     const summary = element('p', project.summary ? 'project-summary' : 'project-summary is-empty', project.summary || '尚未填寫簡介。');
     const time = element('time', 'project-time', `更新於 ${formatTime(project.updated_at)}`);
     time.dateTime = project.updated_at;
     const actions = element('div', 'button-row');
-    const workspace = element('a', 'project-workspace-link', '開啟工作區 ↗');
-    workspace.href = `+project.html?id=${encodeURIComponent(project.id)}`;
-    actions.append(workspace, actionButton('編輯', 'editProject', project), actionButton('刪除', 'deleteProject', project, 'secondary'));
-    item.append(tags, element('h3', '', project.name), summary, time, actions);
+    const workspace = element('a', 'project-workspace-link', '開啟工作區');
+    // No "+" in the page name: the course host's IIS rejects URL paths that contain "+".
+    workspace.href = `project.html?id=${encodeURIComponent(project.id)}`;
+    const publish = actionButton(project.is_public ? '取消公開' : '設為公開', 'togglePublic', project, 'secondary');
+    publish.setAttribute('aria-pressed', String(!!project.is_public));
+    actions.append(workspace, actionButton('編輯', 'editProject', project), publish, actionButton('刪除', 'deleteProject', project, 'secondary'));
+    item.append(tags, element('h3', '', project.name), tagline, summary, time, actions);
     return item;
   }
 
@@ -96,8 +104,9 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
       $('#project-genre').value = editing.genre;
       $('#project-stage').value = editing.stage;
       $('#project-summary').value = editing.summary;
+      $('#project-tagline').value = editing.tagline || '';
+      $('#project-is_public').checked = !!editing.is_public;
     }
-    $('#project-stage-reason').value = '';
     $('#project-dialog').showModal();
   }
 
@@ -112,15 +121,23 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     $('#project-error').hidden = true;
     const body = { name: $('#project-name').value, genre: $('#project-genre').value,
       stage: $('#project-stage').value, summary: $('#project-summary').value,
-      ...(editing ? { updated_at: editing.updated_at, reason: $('#project-stage-reason').value.trim() } : {}) };
-    const created = !editing;
+      tagline: $('#project-tagline').value, is_public: $('#project-is_public').checked,
+      ...(editing ? { updated_at: editing.updated_at } : {}) };
     try {
-      if (editing) await authJson(`api/projects/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body });
-      else await authJson('api/projects', { method: 'POST', body });
+      if (!editing) {
+        // Like a new file in a design tool, a new project opens straight in its workspace.
+        const project = await authJson('api/projects', { method: 'POST', body });
+        $('#project-dialog').close();
+        location.assign(`project.html?id=${encodeURIComponent(project.id)}`);
+        return;
+      }
+      const saved = await authJson(`api/projects/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body });
+      const nowPublic = saved.is_public && !editing.is_public;
       $('#project-dialog').close();
-      notify(created ? '專案已建立。' : '專案已更新。');
+      notify('專案已更新。');
       if (currentView() === 'my-projects') await load(); else showView('my-projects');
       onChange();
+      if (nowPublic) await offerWorks(saved);
     } catch (error) {
       serverErrors(form, error.errors);
       $('#project-error').textContent = error.message;
@@ -132,10 +149,84 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     }
   });
 
+  function publishedMessage(project) {
+    if (!project.is_public) return `「${project.name}」已取消公開。`;
+    return authState().user?.provider === 'demo'
+      ? `「${project.name}」已公開到你的展示頁（示範身分不會列入專案總覽）。`
+      : `「${project.name}」已公開到你的展示頁與專案總覽。`;
+  }
+
+  // One click publishes or hides a project; visibility does not change the project's edit version.
+  async function togglePublic(id) {
+    const project = projects.find(item => item.id === id);
+    if (busy || !project) return;
+    busy = true;
+    const button = document.querySelector(`[data-toggle-public="${CSS.escape(id)}"]`);
+    if (button) button.disabled = true;
+    try {
+      const saved = await authJson(`api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: { is_public: !project.is_public } });
+      notify(publishedMessage(saved));
+      await load();
+      onChange();
+      if (saved.is_public) {
+        busy = false;
+        await offerWorks(saved);
+      }
+    } catch (error) {
+      status(`無法變更公開狀態：${error.message}`);
+      if (button) button.disabled = false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  // 需求 114: the project is public now; its private canvases, cards and decks can follow in one click.
+  async function offerWorks(project) {
+    let works = [];
+    try {
+      works = (await authJson('api/works')).items
+        .filter(work => work.is_owner && work.project_id === project.id && !work.is_public);
+    } catch { return; }
+    if (!works.length) return;
+    const names = { canvas: '畫布', card: '卡牌', deck: '牌組' };
+    const parts = Object.entries(names).map(([kind, label]) => {
+      const count = works.filter(work => work.kind === kind).length;
+      return count ? `${label} ${count}` : '';
+    }).filter(Boolean).join('、');
+    publishing = { project, works };
+    $('#publish-works-text').textContent = `「${project.name}」已經公開。它還有 ${works.length} 件私人作品（${parts}）；`
+      + '一起公開後，會出現在你展示頁的「作品」分頁，任何人都能看到。';
+    $('#publish-works-error').hidden = true;
+    $('#publish-works-dialog').showModal();
+    $('#confirm-publish-works').focus();
+  }
+
+  $('#confirm-publish-works').addEventListener('click', async () => {
+    if (busy || !publishing) return;
+    busy = true;
+    const button = $('#confirm-publish-works');
+    button.disabled = true;
+    // Cards first: a public deck may only hold public cards.
+    const order = { card: 0, canvas: 1, deck: 2 };
+    let done = 0, failed = 0;
+    for (const work of [...publishing.works].sort((a, b) => order[a.kind] - order[b.kind])) {
+      try {
+        await authJson(`api/works/${encodeURIComponent(work.id)}`, { method: 'PATCH', body: { is_public: true } });
+        done++;
+      } catch { failed++; }
+    }
+    busy = false;
+    button.disabled = false;
+    publishing = null;
+    $('#publish-works-dialog').close();
+    notify(failed ? `已公開 ${done} 件作品；${failed} 件沒有公開（牌組裡可能有其他專案的私人卡牌）。`
+      : `已公開 ${done} 件作品，可以到展示頁的「作品」分頁看看。`);
+  });
+
   function askDelete(id) {
     deleting = projects.find(project => project.id === id) || null;
     if (!deleting) return;
-    $('#project-delete-name').textContent = `「${deleting.name}」會從你的帳號與專案總覽刪除，無法復原。`;
+    $('#project-delete-name').textContent = `「${deleting.name}」會從你的帳號刪除，也會從展示頁與專案總覽移除，無法復原。`;
     $('#project-delete-error').hidden = true;
     $('#project-delete-dialog').showModal();
   }
@@ -170,5 +261,5 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
     identity = next;
   });
 
-  return { show: load, openForm, askDelete, isBusy: () => busy };
+  return { show: load, openForm, askDelete, togglePublic, isBusy: () => busy };
 }

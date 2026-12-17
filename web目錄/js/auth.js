@@ -97,3 +97,17 @@ export function safeAvatar(value) {
 }
 
 export const providerLabel = user => user?.provider === 'google' ? 'Google 登入' : '示範登入';
+
+// After signing in, a page can ask to come back: studio.html?next=showcase.html%3Fu%3Dabc#auth.
+// Only a page of this site is accepted (a bare file name such as showcase.html?u=…): never a scheme,
+// a host or a path, so the login page cannot be used to send someone to another website.
+export function safeNext(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+\.html(?:[?#][^\s\\]*)?$/.test(value)) return '';
+  try { return new URL(value, location.href).origin === location.origin ? value : ''; }
+  catch { return ''; }
+}
+
+export function loginHref(page) {
+  const next = safeNext(page);
+  return next ? `studio.html?next=${encodeURIComponent(next)}#auth` : 'studio.html#auth';
+}

@@ -1,0 +1,1068 @@
+diff --git a/README.md b/README.md
+index 79fe454..8668598 100644
+--- a/README.md
++++ b/README.md
+@@ -74,6 +74,7 @@ PLAYGROUND_PUBLIC_URL=https://demo.wke.csie.ncnu.edu.tw/s112321008/
+ 
+ - `.env` 不納入版本控制；從 `.env.example` 建立本機設定檔。Google Client Secret 僅由伺服器讀取。
+ - 示範登入與 Google 登入啟動端點各有每個用戶端 IP 每 60 秒 10 次的記憶體限流，超過時回傳 HTTP 429 與 `Retry-After`。
++- 專案 API 寫入每個帳號每分鐘最多 60 次，超過時回傳 HTTP 429 與 `Retry-After`；計數同樣只存在單一 Python 程序的記憶體。
+ - 限流狀態僅存在單一 Python 程序記憶體，程序重啟會重置；多 worker 或多台部署不會共用計數，正式環境應改用共享儲存（例如 Redis）。目前只使用 TCP 連線的來源 IP，不信任用戶端自行提供的 `X-Forwarded-For`。
+ - Session Cookie 為 host-only，使用 HttpOnly、Secure、SameSite=Lax；資料異動另外要求 CSRF Token 與 Origin 檢查。
+ 
+diff --git a/project_api.py b/project_api.py
+index ceabfab..3f563b8 100644
+--- a/project_api.py
++++ b/project_api.py
+@@ -15,6 +15,8 @@ from uuid import uuid4
+ from fastapi import APIRouter, HTTPException, Request
+ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+ 
++from auth_api import ApiProblem, FixedWindowRateLimiter
++
+ # The API stores codes; the page turns them into words (W07 dictionary).
+ GENRES = {'card': '卡牌遊戲', 'board': '桌上遊戲', 'video': '電子遊戲'}
+ STAGES = {'idea': '構想', 'prototype': '原型', 'playtest': '試玩測試', 'production': '製作', 'done': '完成'}
+@@ -195,6 +197,7 @@ def own_project(row):
+ def create_project_router(database_path: Path, auth) -> APIRouter:
+     database_path = Path(database_path)
+     database_path.parent.mkdir(parents=True, exist_ok=True)
++    rate_limiter = FixedWindowRateLimiter()
+ 
+     @contextmanager
+     def database():
+@@ -314,13 +317,24 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
+     # Account deletion (PDPA) and expired demo identities both remove the owner's projects.
+     auth.account_cleanups.append(remove_account_data)
+ 
++    def limit_project_write(request, key):
++        retry_after = rate_limiter.retry_after(request, f'project-write:{key}', limit=60)
++        if retry_after is not None:
++            raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited',
++                             {'Retry-After': str(retry_after)})
++
+     def owner(request):
+         session = auth.require_session(request, csrf=True)  # 401 without login, 403 without CSRF token
+-        return auth.owner_key(session.user_id)
++        key = auth.owner_key(session.user_id)
++        limit_project_write(request, key)
++        return key
+ 
+     def workspace_owner(request, csrf=False):
+         session = auth.require_session(request, csrf=csrf)
+-        return auth.owner_key(session.user_id)
++        key = auth.owner_key(session.user_id)
++        if csrf:
++            limit_project_write(request, key)
++        return key
+ 
+     router = APIRouter(prefix='/api/projects', tags=['Design projects'])
+ 
+diff --git a/test-results/mobile.png b/test-results/mobile.png
+index ddd027e..84feba7 100644
+Binary files a/test-results/mobile.png and b/test-results/mobile.png differ
+diff --git a/tests/studio.cjs b/tests/studio.cjs
+index b525806..162e39d 100644
+--- a/tests/studio.cjs
++++ b/tests/studio.cjs
+@@ -115,6 +115,7 @@ const { spawn } = require('node:child_process');
+     await page.waitForURL(/#auth$/);
+     await page.getByText('請先登入，才能建立設計專案。', { exact: true }).waitFor();
+     assert.equal(await page.locator('#project-dialog').evaluate(dialog => dialog.open), false);
++    assert.equal(await page.locator('#hero [data-create-project]').innerText(), '＋ 建立設計專案');
+     await page.locator('[data-toggle="privacy-short"]').click();
+     assert.equal(await page.locator('[data-toggle="privacy-short"]').getAttribute('aria-expanded'), 'true');
+     assert.match(await page.locator('#privacy-short').innerText(), /設計專案管理/);
+@@ -138,6 +139,7 @@ const { spawn } = require('node:child_process');
+     await page.locator('#project-form button[type=submit]').click();
+     assert.match(await page.locator('#project-name-error').innerText(), /必填/);
+     assert.equal(await page.locator('#project-name').evaluate(input => input === document.activeElement), true);
++    assert.equal(await page.locator('#project-stage-reason').evaluate(input => input.closest('label').hidden), true);
+     assert.equal(projectPosts, 0);
+     const xss = '<img src=x onerror=alert(1)> 午夜圖鑑';
+     await page.locator('#project-name').fill(xss);
+@@ -157,18 +159,90 @@ const { spawn } = require('node:child_process');
+     await page.screenshot({ path: 'test-results/studio-projects.png', fullPage: true });
+     check('Projects: field errors block the POST; the card renders as text; the member count updates');
+ 
++    assert.equal(await page.locator('.project-card .project-workspace-link').innerText(), '開啟工作區');
+     await page.locator('.project-card .project-workspace-link').click();
+-    await page.locator('#workflow-title').waitFor();
++    const projectId = new URL(page.url()).searchParams.get('id');
++    await page.locator('#workflow-progress li').first().waitFor();
++    assert.match(page.url(), /#ideas$/);
+     assert.deepEqual(await page.locator('#stage-target option').allInnerTexts(), ['構想', '原型', '試玩測試', '製作', '完成']);
++    assert.deepEqual(await page.locator('.workspace-tabs [role=tab]').evaluateAll(tabs =>
++      tabs.map(tab => tab.innerText.replace(/\s+/g, ' ').trim())),
++    ['✦ 想法與總覽', '▦ 看板 0', '◇ 階段與準則', '⌘ 版本控制']);
++    await page.locator('#tab-workflow').click();
+     await page.locator('#criterion-text').fill('完成核心玩法測試');
+     await page.locator('#add-criterion').click();
+-    await page.locator('#criteria-list input[type=checkbox]').check();
++    const firstCriterion = page.locator('#criteria-list [data-criterion-text]').nth(0);
++    await firstCriterion.fill('');
++    await page.locator('#criteria-form button[type=submit]').click();
++    await page.getByText('第 1 項準則不可空白。', { exact: true }).waitFor();
++    await firstCriterion.fill('完成核心玩法測試');
++    await page.locator('#criterion-text').fill('整理規則說明');
++    await page.locator('#add-criterion').click();
++    await page.locator('#criteria-list [data-criterion-text]').nth(1).fill('完成核心玩法測試');
++    await page.locator('#criteria-form button[type=submit]').click();
++    await page.getByText('第 2 項準則與前面的項目重複。', { exact: true }).waitFor();
++    await page.locator('#criteria-list [data-criterion-text]').nth(1).fill('整理規則說明');
++    assert.match(await page.locator('#criteria-save-hint').innerText(), /有變更尚未儲存/);
++    const textCriteriaSave = page.waitForResponse(response => response.url().includes('/criteria/')
++      && response.request().method() === 'PUT');
+     await page.locator('#criteria-form button[type=submit]').click();
+-    await page.getByText('階段準則已儲存。', { exact: true }).waitFor();
++    assert.equal((await textCriteriaSave).status(), 200);
++    assert.equal(await page.locator('#stage-reason').evaluate(input => input.required), true);
++    const firstCriterionSave = page.waitForResponse(response => response.url().includes('/criteria/')
++      && response.request().method() === 'PUT');
++    await page.locator('#criteria-list input[type=checkbox]').nth(0).check();
++    assert.equal((await firstCriterionSave).status(), 200);
++    const secondCriterionSave = page.waitForResponse(response => response.url().includes('/criteria/')
++      && response.request().method() === 'PUT');
++    await page.locator('#criteria-list input[type=checkbox]').nth(1).check();
++    assert.equal((await secondCriterionSave).status(), 200);
++    assert.equal(await page.locator('#stage-reason').evaluate(input => input.required), false);
++    await page.locator('#tab-ideas').click();
++    await page.locator('#ideas-form textarea[name=world]').fill('月面城市的世界觀。');
++    await page.locator('#ideas-form button[type=submit]').click();
++    await page.getByText('變更已儲存。', { exact: true }).waitFor();
++    await page.locator('#tab-workflow').click();
++    assert.equal(await page.locator('#criteria-list input[type=checkbox]:checked').count(), 2);
++    await page.reload();
++    await page.locator('#workflow-title').waitFor();
++    assert.equal(await page.locator('#tab-workflow').getAttribute('aria-selected'), 'true');
++    assert.equal(await page.locator('#criteria-list input[type=checkbox]:checked').count(), 2);
++    await page.locator('#criteria-list [data-criterion-text]').nth(1).fill('整理清楚的規則');
++    const automaticCriteriaSave = page.waitForResponse(response => response.url().includes('/criteria/')
++      && response.request().method() === 'PUT');
++    const stageChangeResponse = page.waitForResponse(response => response.url().includes('/stage')
++      && response.request().method() === 'PATCH');
+     await page.locator('#stage-target').selectOption('production');
+     await page.locator('#stage-form button[type=submit]').click();
++    assert.equal((await automaticCriteriaSave).status(), 200);
++    assert.equal((await stageChangeResponse).status(), 200);
+     await page.getByText('專案階段已更新。', { exact: true }).waitFor();
+     assert.equal(await page.locator('#current-stage').innerText(), '製作');
++    assert.equal(await page.locator('#workflow-progress [aria-current=step] strong').innerText(), '製作');
++    await page.locator('#tab-source').click();
++    assert.match(await page.locator('#panel-source').innerText(), /大型素材建議使用 Git LFS 管理/);
++    await page.locator('#tab-workflow').click();
++    await page.locator('#tab-kanban').click();
++    assert.match(page.url(), /#kanban$/);
++    await page.goBack();
++    await page.waitForFunction(() => location.hash === '#workflow');
++    assert.equal(await page.locator('#tab-workflow').getAttribute('aria-selected'), 'true');
++    await page.locator('#tab-kanban').click();
++    await page.reload();
++    await page.locator('#task-title').waitFor();
++    assert.equal(await page.locator('#tab-kanban').getAttribute('aria-selected'), 'true');
++    await page.setViewportSize({ width: 1366, height: 900 });
++    const desktopWorkspace = await page.evaluate(() => ({
++      mainLeft: document.querySelector('#main').getBoundingClientRect().left,
++      tabsBottom: document.querySelector('.workspace-tabs').getBoundingClientRect().bottom
++    }));
++    assert(desktopWorkspace.mainLeft < 200, `desktop workspace has no sidebar gap: ${desktopWorkspace.mainLeft}px`);
++    assert(desktopWorkspace.tabsBottom <= 900, `workspace tabs fit the first desktop viewport: ${desktopWorkspace.tabsBottom}px`);
++    await page.setViewportSize({ width: 390, height: 844 });
++    assert(await noOverflow(page), 'project workspace fits a phone-width viewport');
++    const mobileTabsBottom = await page.locator('.workspace-tabs').evaluate(tabs => tabs.getBoundingClientRect().bottom);
++    assert(mobileTabsBottom <= 844, `workspace tabs fit the first mobile viewport: ${mobileTabsBottom}px`);
++    await page.setViewportSize({ width: 1440, height: 1000 });
+     await page.locator('#tab-kanban').click();
+     await page.locator('#task-title').fill('整理試玩紀錄');
+     await page.locator('#task-due-date').fill('2027-01-15');
+@@ -176,29 +250,76 @@ const { spawn } = require('node:child_process');
+     await page.getByText('整理試玩紀錄', { exact: true }).waitFor();
+     assert.match(await page.locator('.task-card').innerText(), /製作 · 到期 2027-01-15/);
+     await page.locator('.task-edit summary').click();
++    assert.equal(await page.locator('.task-edit summary').innerText(), '編輯任務');
++    await page.locator('.task-card [data-task-title]').fill('整理試玩測試紀錄');
+     await page.locator('.task-card [data-task-stage]').selectOption('playtest');
+     await page.locator('.task-card [data-task-due-date]').fill('2027-01-20');
+     await page.locator('.task-card [data-save-task]').click();
+     await page.getByText(/試玩測試 · 到期 2027-01-20/).waitFor();
+-    await page.locator('.task-card [data-move-task]').click();
+-    await page.locator('.kanban-column[data-status="doing"] .task-card').waitFor();
+-    const taskDeleted = page.waitForResponse(response => response.url().includes('/api/projects/')
++    await page.getByText('整理試玩測試紀錄', { exact: true }).waitFor();
++    await page.locator('#task-title').fill('檢查新手引導');
++    await page.locator('#task-form button[type=submit]').click();
++    await page.getByText('檢查新手引導', { exact: true }).waitFor();
++    const otherPage = await context.newPage();
++    otherPage.setDefaultTimeout(6000);
++    otherPage.on('pageerror', error => errors.push(error.message));
++    await otherPage.goto(`${base}/+project.html?id=${encodeURIComponent(projectId)}`);
++    await otherPage.locator('#task-title').waitFor();
++    assert.equal(await otherPage.locator('#tab-kanban').getAttribute('aria-selected'), 'true');
++    await otherPage.getByText('檢查新手引導', { exact: true }).waitFor();
++    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-move-task]').click();
++    await page.locator('.kanban-column[data-status="doing"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('.task-edit summary').click();
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-task-title]').fill('追蹤玩家回饋');
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-save-task]').click();
++    await otherPage.getByText('資料已在其他分頁更新，已載入最新內容，請再操作一次。', { exact: true }).waitFor();
++    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('.task-edit summary').click();
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-task-title]').fill('追蹤玩家回饋');
++    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-save-task]').click();
++    await otherPage.getByText('待辦事項已儲存。', { exact: true }).waitFor();
++    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').locator('[data-move-back]').click();
++    await otherPage.locator('.kanban-column[data-status="todo"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
++    const staleDelete = page.waitForResponse(response => response.url().includes('/api/projects/')
+       && response.url().includes('/tasks/') && response.request().method() === 'DELETE');
+-    await page.locator('.task-card [data-delete-task]').click();
+-    assert.equal((await taskDeleted).status(), 200);
+-    assert.equal(await page.locator('.task-card').count(), 0);
++    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-delete-task]').click();
++    assert.equal((await staleDelete).status(), 409);
++    await page.getByText('資料已在其他分頁更新，已載入最新內容，請再操作一次。', { exact: true }).waitFor();
++    await page.locator('.kanban-column[data-status="todo"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-delete-task]').click();
++    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor({ state: 'detached' });
++    await page.locator('#tab-workflow').click();
+     await page.locator('.stage-history summary').click();
+     const historyEntry = await page.locator('#stage-history-list li').innerText();
+     assert.match(historyEntry, /原型.*製作/, historyEntry);
+-    await page.setViewportSize({ width: 390, height: 844 });
+-    assert(await noOverflow(page), 'project workspace fits a phone-width viewport');
+-    await page.setViewportSize({ width: 1440, height: 1000 });
+-    check('Workspace: criteria, production transition history, and stage-aware dated tasks persist');
++    await page.locator('#tab-ideas').click();
++    await page.locator('#ideas-form textarea[name=world]').fill('主分頁世界觀');
++    await page.locator('#ideas-form button[type=submit]').click();
++    await page.getByText('變更已儲存。', { exact: true }).waitFor();
++    await otherPage.locator('#tab-ideas').click();
++    await otherPage.locator('#ideas-form textarea[name=world]').fill('另一分頁尚未儲存的內容');
++    await otherPage.locator('#ideas-form button[type=submit]').click();
++    await otherPage.getByRole('button', { name: '載入最新版（取代目前輸入）' }).waitFor();
++    assert.equal(await otherPage.locator('#ideas-form textarea[name=world]').inputValue(), '另一分頁尚未儲存的內容');
++    assert.equal(await otherPage.evaluate(() => {
++      const event = new Event('beforeunload', { cancelable: true });
++      window.dispatchEvent(event);
++      return event.defaultPrevented;
++    }), true);
++    await otherPage.getByRole('button', { name: '載入最新版（取代目前輸入）' }).click();
++    await otherPage.waitForFunction(() => document.querySelector('#ideas-form textarea[name=world]').value === '主分頁世界觀');
++    assert.equal(await otherPage.evaluate(() => {
++      const event = new Event('beforeunload', { cancelable: true });
++      window.dispatchEvent(event);
++      return event.defaultPrevented;
++    }), false);
++    await otherPage.close();
++    check('Workspace: immediate criteria save, stage progress, conflict recovery, unsaved input, and responsive tabs');
+     await page.goto(`${base}/studio.html#my-projects`);
+     await page.locator('.project-card').waitFor();
+ 
+     await page.locator('.project-card [data-edit-project]').click();
+     assert.equal(await page.locator('#project-dialog-title').innerText(), '編輯設計專案');
++    assert.equal(await page.locator('#project-stage-reason').evaluate(input => input.closest('label').hidden), false);
+     assert.equal(await page.locator('#project-name').inputValue(), xss);
+     await page.locator('#project-stage').selectOption('playtest');
+     await page.locator('#project-form button[type=submit]').click();
+diff --git a/tests/test_course_api.py b/tests/test_course_api.py
+index 05322e9..e97d44c 100644
+--- a/tests/test_course_api.py
++++ b/tests/test_course_api.py
+@@ -14,7 +14,7 @@ class CourseAPITest(unittest.TestCase):
+     def setUp(self):
+         self.tmp = tempfile.TemporaryDirectory()
+         self.db = Path(self.tmp.name) / 'course.sqlite3'
+-        self.client = TestClient(create_app(self.db), base_url='https://testserver')
++        self.client = TestClient(create_app(self.db, settings=AuthSettings()), base_url='https://testserver')
+ 
+     def tearDown(self):
+         self.client.close()
+diff --git a/tests/test_project_api.py b/tests/test_project_api.py
+index ba3f5c0..2a3129f 100644
+--- a/tests/test_project_api.py
++++ b/tests/test_project_api.py
+@@ -53,6 +53,22 @@ class ProjectAPITest(unittest.TestCase):
+         self.assertEqual((cross_site.status_code, cross_site.json()['code']), (403, 'origin'))
+         self.assertEqual(self.create(csrf).status_code, 201)
+ 
++    def test_project_writes_are_rate_limited(self):
++        csrf = self.login()
++        project = self.create(csrf).json()
++        path = f"/api/projects/{project['id']}/criteria/idea"
++        version = project['updated_at']
++        for attempt in range(60):
++            response = self.client.put(path, headers=csrf, json={'items': [], 'updated_at': version})
++            if attempt < 59:
++                self.assertEqual(response.status_code, 200, response.text)
++                version = response.json()['updated_at']
++            else:
++                self.assertEqual(response.status_code, 429, response.text)
++                self.assertEqual(response.json()['detail'], '操作過於頻繁，請稍後再試。')
++                self.assertEqual(response.json()['code'], 'rate_limited')
++                self.assertGreaterEqual(int(response.headers['Retry-After']), 1)
++
+     def test_create_patch_delete_update_menu_and_overview(self):
+         csrf = self.login()
+         self.assertEqual(self.counts(), [6, 3, 2, 1])
+diff --git a/web.md b/web.md
+index fba0609..592f764 100644
+--- a/web.md
++++ b/web.md
+@@ -3205,12 +3205,12 @@ UI
+ 
+ 至少確認：
+ [ ] Public Access正常：可假設帳號demo 80%功能 (你的AI人設)
+-[ ] 新增正常
+-[ ] 查詢正常
+-[ ] 修改正常
+-[ ] 刪除正常
++[v] 新增正常
++[v] 查詢正常
++[v] 修改正常
++[v] 刪除正常
+ [ ] Login / Permission 正常
+-[ ] 錯誤時有提示
++[v] 錯誤時有提示
+ 
+ ## 4. API Key / Secrets
+ 
+@@ -3368,15 +3368,15 @@ Console 有紀錄
+ 
+ ## 9. 本週最小 Checklist
+ 
+-[ ] 核心功能 ≥ 80%
+-[ ] 主要 User Flow 可完整操作
+-[ ] Frontend → API → DB 正常
+-[ ] API error handling 完成
+-[ ] .env 不在 GitHub
+-[ ] 有 .env.example
++[v] 核心功能 ≥ 80%
++[v] 主要 User Flow 可完整操作
++[v] Frontend → API → DB 正常
++[v] API error handling 完成
++[v] .env 不在 GitHub
++[v] 有 .env.example
+ [ ] 沒有明顯重複或超長 function
+-[ ] Console 沒有重大 error
+-[ ] 專案可以完整 Demo
++[v] Console 沒有重大 error
++[v] 專案可以完整 Demo
+ 
+ 
+ >結論：接近期末時，AI Coding 的重點不是繼續叫 AI 加功能，而是讓 AI 協助你把現有專案「完成、整理、安全化、準備 Demo」。
+@@ -3643,25 +3643,25 @@ Optional
+ 
+ ## 11. 最小部署前Checklist
+ 
+-[ ] Frontend使用HTTPS
++[v] Frontend使用HTTPS
+ [ ] API使用HTTPS
+-[ ] 沒有Mixed Content
++[v] 沒有Mixed Content
+ 
+-[ ] Secret使用Environment Variables
+-[ ] .env沒有push到GitHub
+-[ ] Frontend沒有Private Secret
++[v] Secret使用Environment Variables
++[v] .env沒有push到GitHub
++[v] Frontend沒有Private Secret
+ 
+ [ ] Production CORS設定正確
+-[ ] 沒有不必要的 *
++[v] 沒有不必要的 *
+ 
+ [ ] API有Authentication
+ [ ] 敏感操作有Authorization
+ 
+-[ ] 沒有公開測試帳號密碼
+-[ ] 沒有真實個資
++[v] 沒有公開測試帳號密碼
++[v] 沒有真實個資
+ [ ] 沒有Debug資訊
+ 
+-[ ] Console沒有重大Error
++[v] Console沒有重大Error
+ [ ] Network Request正常
+ 
+ [ ] 公開URL可以正常操作
+diff --git "a/web\347\233\256\351\214\204/+project.html" "b/web\347\233\256\351\214\204/+project.html"
+index e9aa7ae..1053eca 100644
+--- "a/web\347\233\256\351\214\204/+project.html"
++++ "b/web\347\233\256\351\214\204/+project.html"
+@@ -12,7 +12,7 @@
+   <script type="module" src="js/account-menu.js"></script>
+   <script defer src="js/theme.js"></script>
+ </head>
+-<body>
++<body class="workspace-page">
+   <a class="skip-link" href="#main">跳到主要內容</a>
+   <header class="site-header">
+     <div class="header-start">
+@@ -39,26 +39,12 @@
+ 
+     <p id="workspace-status" class="notice" role="status" aria-live="polite">正在確認登入狀態…</p>
+     <div id="workspace-content" hidden>
+-      <section class="workflow-card" aria-labelledby="workflow-title">
+-        <div class="panel-intro"><div><p class="eyebrow">PROJECT FLOW</p><h2 id="workflow-title">專案階段與完成準則</h2></div><p>記錄各階段完成條件；未完成時仍可提前切換，但需留下原因。</p></div>
+-        <p class="current-stage">目前階段：<strong id="current-stage"></strong></p>
+-        <form id="stage-form" class="stage-form">
+-          <label>切換至<select id="stage-target" name="stage"></select></label>
+-          <label>提前切換原因（最多 200 字）<input id="stage-reason" name="reason" maxlength="200" placeholder="準則尚未完成時必填"></label>
+-          <button class="primary" type="submit">更新階段</button>
+-        </form>
+-        <form id="criteria-form" class="criteria-form">
+-          <label>編輯哪個階段的準則<select id="criteria-stage"></select></label>
+-          <div id="criteria-list" class="criteria-list"></div>
+-          <div class="criterion-add"><input id="criterion-text" maxlength="120" placeholder="新增一項完成準則"><button id="add-criterion" type="button">新增準則</button></div>
+-          <div class="form-actions"><span class="save-hint">每個階段最多 20 項，每項 1–120 字。</span><button class="primary" type="submit">儲存準則</button></div>
+-        </form>
+-        <details class="stage-history"><summary>階段轉換紀錄</summary><ol id="stage-history-list"></ol></details>
+-      </section>
++      <ol id="workflow-progress" class="workflow-progress" aria-label="專案階段進度"></ol>
+       <nav class="workspace-tabs" aria-label="專案管理區域" role="tablist">
+         <button type="button" role="tab" id="tab-ideas" aria-controls="panel-ideas" aria-selected="true" data-panel="ideas"><span>✦</span> 想法與總覽</button>
+-        <button type="button" role="tab" id="tab-kanban" aria-controls="panel-kanban" aria-selected="false" data-panel="kanban" tabindex="-1"><span>▦</span> Kanban <small id="task-count">0</small></button>
+-        <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" data-panel="source" tabindex="-1"><span>⌘</span> Source control</button>
++        <button type="button" role="tab" id="tab-kanban" aria-controls="panel-kanban" aria-selected="false" data-panel="kanban" tabindex="-1"><span>▦</span> 看板 <small id="task-count">0</small></button>
++        <button type="button" role="tab" id="tab-workflow" aria-controls="panel-workflow" aria-selected="false" data-panel="workflow" tabindex="-1"><span>◇</span> 階段與準則</button>
++        <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" data-panel="source" tabindex="-1"><span>⌘</span> 版本控制</button>
+       </nav>
+ 
+       <section id="panel-ideas" class="workspace-panel" role="tabpanel" aria-labelledby="tab-ideas">
+@@ -66,7 +52,7 @@
+         <div class="overview-strip" aria-label="專案摘要">
+           <article><span>初步想法</span><strong id="summary-idea">尚未撰寫</strong></article>
+           <article><span>待辦進度</span><strong id="summary-tasks">0 項任務</strong></article>
+-          <article><span>Source control</span><strong id="summary-repository">尚未連結</strong></article>
++          <article><span>版本控制</span><strong id="summary-repository">尚未連結</strong></article>
+         </div>
+         <form id="ideas-form" class="workspace-form">
+           <label class="field-wide">初步想法<textarea name="idea" rows="4" maxlength="2000" placeholder="這個遊戲最想帶給玩家什麼體驗？"></textarea><small>最多 2,000 字</small></label>
+@@ -92,6 +78,25 @@
+         <div id="kanban-board" class="kanban-board"></div>
+       </section>
+ 
++      <section id="panel-workflow" class="workspace-panel" role="tabpanel" aria-labelledby="tab-workflow" hidden>
++        <section class="workflow-card" aria-labelledby="workflow-title">
++          <div class="panel-intro"><div><p class="eyebrow">PROJECT FLOW</p><h2 id="workflow-title">專案階段與完成準則</h2></div><p>記錄各階段完成條件；未完成時仍可提前切換，但需留下原因。</p></div>
++          <p class="current-stage">目前階段：<strong id="current-stage"></strong></p>
++          <form id="stage-form" class="stage-form">
++            <label>切換至<select id="stage-target" name="stage"></select><small id="stage-criteria-progress"></small></label>
++            <label>提前切換原因（最多 200 字）<input id="stage-reason" name="reason" maxlength="200" placeholder="準則尚未完成時必填"></label>
++            <button class="primary" type="submit">更新階段</button>
++          </form>
++          <form id="criteria-form" class="criteria-form">
++            <label>編輯哪個階段的準則<select id="criteria-stage"></select></label>
++            <div id="criteria-list" class="criteria-list"></div>
++            <div class="criterion-add"><input id="criterion-text" maxlength="120" placeholder="新增一項完成準則"><button id="add-criterion" type="button">新增準則</button></div>
++            <div class="form-actions"><span id="criteria-save-hint" class="save-hint" aria-live="polite">每個階段最多 20 項，每項 1–120 字。</span><button class="primary" type="submit">儲存準則</button></div>
++          </form>
++          <details class="stage-history"><summary>階段轉換紀錄</summary><ol id="stage-history-list"></ol></details>
++        </section>
++      </section>
++
+       <section id="panel-source" class="workspace-panel" role="tabpanel" aria-labelledby="tab-source" hidden>
+         <div class="panel-intro"><div><p class="eyebrow">SOURCE CONTROL · REPOSITORY</p><h2>連結你的程式碼倉庫</h2></div><p>保存遠端倉庫與主要分支，方便從設計直接前往開發。</p></div>
+         <div class="source-grid">
+@@ -116,6 +121,7 @@
+ git add .
+ git commit -m "Describe your changes"
+ git push origin main</code></pre>
++          <p class="form-hint">圖像、音效、模型等大型素材建議使用 Git LFS 管理。</p>
+           <button id="copy-commands" type="button">複製指令</button>
+         </article>
+       </section>
+diff --git "a/web\347\233\256\351\214\204/css/project.css" "b/web\347\233\256\351\214\204/css/project.css"
+index f71c1e9..1be3481 100644
+--- "a/web\347\233\256\351\214\204/css/project.css"
++++ "b/web\347\233\256\351\214\204/css/project.css"
+@@ -5,6 +5,11 @@
+ .project-heading .eyebrow,.panel-intro .eyebrow { margin-bottom:5px; }
+ .project-heading .section-description { margin:0; }
+ .workspace-back { flex:none; color:var(--muted); font-size:13px; }
++.workflow-progress { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:4px 0 2px; padding:0; list-style:none; }
++.workflow-progress li { min-width:0; display:grid; align-content:center; gap:4px; min-height:58px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--muted); }
++.workflow-progress li.is-current { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface)); color:var(--accent); }
++.workflow-progress strong { font-size:13px; overflow-wrap:anywhere; }
++.workflow-progress small { font-size:10px; }
+ .workspace-tabs { display:flex; gap:8px; overflow-x:auto; padding:16px 0 12px; border-bottom:1px solid var(--line); }
+ .workspace-tabs button { display:flex; align-items:center; gap:9px; flex:none; min-height:42px; padding:8px 14px; border-color:transparent; background:transparent; color:var(--muted); }
+ .workspace-tabs button[aria-selected=true] { border-color:var(--line); background:var(--surface); color:var(--accent); font-weight:700; }
+@@ -18,11 +23,12 @@
+ .overview-strip article { min-width:0; display:grid; gap:4px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+ .overview-strip span { color:var(--muted); font-size:12px; }
+ .overview-strip strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+-.workflow-card { margin:18px 0 10px; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
++.workflow-card { margin:0 0 10px; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
+ .current-stage { margin:0 0 14px; color:var(--muted); }
+ .current-stage strong { color:var(--accent); }
+ .stage-form { display:grid; grid-template-columns:minmax(140px,.7fr) minmax(220px,1.3fr) auto; align-items:end; gap:12px; padding-bottom:18px; border-bottom:1px solid var(--line); }
+ .stage-form label,.criteria-form label { font-size:12px; }
++.stage-form label small { display:block; margin-top:5px; color:var(--muted); font-size:11px; font-weight:400; }
+ .criteria-form { display:grid; gap:12px; padding-top:16px; }
+ .criteria-form > label { max-width:280px; }
+ .criteria-list { display:grid; gap:8px; }
+@@ -43,6 +49,7 @@
+ .form-divider { display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; letter-spacing:1.2px; }
+ .form-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:4px; }
+ .save-hint { color:var(--muted); font-size:12px; }
++.save-hint.is-dirty { color:var(--accent); font-weight:700; }
+ .task-form { display:grid; grid-template-columns:minmax(180px,1fr) minmax(130px,.55fr) minmax(140px,.6fr) auto; gap:10px; max-width:980px; margin:0 0 20px; align-items:end; }
+ .task-form label { min-width:0; font-size:12px; }
+ .task-meta { display:block; margin-bottom:10px; color:var(--muted); font-size:11px; }
+@@ -55,6 +62,7 @@
+ .task-card p { margin:0 0 12px; font-size:13px; }
+ .task-edit { margin:0 0 10px; color:var(--muted); font-size:11px; }
+ .task-edit-fields { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding-top:8px; }
++.task-edit-fields label:first-child { grid-column:1/-1; color:var(--muted); font-size:11px; }
+ .task-edit-fields select,.task-edit-fields input { padding:7px 8px; font-size:11px; }
+ .task-edit-fields button { grid-column:1/-1; min-height:34px; padding:5px 9px; font-size:11px; }
+ .task-actions { display:flex; gap:7px; }
+@@ -79,9 +87,17 @@
+ .git-guide button { grid-column:2; justify-self:end; }
+ .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+ 
++@media(min-width:960px) {
++  body.workspace-page { grid-template-columns:minmax(0,1fr); grid-template-areas:"header" "main" "footer"; background:var(--bg); }
++}
++
+ @media(max-width:700px) {
+   .project-heading { align-items:flex-start; flex-direction:column; }
+   .workspace-back { display:none; }
++  .workflow-progress { gap:4px; }
++  .workflow-progress li { min-height:54px; padding:7px 5px; }
++  .workflow-progress strong { font-size:11px; }
++  .workflow-progress small { font-size:9px; }
+   .panel-intro { align-items:flex-start; flex-direction:column; gap:6px; }
+   .workspace-form { grid-template-columns:1fr; padding:15px; }
+   .workspace-form > * { grid-column:1/-1; }
+diff --git "a/web\347\233\256\351\214\204/js/project-detail.js" "b/web\347\233\256\351\214\204/js/project-detail.js"
+index c619beb..3e1a445 100644
+--- "a/web\347\233\256\351\214\204/js/project-detail.js"
++++ "b/web\347\233\256\351\214\204/js/project-detail.js"
+@@ -17,7 +17,9 @@ let workflow = null;
+ let tasks = [];
+ let criteriaStage = 'idea';
+ let busy = false;
+-let taskBusy = false;
++let workflowBusy = false;
++let workspaceDirty = false;
++const dirtyCriteriaStages = new Set();
+ 
+ function setStatus(message, isError = false) {
+   const status = $('#workspace-status');
+@@ -35,8 +37,10 @@ function showLoginPrompt() {
+   status.hidden = false;
+ }
+ 
+-function setTab(tab, focus = false) {
+-  document.querySelectorAll('[role=tab]').forEach(button => {
++function setTab(tab, focus = false, updateHash = true) {
++  const tabs = [...document.querySelectorAll('[role=tab]')];
++  if (!tabs.some(button => button.dataset.panel === tab)) return;
++  tabs.forEach(button => {
+     const selected = button.dataset.panel === tab;
+     button.setAttribute('aria-selected', String(selected));
+     button.tabIndex = selected ? 0 : -1;
+@@ -45,6 +49,7 @@ function setTab(tab, focus = false) {
+   document.querySelectorAll('.workspace-panel').forEach(panel => {
+     panel.hidden = panel.id !== `panel-${tab}`;
+   });
++  if (updateHash && location.hash !== `#${tab}`) location.hash = tab;
+ }
+ 
+ function updateSavedLabels(value) {
+@@ -81,8 +86,16 @@ function renderTasks() {
+       card.append(element('small', 'task-meta',
+         `${STAGE_NAMES[task.stage] || task.stage}${task.due_date ? ` · 到期 ${task.due_date}` : ''}`));
+       const edit = element('details', 'task-edit');
+-      edit.append(element('summary', '', '調整階段／到期日'));
++      edit.append(element('summary', '', '編輯任務'));
+       const editFields = element('div', 'task-edit-fields');
++      const titleLabel = element('label', '', '任務名稱');
++      const title = element('input');
++      title.type = 'text';
++      title.maxLength = 120;
++      title.value = task.title;
++      title.dataset.taskTitle = task.id;
++      title.setAttribute('aria-label', `待辦「${task.title}」名稱`);
++      titleLabel.append(title);
+       const stage = element('select');
+       stage.dataset.taskStage = task.id;
+       stage.setAttribute('aria-label', `待辦「${task.title}」所屬階段`);
+@@ -100,8 +113,8 @@ function renderTasks() {
+       const update = element('button', 'secondary', '儲存任務設定');
+       update.type = 'button';
+       update.dataset.saveTask = task.id;
+-      update.disabled = taskBusy;
+-      editFields.append(stage, dueDate, update);
++      update.disabled = workflowBusy;
++      editFields.append(titleLabel, stage, dueDate, update);
+       edit.append(editFields);
+       card.append(edit);
+       const actions = element('div', 'task-actions');
+@@ -110,11 +123,18 @@ function renderTasks() {
+       move.type = 'button';
+       move.dataset.moveTask = task.id;
+       move.dataset.toStatus = task.status === 'done' ? 'todo' : next.id;
+-      move.disabled = taskBusy;
++      move.disabled = workflowBusy;
++      if (task.status === 'doing') {
++        const moveBack = element('button', 'secondary', '退回待辦');
++        moveBack.type = 'button';
++        moveBack.dataset.moveBack = task.id;
++        moveBack.disabled = workflowBusy;
++        actions.append(moveBack);
++      }
+       const remove = element('button', 'task-delete', '刪除');
+       remove.type = 'button';
+       remove.dataset.deleteTask = task.id;
+-      remove.disabled = taskBusy;
++      remove.disabled = workflowBusy;
+       remove.setAttribute('aria-label', `刪除待辦：${task.title}`);
+       actions.append(move, remove);
+       card.append(actions);
+@@ -157,6 +177,13 @@ function renderOverview() {
+   $('#summary-repository').textContent = workspace.repository_url ? '已連結倉庫' : '尚未連結';
+ }
+ 
++function renderWorkspaceParts() {
++  renderIdeas();
++  renderRepository();
++  renderOverview();
++  updateSavedLabels(workspace.updated_at);
++}
++
+ function render() {
+   renderIdeas();
+   renderWorkflow();
+@@ -166,6 +193,36 @@ function render() {
+   updateSavedLabels(workspace.updated_at);
+ }
+ 
++function criteriaProgress(stage) {
++  const items = workflow?.criteria?.[stage] || [];
++  return { completed: items.filter(item => item.completed).length, total: items.length };
++}
++
++function updateWorkflowProgress() {
++  if (!workflow) return;
++  const progress = $('#workflow-progress');
++  progress.replaceChildren(...STAGES.map(stage => {
++    const item = element('li', stage === workflow.stage ? 'is-current' : '');
++    item.dataset.stage = stage;
++    if (stage === workflow.stage) item.setAttribute('aria-current', 'step');
++    item.append(element('strong', '', STAGE_NAMES[stage]));
++    const count = criteriaProgress(stage);
++    item.append(element('small', '', `${count.completed} / ${count.total} 準則`));
++    return item;
++  }));
++  const current = criteriaProgress(workflow.stage);
++  $('#stage-criteria-progress').textContent = `目前階段準則 ${current.completed} / ${current.total} 完成`;
++  $('#stage-reason').required = current.completed < current.total;
++}
++
++function updateCriteriaHint() {
++  const hint = $('#criteria-save-hint');
++  hint.textContent = dirtyCriteriaStages.has(criteriaStage)
++    ? '有變更尚未儲存'
++    : '每個階段最多 20 項，每項 1–120 字。';
++  hint.classList.toggle('is-dirty', dirtyCriteriaStages.has(criteriaStage));
++}
++
+ function renderWorkflow() {
+   if (!workflow) return;
+   const options = STAGES.map(stage => {
+@@ -206,6 +263,8 @@ function renderWorkflow() {
+     row.append(completed, text, remove);
+     list.append(row);
+   }
++  updateWorkflowProgress();
++  updateCriteriaHint();
+   const historyList = $('#stage-history-list');
+   historyList.replaceChildren();
+   if (!workflow.history.length) {
+@@ -217,6 +276,7 @@ function renderWorkflow() {
+         `${STAGE_NAMES[entry.from_stage]} → ${STAGE_NAMES[entry.to_stage]} · ${new Date(entry.changed_at).toLocaleString('zh-TW')}${reason}`));
+     });
+   }
++  if (workflowBusy) setWorkflowControlsDisabled(true);
+ }
+ 
+ function currentCriteriaDraft() {
+@@ -226,9 +286,91 @@ function currentCriteriaDraft() {
+   }));
+ }
+ 
++function criteriaDraft(stage) {
++  return stage === criteriaStage ? currentCriteriaDraft() : (workflow.criteria[stage] || []);
++}
++
++function validateCriteria(items) {
++  const seen = new Set();
++  for (const [index, item] of items.entries()) {
++    if (!item.text) {
++      setStatus(`第 ${index + 1} 項準則不可空白。`, true);
++      return false;
++    }
++    if (seen.has(item.text)) {
++      setStatus(`第 ${index + 1} 項準則與前面的項目重複。`, true);
++      return false;
++    }
++    seen.add(item.text);
++  }
++  return true;
++}
++
++function setWorkflowControlsDisabled(disabled) {
++  document.querySelectorAll(
++    '.workflow-card button, .workflow-card input, .workflow-card select, ' +
++    '#task-form button, #task-form input, #task-form select, #kanban-board button, #kanban-board input, #kanban-board select'
++  ).forEach(control => { control.disabled = disabled; });
++}
++
++function setWorkflowBusy(value) {
++  workflowBusy = value;
++  setWorkflowControlsDisabled(value);
++}
++
++async function reloadWorkflowAndTasks() {
++  const [savedWorkflow, savedTasks] = await Promise.all([
++    authJson(`api/projects/${encodeURIComponent(projectId)}/workflow`),
++    authJson(`api/projects/${encodeURIComponent(projectId)}/tasks`)
++  ]);
++  workflow = savedWorkflow;
++  tasks = savedTasks.items;
++  criteriaStage = workflow.stage;
++  dirtyCriteriaStages.clear();
++  project.stage = workflow.stage;
++  project.updated_at = workflow.updated_at;
++  $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage] || project.stage}`;
++  renderWorkflow();
++  renderTasks();
++  renderOverview();
++}
++
++async function recoverWorkflowConflict() {
++  try {
++    await reloadWorkflowAndTasks();
++    setStatus('資料已在其他分頁更新，已載入最新內容，請再操作一次。');
++  } catch (error) {
++    setStatus(`重新載入最新工作流程失敗：${error.message}`, true);
++  }
++}
++
++async function loadLatestWorkspace() {
++  try {
++    workspace = await authJson(`api/projects/${encodeURIComponent(projectId)}/workspace`);
++    workspaceDirty = false;
++    renderWorkspaceParts();
++    setStatus('已載入最新版工作區。');
++  } catch (error) {
++    setStatus(`載入最新版工作區失敗：${error.message}`, true);
++  }
++}
++
++function showWorkspaceConflict() {
++  const status = $('#workspace-status');
++  const button = element('button', 'secondary', '載入最新版（取代目前輸入）');
++  button.type = 'button';
++  button.dataset.loadLatestWorkspace = '';
++  status.replaceChildren(
++    document.createTextNode('工作區已在其他分頁更新；目前輸入仍保留。 '),
++    button
++  );
++  status.classList.add('error');
++  status.hidden = false;
++}
++
+ async function saveTask(path, method, body) {
+-  if (taskBusy) return false;
+-  taskBusy = true;
++  if (workflowBusy) return false;
++  setWorkflowBusy(true);
+   try {
+     const result = await authJson(path, { method, body: { ...body, updated_at: workflow.updated_at } });
+     workflow.updated_at = result.updated_at;
+@@ -240,10 +382,11 @@ async function saveTask(path, method, body) {
+     setStatus('待辦事項已儲存。');
+     return true;
+   } catch (error) {
+-    setStatus(`待辦事項儲存失敗：${error.message}`, true);
++    if (error.status === 409) await recoverWorkflowConflict();
++    else setStatus(`待辦事項儲存失敗：${error.message}`, true);
+     return false;
+   } finally {
+-    taskBusy = false;
++    setWorkflowBusy(false);
+     renderTasks();
+   }
+ }
+@@ -252,6 +395,7 @@ async function save(mutator) {
+   if (busy) return false;
+   const previous = JSON.parse(JSON.stringify(workspace));
+   mutator();
++  workspaceDirty = true;
+   busy = true;
+   document.querySelectorAll('#workspace-content button, #workspace-content input, #workspace-content textarea').forEach(item => { item.disabled = true; });
+   setStatus('正在儲存變更…');
+@@ -266,13 +410,14 @@ async function save(mutator) {
+         updated_at: workspace.updated_at
+       }
+     });
+-    render();
++    workspaceDirty = false;
++    renderWorkspaceParts();
+     setStatus('變更已儲存。');
+     return true;
+   } catch (error) {
+     workspace = previous;
+-    render();
+-    setStatus(`儲存失敗：${error.message}`, true);
++    if (error.status === 409) showWorkspaceConflict();
++    else setStatus(`儲存失敗：${error.message}`, true);
+     return false;
+   } finally {
+     busy = false;
+@@ -286,7 +431,12 @@ function taskId() {
+ 
+ $('#stage-form').addEventListener('submit', async event => {
+   event.preventDefault();
++  if (workflowBusy) return;
+   const stage = $('#stage-target').value;
++  if (dirtyCriteriaStages.has(workflow.stage)) {
++    if (!await saveCriteria(workflow.stage)) return;
++  }
++  setWorkflowBusy(true);
+   try {
+     const result = await authJson(`api/projects/${encodeURIComponent(projectId)}/stage`, {
+       method: 'PATCH',
+@@ -297,10 +447,14 @@ $('#stage-form').addEventListener('submit', async event => {
+     project.updated_at = result.updated_at;
+     $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage]}`;
+     $('#stage-reason').value = '';
++    criteriaStage = workflow.stage;
+     renderWorkflow();
+     setStatus('專案階段已更新。');
+   } catch (error) {
+-    setStatus(`階段更新失敗：${error.message}`, true);
++    if (error.status === 409) await recoverWorkflowConflict();
++    else setStatus(`階段更新失敗：${error.message}`, true);
++  } finally {
++    setWorkflowBusy(false);
+   }
+ });
+ 
+@@ -310,6 +464,7 @@ $('#criteria-stage').addEventListener('change', event => {
+ });
+ 
+ $('#add-criterion').addEventListener('click', () => {
++  if (workflowBusy) return;
+   const text = $('#criterion-text').value.trim();
+   const items = currentCriteriaDraft();
+   if (!text || text.length > 120 || items.length >= 20) {
+@@ -322,33 +477,84 @@ $('#add-criterion').addEventListener('click', () => {
+   }
+   items.push({ text, completed: false });
+   workflow.criteria[criteriaStage] = items;
++  dirtyCriteriaStages.add(criteriaStage);
+   $('#criterion-text').value = '';
+   renderWorkflow();
+ });
+ 
++$('#criteria-list').addEventListener('input', event => {
++  if (!event.target.matches('[data-criterion-text]') || workflowBusy) return;
++  workflow.criteria[criteriaStage] = currentCriteriaDraft();
++  dirtyCriteriaStages.add(criteriaStage);
++  updateCriteriaHint();
++  updateWorkflowProgress();
++});
++
++$('#criteria-list').addEventListener('change', async event => {
++  const checkbox = event.target.closest('[data-criterion-completed]');
++  if (!checkbox) return;
++  if (workflowBusy) {
++    checkbox.checked = !checkbox.checked;
++    return;
++  }
++  if (dirtyCriteriaStages.has(criteriaStage)) {
++    checkbox.checked = !checkbox.checked;
++    setStatus('請先儲存準則文字與清單變更，再更新完成狀態。', true);
++    return;
++  }
++  const previous = !checkbox.checked;
++  const stage = criteriaStage;
++  workflow.criteria[stage] = currentCriteriaDraft();
++  dirtyCriteriaStages.add(criteriaStage);
++  const saved = await saveCriteria(stage);
++  if (!saved && checkbox.isConnected) {
++    checkbox.checked = previous;
++    const items = currentCriteriaDraft();
++    items[Number(checkbox.dataset.criterionCompleted)].completed = previous;
++    workflow.criteria[stage] = items;
++    dirtyCriteriaStages.delete(stage);
++    updateCriteriaHint();
++    updateWorkflowProgress();
++  }
++});
++
+ $('#criteria-list').addEventListener('click', event => {
+   const button = event.target.closest('[data-remove-criterion]');
+-  if (!button) return;
++  if (!button || workflowBusy) return;
+   const items = currentCriteriaDraft();
+   items.splice(Number(button.dataset.removeCriterion), 1);
+   workflow.criteria[criteriaStage] = items;
++  dirtyCriteriaStages.add(criteriaStage);
+   renderWorkflow();
+ });
+ 
+-$('#criteria-form').addEventListener('submit', async event => {
+-  event.preventDefault();
+-  const items = currentCriteriaDraft();
++async function saveCriteria(stage = criteriaStage) {
++  if (workflowBusy) return false;
++  const items = criteriaDraft(stage);
++  if (!validateCriteria(items)) return false;
++  setWorkflowBusy(true);
+   try {
+-    const result = await authJson(`api/projects/${encodeURIComponent(projectId)}/criteria/${criteriaStage}`, {
++    const result = await authJson(`api/projects/${encodeURIComponent(projectId)}/criteria/${stage}`, {
+       method: 'PUT', body: { items, updated_at: workflow.updated_at }
+     });
+-    workflow.criteria[criteriaStage] = result.items;
++    workflow.criteria[stage] = result.items;
+     workflow.updated_at = result.updated_at;
++    dirtyCriteriaStages.delete(stage);
+     renderWorkflow();
+     setStatus('階段準則已儲存。');
++    return true;
+   } catch (error) {
+-    setStatus(`階段準則儲存失敗：${error.message}`, true);
++    if (error.status === 409) await recoverWorkflowConflict();
++    else setStatus(`階段準則儲存失敗：${error.message}`, true);
++    return false;
++  } finally {
++    setWorkflowBusy(false);
+   }
++}
++
++$('#criteria-form').addEventListener('submit', async event => {
++  event.preventDefault();
++  await saveCriteria();
+ });
+ 
+ $('#ideas-form').addEventListener('submit', event => {
+@@ -361,6 +567,20 @@ $('#ideas-form').addEventListener('submit', event => {
+   });
+ });
+ 
++for (const form of [$('#ideas-form'), $('#source-form')]) {
++  form.addEventListener('input', () => { workspaceDirty = true; });
++}
++
++window.addEventListener('beforeunload', event => {
++  if (!workspaceDirty) return;
++  event.preventDefault();
++  event.returnValue = '';
++});
++
++$('#workspace-status').addEventListener('click', event => {
++  if (event.target.closest('[data-load-latest-workspace]')) void loadLatestWorkspace();
++});
++
+ $('#task-form').addEventListener('submit', async event => {
+   event.preventDefault();
+   const input = $('#task-title');
+@@ -386,14 +606,18 @@ $('#source-form').addEventListener('submit', event => {
+ 
+ $('#kanban-board').addEventListener('click', event => {
+   const button = event.target.closest('button');
+-  if (!button || busy || taskBusy) return;
++  if (!button || busy || workflowBusy) return;
+   if (button.dataset.saveTask) {
+     const card = button.closest('.task-card');
+     void saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(button.dataset.saveTask)}`,
+       'PATCH', {
++        title: card.querySelector('[data-task-title]').value.trim(),
+         stage: card.querySelector('[data-task-stage]').value,
+         due_date: card.querySelector('[data-task-due-date]').value || null
+       });
++  } else if (button.dataset.moveBack) {
++    void saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(button.dataset.moveBack)}`,
++      'PATCH', { status: 'todo' });
+   } else if (button.dataset.moveTask) {
+     void saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(button.dataset.moveTask)}`,
+       'PATCH', { status: button.dataset.toStatus });
+@@ -406,7 +630,7 @@ $('#kanban-board').addEventListener('click', event => {
+ let draggedTask = '';
+ $('#kanban-board').addEventListener('dragstart', event => {
+   const card = event.target.closest('[data-task-id]');
+-  if (!card || busy || taskBusy) return;
++  if (!card || busy || workflowBusy) return;
+   draggedTask = card.dataset.taskId;
+   event.dataTransfer.effectAllowed = 'move';
+   event.dataTransfer.setData('text/plain', draggedTask);
+@@ -416,7 +640,7 @@ $('#kanban-board').addEventListener('dragover', event => {
+ });
+ $('#kanban-board').addEventListener('drop', event => {
+   const column = event.target.closest('.kanban-column');
+-  if (!column || !draggedTask || busy || taskBusy) return;
++  if (!column || !draggedTask || busy || workflowBusy) return;
+   event.preventDefault();
+   const status = column.dataset.status;
+   void saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(draggedTask)}`,
+@@ -438,6 +662,11 @@ document.querySelector('.workspace-tabs').addEventListener('keydown', event => {
+   setTab(tabs[index].dataset.panel, true);
+ });
+ 
++window.addEventListener('hashchange', () => {
++  const tab = location.hash.slice(1);
++  if (document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`)) setTab(tab, false, false);
++});
++
+ $('#copy-commands').addEventListener('click', async () => {
+   try {
+     await navigator.clipboard.writeText($('#git-commands').textContent);
+@@ -483,6 +712,9 @@ async function load() {
+     project.updated_at = workflow.updated_at;
+     $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage] || project.stage}`;
+     render();
++    const tab = location.hash.slice(1);
++    const requestedTab = document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`);
++    setTab(requestedTab ? tab : (tasks.length ? 'kanban' : 'ideas'), false);
+     $('#workspace-content').hidden = false;
+     setStatus('');
+   } catch (error) {
+diff --git "a/web\347\233\256\351\214\204/js/projects.js" "b/web\347\233\256\351\214\204/js/projects.js"
+index 63b357d..332281d 100644
+--- "a/web\347\233\256\351\214\204/js/projects.js"
++++ "b/web\347\233\256\351\214\204/js/projects.js"
+@@ -35,7 +35,7 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
+     const time = element('time', 'project-time', `更新於 ${formatTime(project.updated_at)}`);
+     time.dateTime = project.updated_at;
+     const actions = element('div', 'button-row');
+-    const workspace = element('a', 'project-workspace-link', '開啟工作區 ↗');
++    const workspace = element('a', 'project-workspace-link', '開啟工作區');
+     workspace.href = `+project.html?id=${encodeURIComponent(project.id)}`;
+     actions.append(workspace, actionButton('編輯', 'editProject', project), actionButton('刪除', 'deleteProject', project, 'secondary'));
+     item.append(tags, element('h3', '', project.name), summary, time, actions);
+@@ -91,6 +91,7 @@ export function setupProjects({ notify, showView, currentView, onChange }) {
+     $('#project-error').hidden = true;
+     $('#project-dialog-title').textContent = editing ? '編輯設計專案' : '建立設計專案';
+     form.querySelector('button[type=submit]').textContent = editing ? '儲存變更' : '建立專案';
++    $('#project-stage-reason').closest('label').hidden = !editing;
+     if (editing) {
+       $('#project-name').value = editing.name;
+       $('#project-genre').value = editing.genre;
+diff --git "a/web\347\233\256\351\214\204/studio.html" "b/web\347\233\256\351\214\204/studio.html"
+index ff37193..cd41ec7 100644
+--- "a/web\347\233\256\351\214\204/studio.html"
++++ "b/web\347\233\256\351\214\204/studio.html"
+@@ -53,7 +53,7 @@
+     <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">專案總覽</b></p>
+ 
+     <section id="hero" class="hero" aria-labelledby="hero-title">
+-      <div><p class="eyebrow">IDEA. PROTOTYPE. PLAYTEST.</p><h1 id="hero-title">把遊戲點子，<br>整理成可以試玩的專案。</h1><p class="hero-description">替每個點子建立專案，標上類型與進度，<br>從構想、原型一路追到試玩測試。</p><button class="primary" type="button" data-create-project>＋ 建立設計專案 <span aria-hidden="true">↗</span></button><span class="hero-footnote">專案名稱、類型與進度會公開在總覽；簡介只有你看得到。</span></div>
++      <div><p class="eyebrow">IDEA. PROTOTYPE. PLAYTEST.</p><h1 id="hero-title">把遊戲點子，<br>整理成可以試玩的專案。</h1><p class="hero-description">替每個點子建立專案，標上類型與進度，<br>從構想、原型一路追到試玩測試。</p><button class="primary" type="button" data-create-project>＋ 建立設計專案</button><span class="hero-footnote">專案名稱、類型與進度會公開在總覽；簡介只有你看得到。</span></div>
+       <div class="hero-art" aria-hidden="true"><span class="orbit-word">SKETCH · TEST · REPEAT</span><div class="art-card card-back"><small>PROTOTYPE / 02</small><span>◇</span><b>BUILD<br>IT ROUGH.</b></div><div class="art-card card-front"><small>IDEA / 01</small><span>✳</span><b>SKETCH<br>IT FIRST.</b></div><span class="art-note">✎ &nbsp; 每個點子，都值得一個原型</span></div>
+     </section>
+     <p id="demo-notice" class="demo-notice"><b>示範資料：</b>總覽包含示範專案；用示範登入建立的專案會在登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>

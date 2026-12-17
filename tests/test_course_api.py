@@ -14,7 +14,7 @@ class CourseAPITest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / 'course.sqlite3'
-        self.client = TestClient(create_app(self.db), base_url='https://testserver')
+        self.client = TestClient(create_app(self.db, settings=AuthSettings()), base_url='https://testserver')
 
     def tearDown(self):
         self.client.close()

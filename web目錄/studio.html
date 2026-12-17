@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f5f2">
+  <script src="js/theme-boot.js"></script>
   <title>PLAYGROUND — 設計工作室</title>
   <link rel="stylesheet" href="css/studio.css">
   <link rel="stylesheet" href="css/account.css">
@@ -12,6 +13,7 @@
   <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
   <script defer src="js/browser-storage.js"></script>
+  <script defer src="js/sidebar-resize.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -32,31 +34,30 @@
   </header>
 
 
-  <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽">
+  <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽" data-resizable-from="960">
     <p class="nav-caption" id="nav-explore">探索專案 <small>不必登入</small></p>
     <nav class="studio-nav" aria-labelledby="nav-explore">
       <button type="button" data-view="overview" aria-current="page" data-preview="依類型統計所有公開專案，點分類看列表"><span aria-hidden="true">▤</span> 專案總覽</button>
     </nav>
     <nav id="category-nav" class="studio-nav sub-nav" aria-label="專案類型"></nav>
+    <nav class="studio-nav" aria-label="設計者">
+      <button type="button" data-view="designers" data-preview="瀏覽設計者的展示頁：他們自己選擇公開的專案與作品"><span aria-hidden="true">◎</span> 設計者展示頁</button>
+    </nav>
 
     <p class="nav-caption" id="nav-member">會員功能 <small id="member-caption">登入後顯示</small></p>
     <nav id="member-navigation" class="studio-nav" aria-labelledby="nav-member"></nav>
 
     <p id="nav-preview" class="nav-preview"></p>
 
-    <div class="sidebar-note"><strong>把點子整理成專案。</strong><p id="sidebar-note-text">登入後建立設計專案，記錄類型與目前進度。</p><button type="button" data-create-project>＋ 建立專案</button></div>
     <a class="back-link" href="./">← 回到設計工具箱</a>
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
   <main id="main">
+    <h1 class="visually-hidden">PLAYGROUND 設計工作室</h1>
     <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">專案總覽</b></p>
 
-    <section id="hero" class="hero" aria-labelledby="hero-title">
-      <div><p class="eyebrow">IDEA. PROTOTYPE. PLAYTEST.</p><h1 id="hero-title">把遊戲點子，<br>整理成可以試玩的專案。</h1><p class="hero-description">替每個點子建立專案，標上類型與進度，<br>從構想、原型一路追到試玩測試。</p><button class="primary" type="button" data-create-project>＋ 建立設計專案 <span aria-hidden="true">↗</span></button><span class="hero-footnote">專案名稱、類型與進度會公開在總覽；簡介只有你看得到。</span></div>
-      <div class="hero-art" aria-hidden="true"><span class="orbit-word">SKETCH · TEST · REPEAT</span><div class="art-card card-back"><small>PROTOTYPE / 02</small><span>◇</span><b>BUILD<br>IT ROUGH.</b></div><div class="art-card card-front"><small>IDEA / 01</small><span>✳</span><b>SKETCH<br>IT FIRST.</b></div><span class="art-note">✎ &nbsp; 每個點子，都值得一個原型</span></div>
-    </section>
-    <p id="demo-notice" class="demo-notice"><b>示範資料：</b>總覽包含示範專案；用示範登入建立的專案會在登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
+    <p id="demo-notice" class="demo-notice"><b>示範資料：</b>總覽與設計者展示頁包含示範資料。示範登入的專案可以公開到自己的展示頁，但不會列入專案總覽與設計者列表，登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
 
     <section id="overview-panel" aria-labelledby="overview-title">
       <div class="section-heading"><div><p class="eyebrow">PROJECT OVERVIEW</p><h2 id="overview-title">專案總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
@@ -68,9 +69,16 @@
       <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="專案分類資料"></div>
     </section>
 
+    <section id="designers-panel" aria-labelledby="designers-title" hidden>
+      <div class="section-heading"><div><p class="eyebrow">EXPLORE · DESIGNERS</p><h2 id="designers-title">設計者展示頁</h2></div><button id="refresh-designers" class="secondary" type="button">↻ 重新載入</button></div>
+      <p class="section-description">每位設計者自己決定公開哪些專案與作品；點進展示頁可以看到專案目前的階段與進度紀錄。示範登入的展示頁不會列在這裡。</p>
+      <p id="designers-status" role="status"></p>
+      <div id="designer-list" class="designer-grid" aria-busy="false"></div>
+    </section>
+
     <section id="my-projects-panel" aria-labelledby="my-projects-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
-      <p class="section-description">這份清單來自需要登入的 <code>GET api/member/projects</code>。專案名稱、類型、進度與更新時間會公開在專案總覽；簡介只有你看得到。</p>
+      <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><a class="button-link" id="my-showcase-link" href="showcase.html?u=me">查看我的展示頁</a><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
+      <p class="section-description">專案預設不公開；按「設為公開」後，名稱、類型、進度與一句話介紹會出現在你的展示頁。簡介只有你看得到。</p>
       <p id="my-projects-status" role="status"></p>
       <div id="project-list" class="project-grid" aria-busy="false"></div>
     </section>
@@ -104,10 +112,15 @@
           <div id="privacy-short" class="privacy-notice" hidden>
             <p><b>蒐集者：</b>PLAYGROUND。<b>目的：</b>會員登入與設計專案管理。</p>
             <p><b>資料類別：</b>Google 登入時取得顯示名稱、Email、大頭貼網址；示範登入不保存你輸入的資料。</p>
-            <p><b>期間與方式：</b>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱保存到你刪除帳號為止。資料只在本站使用，不提供給第三方。</p>
+            <p><b>期間與方式：</b>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱保存到你刪除帳號為止。你設為公開的專案與作品，會連同顯示名稱與自我介紹顯示在你的展示頁。資料只在本站使用，不提供給第三方。</p>
             <p><b>你的權利：</b>可在「帳號與隱私」查詢、更正顯示名稱或刪除帳號。不提供資料時仍可瀏覽專案總覽，但無法建立專案。</p>
           </div>
         </article>
+      </div>
+      <!-- Course practice: kept for the course, folded away so the page leads with the one real sign-in. -->
+      <details class="course-labs" id="auth-labs">
+        <summary><span class="course-labs-title">課程練習</span><small>JavaScript 模擬登入、表單欄位檢查。只是練習，不會登入，也不會建立帳號。</small></summary>
+        <div class="lab-grid">
         <article class="lab-card" aria-labelledby="simulated-login-title">
           <h3 id="simulated-login-title">JavaScript 模擬登入</h3>
           <p class="form-hint">教學示範：不驗證帳號、不連接伺服器。產生的 Token 只是示意文字，不是 JWT，也不能存取會員 API；重新整理頁面就會清除。</p>
@@ -129,7 +142,8 @@
             <p id="registration-result" role="status"></p>
           </form>
         </article>
-      </div>
+        </div>
+      </details>
     </section>
 
     <section id="account-panel" aria-labelledby="account-title" hidden>
@@ -139,6 +153,10 @@
         <article class="lab-card" aria-labelledby="account-data-title">
           <h3 id="account-data-title">本站保存的資料（查詢權）</h3>
           <div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">項目</th><th scope="col">內容</th><th scope="col">保存方式</th></tr></thead><tbody id="account-data"></tbody></table></div>
+          <div class="download-row">
+            <button id="download-data" class="secondary" type="button">下載我的資料（JSON）</button>
+            <p id="download-result" class="form-hint" role="status">專案、GDD、任務、階段紀錄、畫布、卡牌、牌組和展示頁內容，存成一個檔案。</p>
+          </div>
         </article>
         <article class="lab-card" aria-labelledby="profile-title">
           <h3 id="profile-title">更正顯示名稱（更正權）</h3>
@@ -148,20 +166,23 @@
             <p id="profile-result" role="status"></p>
           </form>
           <h3 class="danger-title">刪除帳號與資料（刪除權）</h3>
-          <p class="form-hint">會移除帳號、所有登入 Session 與你的設計專案，無法復原。</p>
+          <p class="form-hint">會移除帳號、所有登入 Session、你的設計專案與展示頁，無法復原。</p>
           <button id="delete-account" class="danger" type="button">刪除我的帳號</button>
         </article>
         <article class="lab-card wide" aria-labelledby="notice-title">
           <h3 id="notice-title">個人資料蒐集告知（個資法第 8 條）</h3>
           <dl class="notice-list">
             <dt>蒐集者</dt><dd>PLAYGROUND 網站（學號 112321008），提供登入與設計專案管理功能。</dd>
-            <dt>蒐集目的</dt><dd>會員登入、保存你的設計專案。</dd>
+            <dt>蒐集目的</dt><dd>會員登入、保存你的設計專案，以及顯示你自己選擇公開的展示頁。</dd>
             <dt>資料類別</dt><dd>Google 登入：顯示名稱、Email、大頭貼網址，以及 Google 帳號識別碼（以雜湊保存）。示範登入：不保存你輸入的 Email 與密碼。</dd>
-            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與設計專案保存到你刪除帳號為止。資料存放在本站伺服器，只在本站使用，不提供給第三方。</dd>
+            <dt>期間、地區、對象與方式</dt><dd>Email 與大頭貼只隨登入 Session 保存，登出或 8 小時後刪除；顯示名稱與設計專案保存到你刪除帳號為止。你設為公開的專案與作品，會連同顯示名稱與自我介紹顯示在展示頁，任何人都能瀏覽；取消公開或刪除帳號後就不再顯示。資料存放在本站伺服器，只在本站使用，不提供給第三方。</dd>
             <dt>你的權利</dt><dd>依第 3 條，可查詢、閱覽、更正或請求刪除你的資料：本頁提供查詢、更正顯示名稱與刪除帳號。</dd>
             <dt>不提供的影響</dt><dd>不登入仍可瀏覽專案總覽與使用公開功能，但無法建立專案或使用會員功能。</dd>
           </dl>
         </article>
+        <details class="course-labs wide" id="account-labs">
+          <summary><span class="course-labs-title">課程練習</span><small>瀏覽器儲存方式與 Cookie 安全屬性。只用練習資料，不影響你的帳號。</small></summary>
+          <div class="lab-grid">
         <article class="lab-card wide" aria-labelledby="storage-title">
           <h3 id="storage-title">瀏覽器資料保存方式</h3>
           <p>使用虛構暱稱觀察不同儲存方式。請勿在練習中輸入密碼、Session ID 或其他敏感資料。</p>
@@ -212,12 +233,14 @@
             <li>執行「檢查 Request」後，查看 <code>api/cookie-demo/check</code> 的 Request Headers；成功時 API 回報已收到，但不會回傳 Cookie 值。</li>
           </ol>
         </article>
+          </div>
+        </details>
       </div>
     </section>
 
   </main>
 
-  <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>專案總覽 · 設計專案 · 會員功能</span></footer>
+  <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>專案總覽 · 設計者展示頁 · 設計專案 · 會員功能</span></footer>
 
 
   <dialog id="project-dialog" aria-labelledby="project-dialog-title">
@@ -226,10 +249,14 @@
     <form id="project-form">
       <label>專案名稱<input id="project-name" required maxlength="60" autocomplete="off" placeholder="例如：星砂航線"></label>
       <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><label>目前進度<select id="project-stage"><option value="idea">構想</option><option value="prototype">原型</option><option value="playtest">試玩測試</option><option value="production">製作</option><option value="done">完成</option></select></label></div>
-      <label>提前切換階段原因（選填，最多 200 字）<input id="project-stage-reason" maxlength="200" placeholder="目前階段準則未完成時必填"></label>
       <label>簡介（選填，只有你看得到）<textarea id="project-summary" maxlength="300" rows="4" placeholder="核心玩法、目前卡關的地方…請勿填寫個人聯絡資料。"></textarea></label>
+      <fieldset class="publish-fieldset">
+        <legend>展示頁</legend>
+        <label class="check-row"><input id="project-is_public" type="checkbox"> 公開在我的展示頁</label>
+        <label>一句話介紹（公開，選填）<input id="project-tagline" maxlength="80" autocomplete="off" placeholder="例如：兩人對戰的航海卡牌遊戲"></label>
+        <p class="form-hint">公開後，名稱、類型、進度、一句話介紹與階段日期會連同你的顯示名稱出現在展示頁；Google 登入的公開專案也會列入專案總覽。簡介、任務與 GDD 不會公開。</p>
+      </fieldset>
       <p id="project-error" class="notice error" role="alert" hidden></p>
-      <p class="form-hint">專案名稱、類型、進度與更新時間會公開在專案總覽。</p>
       <button class="primary full-width" type="submit">建立專案</button>
     </form>
   </dialog>
@@ -241,9 +268,17 @@
     <div class="dialog-actions"><button type="button" data-close="project-delete-dialog">取消</button><button type="button" class="danger" id="confirm-project-delete">確認刪除</button></div>
   </dialog>
 
+  <!-- 需求 114: publishing a project offers to publish its private canvases, cards and decks too. -->
+  <dialog id="publish-works-dialog" aria-labelledby="publish-works-title">
+    <h2 id="publish-works-title">要一起公開這個專案的作品嗎？</h2>
+    <p id="publish-works-text"></p>
+    <p id="publish-works-error" class="notice error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" data-close="publish-works-dialog">先不要</button><button type="button" class="primary" id="confirm-publish-works">一起公開</button></div>
+  </dialog>
+
   <dialog id="confirm-delete-dialog" aria-labelledby="confirm-delete-title">
     <h2 id="confirm-delete-title">刪除帳號與所有資料？</h2>
-    <p>帳號、登入 Session 與你的設計專案都會刪除，無法復原。</p>
+    <p>帳號、登入 Session、你的設計專案與展示頁都會刪除，無法復原。</p>
     <p id="delete-error" class="notice error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" data-close="confirm-delete-dialog">取消</button><button type="button" class="danger" id="confirm-delete">確認刪除</button></div>
   </dialog>

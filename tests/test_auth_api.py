@@ -194,7 +194,7 @@ class SessionCookieTest(AuthTestCase):
         self.assertEqual(self.query('SELECT COUNT(*) FROM users')[0][0], 0)
         self.assertEqual(self.query('SELECT COUNT(*) FROM sessions')[0][0], 0)
         self.assertEqual(self.query("SELECT COUNT(*) FROM projects WHERE name = 'Delete Me'")[0][0], 0)
-        self.assertEqual(self.query("SELECT COUNT(*) FROM projects WHERE owner_key = 'seed'")[0][0], 6)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM projects WHERE owner_key LIKE 'seed%'")[0][0], 6)
 
     def test_config_reports_the_cookie_policy(self):
         data = self.client.get('/api/auth/config').json()

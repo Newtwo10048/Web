@@ -3,6 +3,7 @@
 import { authJson, authState, deleteAccount, onAuthChange, providerLabel, updateProfile } from './auth.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
 import { $, element, formatTime } from './dom.js';
+import { downloadMyData } from './export-data.js';
 
 const MEMBER_VIEWS = {
   'my-projects': { icon: '▣', preview: '建立、編輯與刪除你的設計專案' },
@@ -59,7 +60,8 @@ export function setupMember({ notify, currentView }) {
     const user = state.user;
     const google = user.provider === 'google';
     const rows = [
-      ['顯示名稱', user.name, '保存到你刪除帳號為止'],
+      ['顯示名稱', user.name, '保存到你刪除帳號為止；有公開內容時會顯示在你的展示頁'],
+      ['展示頁', '隨機產生的展示頁代號與自我介紹；只顯示你設為公開的專案與作品', '保存到你刪除帳號為止'],
       ['登入方式', providerLabel(user), '保存到你刪除帳號為止'],
       ['Email', user.email || '未保存', google ? '只隨登入 Session 保存，登出或逾時後刪除' : '示範登入不保存'],
       ['大頭貼', user.picture ? 'Google 大頭貼網址' : '未保存', google ? '只隨登入 Session 保存' : '示範登入不保存'],
@@ -93,6 +95,20 @@ export function setupMember({ notify, currentView }) {
       serverErrors(profileForm, error.errors);
       $('#profile-result').textContent = error.message;
     } finally { submit.disabled = false; }
+  });
+
+  // 查詢權: everything the account keeps, as one JSON file (the same download a demo logout offers).
+  $('#download-data').addEventListener('click', async () => {
+    const button = $('#download-data');
+    if (button.disabled) return;
+    button.disabled = true;
+    $('#download-result').textContent = '正在整理資料…';
+    try {
+      const saved = await downloadMyData();
+      $('#download-result').textContent = `已下載 ${saved.file}（${saved.projects} 個專案、${saved.works} 件作品）。`;
+    } catch (error) {
+      $('#download-result').textContent = `下載失敗：${error.message}`;
+    } finally { button.disabled = false; }
   });
 
   $('#delete-account').addEventListener('click', () => {

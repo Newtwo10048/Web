@@ -1,0 +1,88 @@
+.project-main { max-width:1100px; }
+.project-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; padding:24px 0 16px; }
+.project-heading h1 { margin:0 0 6px; font-size:clamp(28px,4vw,40px); overflow-wrap:anywhere; }
+.project-heading .section-description { margin:0; }
+.workspace-panel { padding:24px 0 8px; }
+.workspace-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
+.workspace-form label { min-width:0; font-size:13px; }
+.workspace-form textarea { min-height:80px; line-height:1.75; }
+.workspace-form label small { display:block; margin-top:5px; color:var(--muted); font-size:11px; font-weight:400; text-align:right; }
+.field-wide,.form-divider,.form-problem { grid-column:1/-1; }
+.form-divider { display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; letter-spacing:1.2px; }
+.form-problem { margin:0; color:var(--accent); font-size:12px; font-weight:700; }
+.task-form { display:grid; grid-template-columns:minmax(180px,1fr) minmax(130px,.55fr) minmax(140px,.6fr) auto; gap:10px; max-width:980px; margin:0 0 20px; align-items:end; }
+.task-form label { min-width:0; font-size:12px; }
+.task-meta { display:block; margin-bottom:10px; color:var(--muted); font-size:11px; }
+.kanban-board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start; gap:14px; }
+.kanban-column { min-width:0; padding:12px; border:1px solid var(--line); border-radius:13px; background:color-mix(in srgb,var(--surface) 72%,var(--bg)); }
+.kanban-column-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 2px 12px; font-size:13px; }
+.kanban-column-heading span { min-width:22px; padding:1px 6px; border-radius:999px; background:var(--surface); color:var(--muted); text-align:center; font-size:11px; }
+.task-list { display:grid; gap:9px; min-height:54px; }
+.task-card { padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); overflow-wrap:anywhere; }
+.task-card p { margin:0 0 12px; font-size:13px; }
+.task-edit { margin:0 0 10px; color:var(--muted); font-size:11px; }
+.task-edit-fields { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding-top:8px; }
+.task-edit-fields label:first-child { grid-column:1/-1; color:var(--muted); font-size:11px; }
+.task-edit-fields select,.task-edit-fields input { padding:7px 8px; font-size:11px; }
+.task-edit-fields button { grid-column:1/-1; min-height:34px; padding:5px 9px; font-size:11px; }
+.task-actions { display:flex; gap:7px; }
+.task-actions button { min-height:34px; padding:5px 9px; font-size:11px; }
+.task-delete { margin-left:auto; color:var(--muted); }
+.kanban-empty { padding:14px 5px; color:var(--muted); text-align:center; font-size:12px; }
+.source-grid { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(240px,.7fr); gap:16px; align-items:stretch; }
+.source-form { align-content:start; }
+.source-form .form-hint { grid-column:1/-1; margin:-10px 0 0; }
+.source-form label { grid-column:1/-1; }
+.source-card,.git-guide { position:relative; padding:22px; border:1px solid var(--line); border-radius:14px; background:var(--surface); overflow-wrap:anywhere; }
+.source-mark { display:grid; place-items:center; width:42px; height:42px; margin-bottom:18px; border-radius:12px; background:var(--purple); color:var(--ink); font-size:22px; }
+.source-card .eyebrow { margin-bottom:7px; }
+.source-card h3,.git-guide h3 { margin:0 0 8px; font-size:17px; }
+.source-card .form-hint,.git-guide > p { line-height:1.7; }
+.repository-link { display:inline-flex; align-items:center; margin-top:12px; padding:9px 13px; border-radius:9px; color:var(--surface); font-size:12px; font-weight:700; }
+.repository-link:hover { color:var(--surface); }
+.git-guide { display:grid; grid-template-columns:1fr auto; gap:0 16px; margin-top:16px; }
+.git-guide > div,.git-guide > p,.git-guide pre { grid-column:1/-1; }
+.git-guide > p { color:var(--muted); font-size:13px; }
+.git-guide pre { overflow:auto; margin:0 0 12px; padding:15px; border-radius:10px; background:var(--bg); color:var(--ink); font-size:12px; line-height:1.9; }
+.git-guide button { grid-column:2; justify-self:end; }
+
+/* Left sidebar (shared studio drawer): studio-wide links (總功能) first, then this project's sections, stages, tools. */
+.project-nav { display:contents; }
+.nav-divider { margin:16px 10px 0; border:0; border-top:1px solid var(--line); }
+.nav-subcaption { margin-top:14px; font-weight:500; }
+.studio-nav [role=tab][aria-selected=true] { background:var(--soft); color:var(--accent); font-weight:700; }
+.studio-nav [role=tab][aria-selected=true] > span[aria-hidden] { color:var(--accent); }
+.stage-nav button > span[aria-hidden] { font-size:12px; }
+.stage-nav button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); font-weight:700; }
+.stage-nav button[aria-pressed=true] > span[aria-hidden] { color:var(--accent); }
+.stage-nav button[aria-pressed=true] small { background:var(--soft); color:var(--accent); }
+.studio-nav a { display:flex; align-items:center; gap:10px; min-height:40px; padding:8px 10px; border-radius:9px; font-size:14px; }
+.studio-nav a:hover { background:var(--bg); }
+.studio-nav a > span[aria-hidden] { width:20px; flex:none; text-align:center; font-size:16px; color:var(--muted); }
+
+/* Stage reminder after a switch: tips (not required) and the tasks still open, to carry over or keep. */
+.stage-reminder { position:relative; margin:0 0 18px; padding:18px 20px 16px; border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:12px; background:var(--surface); }
+.stage-reminder h2 { margin:0 44px 6px 0; font-size:17px; letter-spacing:-.3px; }
+.stage-reminder h2:focus { outline:none; }
+.stage-reminder h2:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.stage-reminder h3 { margin:0 0 6px; font-size:14px; }
+.reminder-caption { margin:0 0 4px; color:var(--muted); font-size:13px; }
+.stage-reminder ul { margin:0; padding-left:20px; font-size:13px; line-height:1.8; overflow-wrap:anywhere; }
+.reminder-more { color:var(--muted); list-style:none; margin-left:-20px; }
+.reminder-tasks { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.reminder-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.reminder-actions button { min-height:40px; padding:6px 14px; font-size:13px; }
+.reminder-answer { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); color:var(--ok); font-size:13px; font-weight:600; }
+.reminder-close { position:absolute; top:8px; right:8px; width:40px; min-height:40px; padding:0; border:0; background:transparent; color:var(--muted); font-size:22px; line-height:1; }
+.reminder-close:hover:not(:disabled) { color:var(--accent); }
+
+@media(max-width:700px) {
+  .project-heading { align-items:flex-start; flex-direction:column; }
+  .workspace-form { grid-template-columns:1fr; padding:15px; }
+  .workspace-form > * { grid-column:1/-1; }
+  .kanban-board { grid-template-columns:1fr; }
+  .kanban-column { min-height:0; }
+  .source-grid { grid-template-columns:1fr; }
+  .task-form { grid-template-columns:1fr; }
+  .task-form button { width:100%; }
+}

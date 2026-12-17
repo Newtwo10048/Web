@@ -1,7 +1,10 @@
 """Design projects: the studio's server-side data (replaces the W05/W06 card-trading demo).
 
-Anyone may read the W07 overview (name, genre, stage, last update). Creating, editing and deleting
-need a login session plus the W10 CSRF token, and a project's summary is visible only to its owner.
+Projects are private by default. When the owner publishes one, its name, genre, stage, last update and
+one-line tagline appear on the owner's showcase (showcase_api.py) and, unless the owner is a demo identity,
+on the W07 overview. Creating, editing and deleting need a login session plus the W10 CSRF token, and a
+project's summary is visible only to its owner. The five stages switch freely (stage history is kept);
+the former per-stage completion criteria were removed.
 """
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -14,6 +17,8 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from auth_api import ApiProblem, FixedWindowRateLimiter
 
 # The API stores codes; the page turns them into words (W07 dictionary).
 GENRES = {'card': '卡牌遊戲', 'board': '桌上遊戲', 'video': '電子遊戲'}
@@ -33,6 +38,23 @@ SEEDS = [
     ('demo-5', '茶館風雲', 'board', 'idea', '結合工人放置與談判的經營桌遊。'),
     ('demo-6', '月蝕拍賣會', 'card', 'idea', '以競標決定出牌順序的卡牌遊戲點子。'),
 ]
+# Three fictional seed designers, so the explore view lists more than one showcase (see showcase_api.py).
+SEED_OWNERS = {'demo-2': 'seed-board', 'demo-5': 'seed-board', 'demo-4': 'seed-video'}
+# Start dates and stage changes, so a public showcase can show how each demo moved between stages.
+SEED_CREATED = {
+    'demo-1': '2026-09-20T08:00:00.000000+00:00', 'demo-2': '2026-09-12T08:00:00.000000+00:00',
+    'demo-3': '2026-09-25T08:00:00.000000+00:00', 'demo-4': '2026-10-21T08:00:00.000000+00:00',
+    'demo-5': '2026-10-15T08:00:00.000000+00:00', 'demo-6': '2026-10-25T08:00:00.000000+00:00',
+}
+SEED_HISTORY = {
+    'demo-1': [('idea', 'prototype', '2026-10-18T08:00:00.000000+00:00')],
+    'demo-2': [('idea', 'prototype', '2026-10-02T08:00:00.000000+00:00'),
+               ('prototype', 'playtest', '2026-10-27T08:00:00.000000+00:00')],
+    'demo-3': [('idea', 'prototype', '2026-10-09T08:00:00.000000+00:00'),
+               ('prototype', 'playtest', '2026-10-30T08:00:00.000000+00:00')],
+}
+# Fields kept in project_publications instead of projects: changing them never bumps the edit version.
+PUBLICATION_FIELDS = ('is_public', 'tagline')
 
 
 def single_line(value: str) -> str:
@@ -50,6 +72,7 @@ def no_control_characters(value: str) -> str:
 # Shared field rules for create (POST) and edit (PATCH); whitespace is stripped before the length check.
 ProjectName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(single_line)]
 ProjectSummary = Annotated[str, Field(max_length=300), AfterValidator(no_control_characters)]
+ProjectTagline = Annotated[str, Field(max_length=80), AfterValidator(single_line)]
 
 
 class GDDInput(BaseModel):
@@ -98,6 +121,8 @@ class ProjectInput(BaseModel):
     genre: Genre
     stage: Stage = 'idea'
     summary: ProjectSummary = ''
+    is_public: bool = False
+    tagline: ProjectTagline = ''
 
 
 class ProjectUpdate(BaseModel):
@@ -107,6 +132,8 @@ class ProjectUpdate(BaseModel):
     genre: Genre | None = None
     stage: Stage | None = None
     summary: ProjectSummary | None = None
+    is_public: bool | None = None
+    tagline: ProjectTagline | None = None
     updated_at: str | None = None
     reason: str = Field(default='', max_length=200)
 
@@ -118,30 +145,33 @@ class ProjectUpdate(BaseModel):
         return self
 
 
-class CriterionInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
-    text: str = Field(min_length=1, max_length=120)
-    completed: bool = False
-
-
-class CriteriaUpdate(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    items: list[CriterionInput] = Field(max_length=20)
-    updated_at: str = Field(min_length=1)
-
-    @model_validator(mode='after')
-    def unique_criteria(self):
-        texts = [item.text for item in self.items]
-        if len(texts) != len(set(texts)):
-            raise ValueError('criteria must be unique')
-        return self
-
-
 class StageChange(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     stage: Stage
     updated_at: str = Field(min_length=1)
     reason: str = Field(default='', max_length=200)
+
+
+def web_link(value: str) -> str:
+    """A reference link on a task: an http(s) address with a host and no user name or password."""
+    from urllib.parse import urlparse
+    parsed = urlparse(value)
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError('links must be http or https addresses')
+    return value
+
+
+TaskDescription = Annotated[str, Field(max_length=2000), AfterValidator(no_control_characters)]
+TaskLinkTitle = Annotated[str, Field(max_length=80), AfterValidator(single_line)]
+TaskLinkUrl = Annotated[str, Field(min_length=1, max_length=500), AfterValidator(web_link)]
+MAX_TASK_LINKS = 10
+
+
+class TaskLink(BaseModel):
+    """需求 46: a reference on a task, e.g. a rule from another game or a Figma page."""
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    title: TaskLinkTitle = ''
+    url: TaskLinkUrl
 
 
 class TaskCreate(BaseModel):
@@ -151,6 +181,10 @@ class TaskCreate(BaseModel):
     status: Literal['todo', 'doing', 'done'] = 'todo'
     stage: Stage | None = None
     due_date: date | None = None
+    description: TaskDescription = ''
+    links: list[TaskLink] = Field(default_factory=list, max_length=MAX_TASK_LINKS)
+    # Which playtest the task came from (需求 92); the playtest list is in playtest_api.py.
+    playtest_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
     updated_at: str = Field(min_length=1)
 
 
@@ -160,6 +194,8 @@ class TaskUpdate(BaseModel):
     status: Literal['todo', 'doing', 'done'] | None = None
     stage: Stage | None = None
     due_date: date | None = None
+    description: TaskDescription | None = None
+    links: list[TaskLink] | None = Field(default=None, max_length=MAX_TASK_LINKS)
     updated_at: str = Field(min_length=1)
 
     @model_validator(mode='after')
@@ -185,16 +221,61 @@ def now_iso(previous=None):
     return current.isoformat(timespec='microseconds')
 
 
-def own_project(row):
+def own_project(row, publication=None):
     """The owner's full view; owner_key never leaves the server."""
     item = dict(row)
     item.pop('owner_key', None)
+    if publication is not None:
+        item['is_public'] = bool(publication['is_public'])
+        item['tagline'] = publication['tagline']
     return item
+
+
+def seed_demo_showcases(db):
+    """Publish the demo rows and give them owners, start dates and stage history; safe on every start."""
+    for project_id, _name, _genre, _stage, summary in SEEDS:
+        # Older databases kept every demo under 'seed' with created_at equal to updated_at.
+        db.execute("UPDATE projects SET owner_key = ? WHERE id = ? AND owner_key = 'seed'",
+                   (SEED_OWNERS.get(project_id, 'seed'), project_id))
+        db.execute("UPDATE projects SET created_at = ? WHERE id = ? AND owner_key LIKE 'seed%' AND created_at = updated_at",
+                   (SEED_CREATED[project_id], project_id))
+        db.execute('''INSERT OR IGNORE INTO project_publications (project_id, is_public, listed, tagline, updated_at)
+            SELECT id, 1, 1, ?, updated_at FROM projects WHERE id = ? AND owner_key LIKE 'seed%' ''', (summary, project_id))
+        if not db.execute('SELECT 1 FROM project_stage_history WHERE project_id = ? LIMIT 1', (project_id,)).fetchone():
+            db.executemany('''INSERT INTO project_stage_history (project_id, from_stage, to_stage, changed_at, reason)
+                VALUES (?, ?, ?, ?, '')''', [(project_id, *change) for change in SEED_HISTORY.get(project_id, [])])
+
+
+def uploads_dir(database_path) -> Path:
+    """Where attachment bytes are kept: next to the database, so tests and the site never share them."""
+    return Path(database_path).parent / 'uploads'
+
+
+def remove_files(db, uploads, query, parameters):
+    """Delete the attachment rows the query selects (by id), then their bytes on disk."""
+    ids = [row[0] for row in db.execute(query, parameters).fetchall()]
+    for file_id in ids:
+        db.execute('DELETE FROM project_files WHERE id = ?', (file_id,))
+        try:
+            (uploads / file_id).unlink()
+        except FileNotFoundError:
+            pass
+    return len(ids)
+
+
+def detach_works(db, project_id):
+    """A deleted project's canvases, cards and decks stay with their owner, outside any project."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'").fetchone():
+        columns = {row[1] for row in db.execute('PRAGMA table_info(works)')}
+        if 'project_id' in columns:
+            db.execute('UPDATE works SET project_id = NULL WHERE project_id = ?', (project_id,))
 
 
 def create_project_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
+    uploads = uploads_dir(database_path)
+    rate_limiter = FixedWindowRateLimiter()
 
     @contextmanager
     def database():
@@ -248,6 +329,7 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             db.execute('ALTER TABLE projects_migrated RENAME TO projects')
             db.execute('CREATE INDEX projects_by_owner ON projects(owner_key)')
         db.executescript('''
+            -- Completion criteria were removed from the product; the table stays so old rows are not destroyed.
             CREATE TABLE IF NOT EXISTS project_stage_criteria (
                 project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
                 stage TEXT NOT NULL CHECK (stage IN ('idea', 'prototype', 'playtest', 'production', 'done')),
@@ -276,8 +358,53 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
                 PRIMARY KEY (project_id, id)
             );
             CREATE INDEX IF NOT EXISTS project_tasks_by_stage ON project_tasks(project_id, stage, status);
+            CREATE TABLE IF NOT EXISTS project_publications (
+                project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+                is_public INTEGER NOT NULL DEFAULT 0 CHECK (is_public IN (0, 1)),
+                listed INTEGER NOT NULL DEFAULT 1 CHECK (listed IN (0, 1)),
+                tagline TEXT NOT NULL DEFAULT '' CHECK (length(tagline) <= 80),
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS project_publications_visible ON project_publications(is_public, listed);
             CREATE INDEX IF NOT EXISTS project_stage_history_by_project ON project_stage_history(project_id, changed_at);
+            -- Task attachments (需求 47–48): the bytes live in data/uploads/<id>; files_api.py serves them.
+            CREATE TABLE IF NOT EXISTS project_files (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                owner_key TEXT NOT NULL,
+                task_id TEXT,
+                name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+                mime TEXT NOT NULL,
+                size INTEGER NOT NULL CHECK (size > 0),
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS project_files_by_task ON project_files(project_id, task_id);
+            CREATE INDEX IF NOT EXISTS project_files_by_owner ON project_files(owner_key);
+            -- Playtest records (需求 89): playtest_api.py.
+            CREATE TABLE IF NOT EXISTS project_playtests (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                played_on TEXT NOT NULL,
+                players INTEGER CHECK (players BETWEEN 1 AND 20),
+                minutes INTEGER CHECK (minutes BETWEEN 1 AND 1440),
+                version TEXT NOT NULL DEFAULT '' CHECK (length(version) <= 80),
+                result TEXT NOT NULL DEFAULT '' CHECK (length(result) <= 200),
+                notes TEXT NOT NULL DEFAULT '' CHECK (length(notes) <= 2000),
+                decisions TEXT NOT NULL DEFAULT '' CHECK (length(decisions) <= 2000),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS project_playtests_by_project ON project_playtests(project_id, played_on);
         ''')
+        # Older databases: add the task columns for the description, reference links and playtest source.
+        task_columns = {row[1] for row in db.execute('PRAGMA table_info(project_tasks)')}
+        for column, definition in (('description', "TEXT NOT NULL DEFAULT ''"), ('links_json', "TEXT NOT NULL DEFAULT '[]'"),
+                                   ('playtest_id', 'TEXT')):
+            if column not in task_columns:
+                db.execute(f'ALTER TABLE project_tasks ADD COLUMN {column} {definition}')
+        # A deleted task keeps its attachments until the next start, so 「復原」 can bring them back.
+        remove_files(db, uploads, '''SELECT f.id FROM project_files f WHERE f.task_id IS NOT NULL AND NOT EXISTS
+            (SELECT 1 FROM project_tasks t WHERE t.project_id = f.project_id AND t.id = f.task_id)''', ())
         for workspace in db.execute('SELECT project_id, data_json FROM project_workspaces').fetchall():
             saved = json.loads(workspace['data_json'])
             legacy_tasks = saved.pop('tasks', [])
@@ -300,8 +427,9 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
                        (json.dumps(saved, ensure_ascii=False), workspace['project_id']))
         # Distinct past timestamps: a stable newest-first order, and new projects always sort above the demos.
         db.executemany('INSERT OR IGNORE INTO projects VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
-            (*row, 'seed', f'2026-11-01T08:{59 - index:02d}:00.000000+00:00', f'2026-11-01T08:{59 - index:02d}:00.000000+00:00')
+            (*row, SEED_OWNERS.get(row[0], 'seed'), SEED_CREATED[row[0]], f'2026-11-01T08:{59 - index:02d}:00.000000+00:00')
             for index, row in enumerate(SEEDS)])
+        seed_demo_showcases(db)
 
     def remove_account_data(db, key):
         db.execute('DELETE FROM project_workspaces WHERE owner_key = ?', (key,))
@@ -310,17 +438,38 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             db.execute('DELETE FROM project_tasks WHERE project_id = ?', (project_id,))
             db.execute('DELETE FROM project_stage_criteria WHERE project_id = ?', (project_id,))
             db.execute('DELETE FROM project_stage_history WHERE project_id = ?', (project_id,))
+            db.execute('DELETE FROM project_publications WHERE project_id = ?', (project_id,))
+            db.execute('DELETE FROM project_playtests WHERE project_id = ?', (project_id,))
+        remove_files(db, uploads, 'SELECT id FROM project_files WHERE owner_key = ?', (key,))
         db.execute('DELETE FROM projects WHERE owner_key = ?', (key,))
     # Account deletion (PDPA) and expired demo identities both remove the owner's projects.
     auth.account_cleanups.append(remove_account_data)
 
+    def limit_project_write(request, key):
+        retry_after = rate_limiter.retry_after(request, f'project-write:{key}', limit=60)
+        if retry_after is not None:
+            raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited',
+                             {'Retry-After': str(retry_after)})
+
     def owner(request):
         session = auth.require_session(request, csrf=True)  # 401 without login, 403 without CSRF token
-        return auth.owner_key(session.user_id)
+        key = auth.owner_key(session.user_id)
+        limit_project_write(request, key)
+        return key
+
+    def publishing_owner(request):
+        """Like owner(), plus whether this account's public projects may be listed (demo identities are not)."""
+        session = auth.require_session(request, csrf=True)
+        key = auth.owner_key(session.user_id)
+        limit_project_write(request, key)
+        return key, session.provider != 'demo'
 
     def workspace_owner(request, csrf=False):
         session = auth.require_session(request, csrf=csrf)
-        return auth.owner_key(session.user_id)
+        key = auth.owner_key(session.user_id)
+        if csrf:
+            limit_project_write(request, key)
+        return key
 
     router = APIRouter(prefix='/api/projects', tags=['Design projects'])
 
@@ -340,10 +489,51 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
         if not changed:
             raise HTTPException(409, '專案資料已在其他分頁更新，請重新載入最新內容後再編輯。')
 
+    def publication_of(db, project_id):
+        row = db.execute('SELECT is_public, tagline FROM project_publications WHERE project_id = ?',
+                         (project_id,)).fetchone()
+        return row or {'is_public': 0, 'tagline': ''}
+
+    def save_publication(db, project_id, values, listed):
+        current = publication_of(db, project_id)
+        db.execute('''INSERT INTO project_publications (project_id, is_public, listed, tagline, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(project_id) DO UPDATE SET is_public = excluded.is_public, listed = excluded.listed,
+                tagline = excluded.tagline, updated_at = excluded.updated_at''',
+            (project_id, int(values.get('is_public', current['is_public'])), int(listed),
+             values.get('tagline', current['tagline']), now_iso()))
+
+    def task_item(row, attachments):
+        item = dict(row)
+        item['links'] = json.loads(item.pop('links_json') or '[]')
+        item['attachments'] = attachments.get(item['id'], [])
+        return item
+
+    def attachments_by_task(db, project_id, task_id=None):
+        rows = db.execute('''SELECT id, task_id, name, mime, size, created_at FROM project_files
+            WHERE project_id = ? AND task_id IS NOT NULL AND (? IS NULL OR task_id = ?) ORDER BY created_at, id''',
+            (project_id, task_id, task_id)).fetchall()
+        grouped = {}
+        for row in rows:
+            grouped.setdefault(row['task_id'], []).append(
+                {key: row[key] for key in ('id', 'name', 'mime', 'size', 'created_at')})
+        return grouped
+
+    TASK_COLUMNS = 'id, title, status, stage, due_date, description, links_json, playtest_id, created_at, updated_at'
+
     def task_rows(db, project_id):
-        return [dict(row) for row in db.execute('''SELECT id, title, status, stage, due_date, created_at, updated_at
+        attachments = attachments_by_task(db, project_id)
+        return [task_item(row, attachments) for row in db.execute(f'''SELECT {TASK_COLUMNS}
             FROM project_tasks WHERE project_id = ? ORDER BY due_date IS NULL, due_date, created_at, id''',
             (project_id,)).fetchall()]
+
+    def one_task(db, project_id, task_id):
+        row = db.execute(f'SELECT {TASK_COLUMNS} FROM project_tasks WHERE project_id = ? AND id = ?',
+                         (project_id, task_id)).fetchone()
+        return task_item(row, attachments_by_task(db, project_id, task_id))
+
+    def links_json(links):
+        return json.dumps([link.model_dump() for link in links], ensure_ascii=False)
 
     @router.get('/{project_id}/workspace')
     def get_workspace(project_id: str, request: Request):
@@ -391,7 +581,7 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
 
     @router.post('', status_code=201)
     def create_project(body: ProjectInput, request: Request):
-        key = owner(request)
+        key, listed = publishing_owner(request)
         stamp = now_iso()
         item = {'id': str(uuid4()), **body.model_dump(), 'owner_key': key, 'created_at': stamp, 'updated_at': stamp}
         with database() as db:
@@ -400,68 +590,48 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
                 raise HTTPException(409, f'每個帳號最多 {MAX_PROJECTS} 個專案，請先刪除不需要的專案。')
             db.execute('''INSERT INTO projects (id, name, genre, stage, summary, owner_key, created_at, updated_at)
                 VALUES (:id, :name, :genre, :stage, :summary, :owner_key, :created_at, :updated_at)''', item)
+            save_publication(db, item['id'], {'is_public': body.is_public, 'tagline': body.tagline}, listed)
         return own_project(item)
 
     @router.patch('/{project_id}')
     def update_project(project_id: str, body: ProjectUpdate, request: Request):
-        key = owner(request)
+        key, listed = publishing_owner(request)
         changes = body.model_dump(exclude_unset=True, exclude={'updated_at', 'reason'})
+        publication = {field: changes.pop(field) for field in PUBLICATION_FIELDS if field in changes}
         with database() as db:
             current = project_row(db, project_id, key)
-            stage_changed = 'stage' in changes and changes['stage'] != current['stage']
-            if stage_changed:
-                require_version(current, body.updated_at)
-                incomplete = db.execute('''SELECT 1 FROM project_stage_criteria
-                    WHERE project_id = ? AND stage = ? AND completed = 0 LIMIT 1''',
-                    (project_id, current['stage'])).fetchone()
-                if incomplete and not body.reason.strip():
-                    raise HTTPException(422, '目前階段仍有未完成準則；若要提前轉換，請填寫原因（最多 200 字）。')
-            # Column names come from the validated model, never from the request text.
-            assignments = ', '.join(f'{column} = :{column}' for column in changes)
-            stamp = now_iso(current['updated_at'])
-            version_clause = ' AND updated_at = :expected' if stage_changed else ''
-            updated = db.execute(
-                f'UPDATE projects SET {assignments}, updated_at = :updated_at WHERE id = :id AND owner_key = :key{version_clause}',
-                {**changes, 'updated_at': stamp, 'id': project_id, 'key': key,
-                 **({'expected': body.updated_at} if stage_changed else {})})
-            if stage_changed:
-                if updated.rowcount != 1:
-                    raise HTTPException(409, '專案資料已在其他分頁更新，請重新載入最新內容後再編輯。')
-                db.execute('''INSERT INTO project_stage_history (project_id, from_stage, to_stage, changed_at, reason)
-                    VALUES (?, ?, ?, ?, ?)''',
-                    (project_id, current['stage'], changes['stage'], stamp, body.reason.strip()))
+            if changes:
+                stage_changed = 'stage' in changes and changes['stage'] != current['stage']
+                if stage_changed:
+                    require_version(current, body.updated_at)  # stages switch freely; only the version is checked
+                # Column names come from the validated model, never from the request text.
+                assignments = ', '.join(f'{column} = :{column}' for column in changes)
+                stamp = now_iso(current['updated_at'])
+                version_clause = ' AND updated_at = :expected' if stage_changed else ''
+                updated = db.execute(
+                    f'UPDATE projects SET {assignments}, updated_at = :updated_at WHERE id = :id AND owner_key = :key{version_clause}',
+                    {**changes, 'updated_at': stamp, 'id': project_id, 'key': key,
+                     **({'expected': body.updated_at} if stage_changed else {})})
+                if stage_changed:
+                    if updated.rowcount != 1:
+                        raise HTTPException(409, '專案資料已在其他分頁更新，請重新載入最新內容後再編輯。')
+                    db.execute('''INSERT INTO project_stage_history (project_id, from_stage, to_stage, changed_at, reason)
+                        VALUES (?, ?, ?, ?, ?)''',
+                        (project_id, current['stage'], changes['stage'], stamp, body.reason.strip()))
+            if publication:
+                save_publication(db, project_id, publication, listed)
             row = db.execute('SELECT * FROM projects WHERE id = ?', (project_id,)).fetchone()
-        return own_project(row)
+            visibility = publication_of(db, project_id)
+        return own_project(row, visibility)
 
     @router.get('/{project_id}/workflow')
     def get_workflow(project_id: str, request: Request):
         key = workspace_owner(request)
         with database() as db:
             project = project_row(db, project_id, key)
-            criteria = {stage: [] for stage in STAGES}
-            for row in db.execute('''SELECT stage, text, completed FROM project_stage_criteria
-                WHERE project_id = ? ORDER BY stage, position''', (project_id,)):
-                criteria[row['stage']].append({'text': row['text'], 'completed': bool(row['completed'])})
             history = [dict(row) for row in db.execute('''SELECT from_stage, to_stage, changed_at, reason
                 FROM project_stage_history WHERE project_id = ? ORDER BY id DESC LIMIT 50''', (project_id,))]
-            return {'stage': project['stage'], 'updated_at': project['updated_at'],
-                    'criteria': criteria, 'history': history}
-
-    @router.put('/{project_id}/criteria/{stage}')
-    def update_criteria(project_id: str, stage: Stage, body: CriteriaUpdate, request: Request):
-        key = owner(request)
-        with database() as db:
-            project = project_row(db, project_id, key)
-            require_version(project, body.updated_at)
-            stamp = now_iso(project['updated_at'])
-            touch_project(db, project_id, key, body.updated_at, stamp)
-            db.execute('DELETE FROM project_stage_criteria WHERE project_id = ? AND stage = ?',
-                       (project_id, stage))
-            db.executemany('''INSERT INTO project_stage_criteria (project_id, stage, position, text, completed)
-                VALUES (?, ?, ?, ?, ?)''',
-                [(project_id, stage, index, item.text, int(item.completed))
-                 for index, item in enumerate(body.items)])
-        return {'stage': stage, 'items': [item.model_dump() for item in body.items], 'updated_at': stamp}
+            return {'stage': project['stage'], 'updated_at': project['updated_at'], 'history': history}
 
     @router.patch('/{project_id}/stage')
     def change_stage(project_id: str, body: StageChange, request: Request):
@@ -471,11 +641,6 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             require_version(project, body.updated_at)
             if body.stage == project['stage']:
                 return {'stage': project['stage'], 'updated_at': project['updated_at']}
-            incomplete = db.execute('''SELECT 1 FROM project_stage_criteria
-                WHERE project_id = ? AND stage = ? AND completed = 0 LIMIT 1''',
-                (project_id, project['stage'])).fetchone()
-            if incomplete and not body.reason:
-                raise HTTPException(422, '目前階段仍有未完成準則；若要提前轉換，請填寫原因（最多 200 字）。')
             stamp = now_iso(project['updated_at'])
             touch_project(db, project_id, key, body.updated_at, stamp)
             db.execute('UPDATE projects SET stage = ? WHERE id = ? AND owner_key = ?',
@@ -505,15 +670,18 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             if db.execute('SELECT 1 FROM project_tasks WHERE project_id = ? AND id = ?',
                           (project_id, body.id)).fetchone():
                 raise HTTPException(409, '此待辦事項 ID 已存在。')
+            if body.playtest_id and not db.execute('SELECT 1 FROM project_playtests WHERE project_id = ? AND id = ?',
+                                                   (project_id, body.playtest_id)).fetchone():
+                raise HTTPException(404, '找不到這場試玩紀錄。')
             touch_project(db, project_id, key, body.updated_at, stamp)
             db.execute('''INSERT INTO project_tasks
-                (project_id, id, title, status, stage, due_date, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                (project_id, id, title, status, stage, due_date, description, links_json, playtest_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (project_id, body.id, body.title, body.status, body.stage or project['stage'],
-                 body.due_date.isoformat() if body.due_date else None, stamp, stamp))
-            row = db.execute('''SELECT id, title, status, stage, due_date, created_at, updated_at
-                FROM project_tasks WHERE project_id = ? AND id = ?''', (project_id, body.id)).fetchone()
-        return {'task': dict(row), 'updated_at': stamp}
+                 body.due_date.isoformat() if body.due_date else None, body.description, links_json(body.links),
+                 body.playtest_id, stamp, stamp))
+            task = one_task(db, project_id, body.id)
+        return {'task': task, 'updated_at': stamp}
 
     @router.patch('/{project_id}/tasks/{task_id}')
     def update_task(project_id: str, task_id: str, body: TaskUpdate, request: Request):
@@ -530,13 +698,15 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
             touch_project(db, project_id, key, body.updated_at, stamp)
             if 'due_date' in changes:
                 changes['due_date'] = changes['due_date'].isoformat() if changes['due_date'] else None
+            if 'links' in changes:
+                changes['links_json'] = links_json(body.links)
+                del changes['links']
             changes['updated_at'] = stamp
             assignments = ', '.join(f'{field} = :{field}' for field in changes)
             db.execute(f'UPDATE project_tasks SET {assignments} WHERE project_id = :project_id AND id = :id',
                        {**changes, 'project_id': project_id, 'id': task_id})
-            row = db.execute('''SELECT id, title, status, stage, due_date, created_at, updated_at
-                FROM project_tasks WHERE project_id = ? AND id = ?''', (project_id, task_id)).fetchone()
-        return {'task': dict(row), 'updated_at': stamp}
+            task = one_task(db, project_id, task_id)
+        return {'task': task, 'updated_at': stamp}
 
     @router.delete('/{project_id}/tasks/{task_id}')
     def delete_task(project_id: str, task_id: str, body: TaskDelete, request: Request):
@@ -556,12 +726,20 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
     def delete_project(project_id: str, request: Request):
         key = owner(request)
         with database() as db:
-            deleted = db.execute('DELETE FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).rowcount
-            if deleted:
+            owned = db.execute('SELECT 1 FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).fetchone()
+            deleted = 0
+            if owned:
+                # Attachments first: their rows would otherwise vanish with the project (ON DELETE CASCADE)
+                # before we know which files to remove from the disk.
+                remove_files(db, uploads, 'SELECT id FROM project_files WHERE project_id = ?', (project_id,))
+                detach_works(db, project_id)
+                deleted = db.execute('DELETE FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).rowcount
                 db.execute('DELETE FROM project_workspaces WHERE project_id = ? AND owner_key = ?', (project_id, key))
                 db.execute('DELETE FROM project_tasks WHERE project_id = ?', (project_id,))
                 db.execute('DELETE FROM project_stage_criteria WHERE project_id = ?', (project_id,))
                 db.execute('DELETE FROM project_stage_history WHERE project_id = ?', (project_id,))
+                db.execute('DELETE FROM project_publications WHERE project_id = ?', (project_id,))
+                db.execute('DELETE FROM project_playtests WHERE project_id = ?', (project_id,))
         if not deleted:
             raise HTTPException(404, '找不到你的這個專案，請重新載入。')
         return {'id': project_id, 'deleted': True}
@@ -592,8 +770,10 @@ def create_member_router(database_path: Path, auth) -> APIRouter:
     @router.get('/projects')
     def member_projects(request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
-        found = rows('SELECT id, name, genre, stage, summary, created_at, updated_at FROM projects '
-                     'WHERE owner_key = ? ORDER BY updated_at DESC, id', (key,))
-        return {'items': [dict(row) for row in found]}
+        found = rows('''SELECT p.id, p.name, p.genre, p.stage, p.summary, p.created_at, p.updated_at,
+                COALESCE(v.is_public, 0) AS is_public, COALESCE(v.tagline, '') AS tagline
+            FROM projects p LEFT JOIN project_publications v ON v.project_id = p.id
+            WHERE p.owner_key = ? ORDER BY p.updated_at DESC, p.id''', (key,))
+        return {'items': [{**dict(row), 'is_public': bool(row['is_public'])} for row in found]}
 
     return router

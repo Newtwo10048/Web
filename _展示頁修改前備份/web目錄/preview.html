@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <title>PLAYGROUND — 手機版預覽</title>
+  <link rel="stylesheet" href="css/preview.css">
+  <script defer src="js/theme.js"></script>
+  <script defer src="js/preview.js"></script>
+</head>
+<body>
+  <!-- Device preview: loads the real pages in iframes sized like phones, tablets and laptops. -->
+  <header class="preview-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
+    <span class="header-section">手機版預覽</span>
+    <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
+  </header>
+
+  <form class="toolbar" id="preview-controls" aria-label="預覽設定">
+    <label>頁面
+      <select id="preview-page">
+        <option value="./#canvas">工具箱：靈感畫布</option>
+        <option value="./#decks">工具箱：卡牌與牌組</option>
+        <option value="studio.html#overview">設計工作室：專案總覽</option>
+        <option value="studio.html#auth">設計工作室：登入</option>
+        <option value="studio.html#account">設計工作室：帳號與隱私</option>
+      </select>
+    </label>
+
+    <fieldset class="mode-switch">
+      <legend>檢視</legend>
+      <label><input type="radio" name="mode" value="single" checked> 單一裝置</label>
+      <label><input type="radio" name="mode" value="compare"> 三種並排</label>
+    </fieldset>
+
+    <label class="single-only">裝置
+      <select id="preview-device">
+        <option value="se">iPhone SE · 375 × 667</option>
+        <option value="iphone">iPhone 15 · 393 × 852</option>
+        <option value="android">Android · 412 × 915</option>
+        <option value="tablet">iPad mini · 768 × 1024</option>
+        <option value="laptop">筆電 · 1280 × 800</option>
+      </select>
+    </label>
+
+    <div class="toolbar-actions">
+      <button type="button" id="preview-rotate" class="single-only" aria-pressed="false">⟳ 旋轉</button>
+      <button type="button" id="preview-reload">↻ 重新載入</button>
+      <a id="preview-open" class="button-link" href="./" target="_blank" rel="noopener">在新分頁開啟頁面 ↗</a>
+    </div>
+  </form>
+
+  <main id="stage" class="stage" aria-live="polite"></main>
+
+  <p class="preview-hint">預覽中的頁面是真的網站：可以點擊、捲動、登入。畫面過大時會等比例縮小，實際寬度以裝置標籤為準。</p>
+</body>
+</html>

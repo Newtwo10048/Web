@@ -3205,12 +3205,12 @@ UI
 
 至少確認：
 [ ] Public Access正常：可假設帳號demo 80%功能 (你的AI人設)
-[ ] 新增正常
-[ ] 查詢正常
-[ ] 修改正常
-[ ] 刪除正常
+[v] 新增正常
+[v] 查詢正常
+[v] 修改正常
+[v] 刪除正常
 [ ] Login / Permission 正常
-[ ] 錯誤時有提示
+[v] 錯誤時有提示
 
 ## 4. API Key / Secrets
 
@@ -3368,15 +3368,15 @@ Console 有紀錄
 
 ## 9. 本週最小 Checklist
 
-[ ] 核心功能 ≥ 80%
-[ ] 主要 User Flow 可完整操作
-[ ] Frontend → API → DB 正常
-[ ] API error handling 完成
-[ ] .env 不在 GitHub
-[ ] 有 .env.example
+[v] 核心功能 ≥ 80%
+[v] 主要 User Flow 可完整操作
+[v] Frontend → API → DB 正常
+[v] API error handling 完成
+[v] .env 不在 GitHub
+[v] 有 .env.example
 [ ] 沒有明顯重複或超長 function
-[ ] Console 沒有重大 error
-[ ] 專案可以完整 Demo
+[v] Console 沒有重大 error
+[v] 專案可以完整 Demo
 
 
 >結論：接近期末時，AI Coding 的重點不是繼續叫 AI 加功能，而是讓 AI 協助你把現有專案「完成、整理、安全化、準備 Demo」。
@@ -3643,25 +3643,25 @@ Optional
 
 ## 11. 最小部署前Checklist
 
-[ ] Frontend使用HTTPS
+[v] Frontend使用HTTPS
 [ ] API使用HTTPS
-[ ] 沒有Mixed Content
+[v] 沒有Mixed Content
 
-[ ] Secret使用Environment Variables
-[ ] .env沒有push到GitHub
-[ ] Frontend沒有Private Secret
+[v] Secret使用Environment Variables
+[v] .env沒有push到GitHub
+[v] Frontend沒有Private Secret
 
 [ ] Production CORS設定正確
-[ ] 沒有不必要的 *
+[v] 沒有不必要的 *
 
 [ ] API有Authentication
 [ ] 敏感操作有Authorization
 
-[ ] 沒有公開測試帳號密碼
-[ ] 沒有真實個資
+[v] 沒有公開測試帳號密碼
+[v] 沒有真實個資
 [ ] 沒有Debug資訊
 
-[ ] Console沒有重大Error
+[v] Console沒有重大Error
 [ ] Network Request正常
 
 [ ] 公開URL可以正常操作

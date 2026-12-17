@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "dev": "python -m uvicorn server:app --reload --host 127.0.0.1 --port 7777",
+    "check": "node --check web目錄/js/app.js && node --check web目錄/js/theme.js && node --check web目錄/js/theme-boot.js && node --check web目錄/js/studio.js && node --check web目錄/js/api.js && node --check web目錄/js/projects.js && node --check web目錄/js/project-detail.js && node --check web目錄/js/course-progress.js && node --check web目錄/js/form-validation.js && node --check web目錄/js/auth.js && node --check web目錄/js/account-menu.js && node --check web目錄/js/dom.js && node --check web目錄/js/member.js && node --check web目錄/js/login.js && node --check web目錄/js/preview.js && node --check web目錄/js/browser-storage.js && node --check web目錄/js/trading-redirect.js && node --check web目錄/js/designers.js && node --check web目錄/js/showcase.js && node --check web目錄/js/toast.js && node --check web目錄/js/export-data.js",
+    "test": "python -m unittest discover -s tests -p test_*.py -v",
+    "test:studio": "node tests/studio.cjs",
+    "test:auth": "node tests/auth.cjs"
+  },
+  "dependencies": {
+    "git": "^0.1.5"
+  }
+}

@@ -1,5 +1,5 @@
 // Sign-in view shared by Google OAuth and the demonstration login.
-import { authState, demoLogin, onAuthChange, providerLabel } from './auth.js';
+import { authState, demoLogin, onAuthChange, providerLabel, safeNext } from './auth.js';
 import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors, clearErrors } from './form-validation.js';
 import { $, element, formatTime } from './dom.js';
@@ -16,7 +16,10 @@ const LOGIN_ERRORS = {
   google_unreachable: '伺服器連不到 Google，請稍後再試。'
 };
 
-export function setupLoginView({ notify }) {
+// Google sends the browser back to studio.html without our ?next=, so the page to return to waits here.
+const NEXT_KEY = 'playground-login-next';
+
+export function setupLoginView({ notify, showView }) {
   const form = $('#login-form');
   const simulateLoginButton = $('#simulate-login');
   const simulateLogoutButton = $('#simulate-logout');
@@ -42,6 +45,29 @@ export function setupLoginView({ notify }) {
     simulateLogoutButton.hidden = true;
   });
 
+  function storedNext(remove = true) {
+    try {
+      const value = sessionStorage.getItem(NEXT_KEY) || '';
+      if (remove) sessionStorage.removeItem(NEXT_KEY);
+      return value;
+    } catch { return ''; }
+  }
+
+  function rememberNext() {
+    const next = safeNext(new URLSearchParams(location.search).get('next') || '');
+    try {
+      if (next) sessionStorage.setItem(NEXT_KEY, next);
+      else sessionStorage.removeItem(NEXT_KEY);
+    } catch { /* storage may be unavailable; the member then lands in the studio */ }
+  }
+
+  // 登入後打開工作室: go back to the page that asked for the login, otherwise open 我的專案.
+  function afterLogin() {
+    const next = safeNext(new URLSearchParams(location.search).get('next') || '') || safeNext(storedNext());
+    if (next) location.assign(next);
+    else showView('my-projects');
+  }
+
   function message(text, error = false) {
     $('#login-message').textContent = text;
     $('#login-message').hidden = !text;
@@ -51,8 +77,8 @@ export function setupLoginView({ notify }) {
   const params = new URLSearchParams(location.search);
   if (params.has('login') || params.has('login_error')) {
     const reason = params.get('login_error');
-    if (reason) message(LOGIN_ERRORS[reason] || '登入失敗，請再試一次。', true);
-    else { message('已使用 Google 帳號登入。'); notify('已使用 Google 帳號登入。'); }
+    if (reason) { message(LOGIN_ERRORS[reason] || '登入失敗，請再試一次。', true); storedNext(); }
+    else { message('已使用 Google 帳號登入。'); notify('已使用 Google 帳號登入。'); queueMicrotask(afterLogin); }
     params.delete('login');
     params.delete('login_error');
     const query = params.toString();
@@ -94,6 +120,7 @@ export function setupLoginView({ notify }) {
       ['角色', `${user.role}：可以使用會員功能，但不是管理員`],
       ['Session 到期', formatTime(user.session_expires_at)]
     ];
+    if (user.provider !== 'google') facts.push(['登出後', '這個示範身分和它建立的專案、作品都會刪除']);
     $('#session-facts').replaceChildren(...facts.flatMap(([term, value]) => [element('dt', '', term), element('dd', '', value)]));
   }
 
@@ -111,6 +138,7 @@ export function setupLoginView({ notify }) {
       clearErrors(form);
       message('');
       notify(`已登入：${user.name}`);
+      afterLogin();
     } catch (error) {
       serverErrors(form, error.errors);
       $('#login-error').textContent = error.message;
@@ -122,6 +150,7 @@ export function setupLoginView({ notify }) {
   });
 
   $('#session-logout').addEventListener('click', askLogout);
+  $('#google-login').addEventListener('click', rememberNext);
   onAuthChange(renderSession);
   return {
     show() {

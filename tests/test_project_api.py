@@ -1,4 +1,4 @@
-"""Design projects: login + CSRF for writes, owner-only edits, private summaries, W07 counts."""
+"""Design projects: login + CSRF for writes, owner-only edits, private summaries and projects, W07 counts."""
 from contextlib import closing
 from datetime import datetime
 import sqlite3
@@ -53,6 +53,20 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual((cross_site.status_code, cross_site.json()['code']), (403, 'origin'))
         self.assertEqual(self.create(csrf).status_code, 201)
 
+    def test_project_writes_are_rate_limited(self):
+        csrf = self.login()
+        project = self.create(csrf).json()
+        path = f"/api/projects/{project['id']}"
+        for attempt in range(60):
+            response = self.client.patch(path, headers=csrf, json={'name': f'限流測試 {attempt}'})
+            if attempt < 59:
+                self.assertEqual(response.status_code, 200, response.text)
+            else:
+                self.assertEqual(response.status_code, 429, response.text)
+                self.assertEqual(response.json()['detail'], '操作過於頻繁，請稍後再試。')
+                self.assertEqual(response.json()['code'], 'rate_limited')
+                self.assertGreaterEqual(int(response.headers['Retry-After']), 1)
+
     def test_create_patch_delete_update_menu_and_overview(self):
         csrf = self.login()
         self.assertEqual(self.counts(), [6, 3, 2, 1])
@@ -61,7 +75,8 @@ class ProjectAPITest(unittest.TestCase):
         project = created.json()
         self.assertEqual((project['name'], project['stage'], project['summary']), ('午後實驗室', 'idea', '第一行\n第二行'))
         self.assertNotIn('owner_key', created.text)
-        self.assertEqual(self.counts(), [7, 3, 3, 1])
+        self.assertEqual((project['is_public'], project['tagline']), (False, ''))
+        self.assertEqual(self.counts(), [6, 3, 2, 1])  # projects start private
         menu = self.client.get('/api/member/menu').json()['items']
         self.assertEqual([(item['cid'], item['n']) for item in menu], [('my-projects', 1), ('account', None)])
 
@@ -72,10 +87,18 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual((patched.json()['stage'], patched.json()['name'], patched.json()['genre']), ('playtest', '午後實驗室', 'board'))
         self.assertGreaterEqual(datetime.fromisoformat(patched.json()['updated_at']), datetime.fromisoformat(project['updated_at']))
         moved = self.client.patch(f"/api/projects/{project['id']}", json={'genre': 'video'}, headers=csrf).json()
-        self.assertEqual(self.counts(), [7, 3, 2, 2])
-        self.assertEqual(self.client.get('/api/root/co/4').json()['items'][0],
-                         {'name': '午後實驗室', 'genre': 'video', 'stage': 'playtest', 'updated_at': moved['updated_at']})
-        self.assertEqual([item['name'] for item in self.client.get('/api/member/projects').json()['items']], ['午後實驗室'])
+        self.assertEqual(moved['genre'], 'video')
+        # Publishing changes visibility only: the project's edit version (updated_at) stays the same.
+        published = self.client.patch(f"/api/projects/{project['id']}", headers=csrf,
+                                      json={'is_public': True, 'tagline': '  午後的合作解謎  '}).json()
+        self.assertEqual((published['is_public'], published['tagline'], published['updated_at']),
+                         (True, '午後的合作解謎', moved['updated_at']))
+        # A demo identity's public project is unlisted: it stays off the shared overview.
+        self.assertEqual(self.counts(), [6, 3, 2, 1])
+        self.assertNotIn('午後實驗室', self.client.get('/api/root/co/1').text)
+        mine = self.client.get('/api/member/projects').json()['items']
+        self.assertEqual([(item['name'], item['is_public'], item['tagline']) for item in mine],
+                         [('午後實驗室', True, '午後的合作解謎')])
 
         workspace_path = f"/api/projects/{project['id']}/workspace"
         empty_workspace = self.client.get(workspace_path).json()
@@ -85,6 +108,7 @@ class ProjectAPITest(unittest.TestCase):
         deleted = self.client.delete(f"/api/projects/{project['id']}", headers=csrf)
         self.assertEqual(deleted.json(), {'id': project['id'], 'deleted': True})
         self.assertEqual(self.scalar('SELECT COUNT(*) FROM project_workspaces WHERE project_id = ?', (project['id'],)), 0)
+        self.assertEqual(self.scalar('SELECT COUNT(*) FROM project_publications WHERE project_id = ?', (project['id'],)), 0)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}", headers=csrf).status_code, 404)
         self.assertEqual(self.counts(), [6, 3, 2, 1])
 
@@ -95,11 +119,12 @@ class ProjectAPITest(unittest.TestCase):
             bob = self.login(other)
             # Someone else's project looks exactly like a missing one.
             self.assertEqual(other.patch(f"/api/projects/{project['id']}", json={'name': '偷改'}, headers=bob).status_code, 404)
+            self.assertEqual(other.patch(f"/api/projects/{project['id']}", json={'is_public': True}, headers=bob).status_code, 404)
             self.assertEqual(other.delete(f"/api/projects/{project['id']}", headers=bob).status_code, 404)
             self.assertEqual(other.get('/api/member/projects').json()['items'], [])
         self.assertEqual(self.client.patch('/api/projects/demo-1', json={'name': 'x'}, headers=alice).status_code, 404)
         public = self.client.get('/api/root/co/1').text
-        self.assertIn(project['name'], public)
+        self.assertNotIn(project['name'], public)  # private until the owner publishes it
         self.assertNotIn('只有我看得到的設計筆記', public)
         self.assertNotIn('owner', public)
         self.assertEqual(self.scalar('SELECT name FROM projects WHERE id = ?', (project['id'],)), '星海卡牌')
@@ -143,48 +168,45 @@ class ProjectAPITest(unittest.TestCase):
         invalid = {**workspace, 'tasks': [{'id': 'task-2', 'title': 'bad', 'status': 'blocked'}]}
         self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
 
-    def test_stage_criteria_history_and_stage_aware_tasks(self):
+    def test_stages_switch_freely_with_history_and_stage_aware_tasks(self):
         csrf = self.login()
         project = self.create(csrf).json()
         base = f"/api/projects/{project['id']}"
         workflow = self.client.get(f'{base}/workflow').json()
-        criteria = self.client.put(f'{base}/criteria/idea', headers=csrf, json={
-            'items': [{'text': '完成核心玩法原型', 'completed': False}],
-            'updated_at': workflow['updated_at']
-        })
-        self.assertEqual(criteria.status_code, 200, criteria.text)
-        version = criteria.json()['updated_at']
-        too_many = self.client.put(f'{base}/criteria/idea', headers=csrf, json={
-            'items': [{'text': f'準則 {index}'} for index in range(21)], 'updated_at': version
-        })
-        self.assertEqual(too_many.status_code, 422)
-        stale_stage = self.client.patch(f'{base}/stage', headers=csrf, json={
-            'stage': 'prototype', 'updated_at': workflow['updated_at']
-        })
-        self.assertEqual(stale_stage.status_code, 409)
-
-        early = self.client.patch(f'{base}/stage', headers=csrf, json={
-            'stage': 'prototype', 'updated_at': version
-        })
-        self.assertEqual(early.status_code, 422)
-        moved = self.client.patch(f'{base}/stage', headers=csrf, json={
-            'stage': 'prototype', 'reason': '先驗證操作手感', 'updated_at': version
-        })
+        self.assertEqual(set(workflow), {'stage', 'updated_at', 'history'})  # completion criteria were removed
+        self.assertIn(self.client.put(f'{base}/criteria/idea', headers=csrf,
+                                      json={'items': [], 'updated_at': workflow['updated_at']}).status_code, (404, 405))
+        # Criteria rows left by the old version no longer block a switch, and no reason is needed.
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("INSERT INTO project_stage_criteria VALUES (?, 'idea', 0, '舊的未完成準則', 0)", (project['id'],))
+            db.commit()
+        moved = self.client.patch(f'{base}/stage', headers=csrf,
+                                  json={'stage': 'production', 'updated_at': workflow['updated_at']})
         self.assertEqual(moved.status_code, 200, moved.text)
-        self.assertEqual(moved.json()['stage'], 'prototype')
+        self.assertEqual(moved.json()['stage'], 'production')
+        stale_stage = self.client.patch(f'{base}/stage', headers=csrf,
+                                        json={'stage': 'idea', 'updated_at': workflow['updated_at']})
+        self.assertEqual(stale_stage.status_code, 409)  # the optimistic-lock version check stays
+        back = self.client.patch(f'{base}/stage', headers=csrf,
+                                 json={'stage': 'prototype', 'updated_at': moved.json()['updated_at']})
+        self.assertEqual(back.status_code, 200, back.text)
         history = self.client.get(f'{base}/workflow').json()['history']
-        self.assertEqual((history[0]['from_stage'], history[0]['to_stage'], history[0]['reason']),
-                         ('idea', 'prototype', '先驗證操作手感'))
+        self.assertEqual([(entry['from_stage'], entry['to_stage']) for entry in history],
+                         [('production', 'prototype'), ('idea', 'production')])
+        # The studio's edit form switches stages the same way, without a reason.
+        edited = self.client.patch(base, headers=csrf, json={'stage': 'playtest', 'updated_at': back.json()['updated_at']})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        version = edited.json()['updated_at']
 
         task = self.client.post(f'{base}/tasks', headers=csrf, json={
             'id': 'task-1', 'title': '試玩原型', 'stage': 'prototype',
-            'due_date': '2027-01-15', 'updated_at': moved.json()['updated_at']
+            'due_date': '2027-01-15', 'updated_at': version
         })
         self.assertEqual(task.status_code, 201, task.text)
         self.assertEqual((task.json()['task']['stage'], task.json()['task']['due_date']),
                          ('prototype', '2027-01-15'))
         stale = self.client.post(f'{base}/tasks', headers=csrf, json={
-            'id': 'task-2', 'title': '過期資料', 'updated_at': moved.json()['updated_at']
+            'id': 'task-2', 'title': '過期資料', 'updated_at': version
         })
         self.assertEqual(stale.status_code, 409)
         updated = self.client.patch(f'{base}/tasks/task-1', headers=csrf, json={
@@ -247,9 +269,12 @@ class ProjectAPITest(unittest.TestCase):
                 response = self.client.post('/api/projects', headers=csrf, json={'name': name, 'genre': 'card'})
                 self.assertIn('name', response.json()['errors'])
         self.assertIn('summary', self.create(csrf, summary='bell\x07').json()['errors'])
+        for tagline in ('x' * 81, '兩行\n介紹'):
+            with self.subTest(tagline=tagline):
+                self.assertIn('tagline', self.create(csrf, tagline=tagline).json()['errors'])
         self.assertEqual(self.create(csrf, owner_key='seed').status_code, 422)  # extra fields are refused
         project = self.create(csrf).json()
-        for body in ({}, {'name': None}, {'stage': 'later'}, {'name': ''}):
+        for body in ({}, {'name': None}, {'stage': 'later'}, {'name': ''}, {'is_public': None}, {'tagline': None}):
             with self.subTest(body=body):
                 self.assertEqual(self.client.patch(f"/api/projects/{project['id']}", json=body, headers=csrf).status_code, 422)
 
@@ -267,9 +292,13 @@ class ProjectAPITest(unittest.TestCase):
 
     def test_demo_projects_end_with_the_demo_identity(self):
         csrf = self.login()
-        self.create(csrf, name='登出就消失')
-        self.assertEqual(self.counts()[0], 7)
+        project = self.create(csrf, name='登出就消失', is_public=True).json()
+        self.assertTrue(project['is_public'])
+        self.assertEqual(self.counts()[0], 6)  # demo identities are never listed on the overview
+        published = 'SELECT COUNT(*) FROM project_publications WHERE project_id = ?'
+        self.assertEqual(self.scalar(published, (project['id'],)), 1)
         self.assertEqual(self.client.post('/api/auth/logout', headers=csrf).status_code, 200)
+        self.assertEqual(self.scalar(published, (project['id'],)), 0)
         self.assertEqual(self.counts()[0], 6)
         self.assertEqual(self.scalar("SELECT COUNT(*) FROM projects WHERE name = '登出就消失'"), 0)
         csrf = self.login()

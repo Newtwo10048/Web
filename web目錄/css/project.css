@@ -1,48 +1,15 @@
 .project-main { max-width:1100px; }
-.header-actions .back-link { margin:0; color:var(--muted); white-space:nowrap; }
 .project-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; padding:24px 0 16px; }
 .project-heading h1 { margin:0 0 6px; font-size:clamp(28px,4vw,40px); overflow-wrap:anywhere; }
-.project-heading .eyebrow,.panel-intro .eyebrow { margin-bottom:5px; }
 .project-heading .section-description { margin:0; }
-.workspace-back { flex:none; color:var(--muted); font-size:13px; }
-.workspace-tabs { display:flex; gap:8px; overflow-x:auto; padding:16px 0 12px; border-bottom:1px solid var(--line); }
-.workspace-tabs button { display:flex; align-items:center; gap:9px; flex:none; min-height:42px; padding:8px 14px; border-color:transparent; background:transparent; color:var(--muted); }
-.workspace-tabs button[aria-selected=true] { border-color:var(--line); background:var(--surface); color:var(--accent); font-weight:700; }
-.workspace-tabs button > span { font-size:17px; }
-.workspace-tabs small { min-width:22px; padding:0 6px; border-radius:999px; background:var(--bg); color:var(--muted); text-align:center; font-size:11px; }
 .workspace-panel { padding:24px 0 8px; }
-.panel-intro { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:18px; }
-.panel-intro h2 { font-size:21px; }
-.panel-intro > p { max-width:42ch; margin:0 0 2px; color:var(--muted); font-size:13px; }
-.overview-strip { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0 0 16px; }
-.overview-strip article { min-width:0; display:grid; gap:4px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
-.overview-strip span { color:var(--muted); font-size:12px; }
-.overview-strip strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
-.workflow-card { margin:18px 0 10px; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
-.current-stage { margin:0 0 14px; color:var(--muted); }
-.current-stage strong { color:var(--accent); }
-.stage-form { display:grid; grid-template-columns:minmax(140px,.7fr) minmax(220px,1.3fr) auto; align-items:end; gap:12px; padding-bottom:18px; border-bottom:1px solid var(--line); }
-.stage-form label,.criteria-form label { font-size:12px; }
-.criteria-form { display:grid; gap:12px; padding-top:16px; }
-.criteria-form > label { max-width:280px; }
-.criteria-list { display:grid; gap:8px; }
-.criterion-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; }
-.criterion-row input[type=checkbox] { width:20px; height:20px; margin:0; accent-color:var(--ok); }
-.criterion-row input[type=text] { margin:0; }
-.criterion-row button { min-height:38px; padding:5px 10px; }
-.criterion-add { display:flex; gap:8px; max-width:640px; }
-.criterion-add button { flex:none; }
-.stage-history { margin-top:16px; color:var(--muted); font-size:12px; }
-.stage-history ol { display:grid; gap:6px; padding-left:22px; }
-.stage-history li { overflow-wrap:anywhere; }
 .workspace-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--surface); }
 .workspace-form label { min-width:0; font-size:13px; }
 .workspace-form textarea { min-height:80px; line-height:1.75; }
 .workspace-form label small { display:block; margin-top:5px; color:var(--muted); font-size:11px; font-weight:400; text-align:right; }
-.field-wide,.form-divider,.form-actions { grid-column:1/-1; }
+.field-wide,.form-divider,.form-problem { grid-column:1/-1; }
 .form-divider { display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; letter-spacing:1.2px; }
-.form-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:4px; }
-.save-hint { color:var(--muted); font-size:12px; }
+.form-problem { margin:0; color:var(--accent); font-size:12px; font-weight:700; }
 .task-form { display:grid; grid-template-columns:minmax(180px,1fr) minmax(130px,.55fr) minmax(140px,.6fr) auto; gap:10px; max-width:980px; margin:0 0 20px; align-items:end; }
 .task-form label { min-width:0; font-size:12px; }
 .task-meta { display:block; margin-bottom:10px; color:var(--muted); font-size:11px; }
@@ -55,6 +22,7 @@
 .task-card p { margin:0 0 12px; font-size:13px; }
 .task-edit { margin:0 0 10px; color:var(--muted); font-size:11px; }
 .task-edit-fields { display:grid; grid-template-columns:1fr 1fr; gap:7px; padding-top:8px; }
+.task-edit-fields label:first-child { grid-column:1/-1; color:var(--muted); font-size:11px; }
 .task-edit-fields select,.task-edit-fields input { padding:7px 8px; font-size:11px; }
 .task-edit-fields button { grid-column:1/-1; min-height:34px; padding:5px 9px; font-size:11px; }
 .task-actions { display:flex; gap:7px; }
@@ -77,20 +45,103 @@
 .git-guide > p { color:var(--muted); font-size:13px; }
 .git-guide pre { overflow:auto; margin:0 0 12px; padding:15px; border-radius:10px; background:var(--bg); color:var(--ink); font-size:12px; line-height:1.9; }
 .git-guide button { grid-column:2; justify-self:end; }
-.visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* Left sidebar (shared studio drawer): studio-wide links (總功能) first, then this project's sections, stages, tools. */
+.project-nav { display:contents; }
+.nav-divider { margin:16px 10px 0; border:0; border-top:1px solid var(--line); }
+.nav-subcaption { margin-top:14px; font-weight:500; }
+.studio-nav [role=tab][aria-selected=true] { background:var(--soft); color:var(--accent); font-weight:700; }
+.studio-nav [role=tab][aria-selected=true] > span[aria-hidden] { color:var(--accent); }
+.stage-nav button > span[aria-hidden] { font-size:12px; }
+.stage-nav button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); font-weight:700; }
+.stage-nav button[aria-pressed=true] > span[aria-hidden] { color:var(--accent); }
+.stage-nav button[aria-pressed=true] small { background:var(--soft); color:var(--accent); }
+.studio-nav a { display:flex; align-items:center; gap:10px; min-height:40px; padding:8px 10px; border-radius:9px; font-size:14px; }
+.studio-nav a:hover { background:var(--bg); }
+.studio-nav a > span[aria-hidden] { width:20px; flex:none; text-align:center; font-size:16px; color:var(--muted); }
+
+/* Stage reminder after a switch: tips (not required) and the tasks still open, to carry over or keep. */
+.stage-reminder { position:relative; margin:0 0 18px; padding:18px 20px 16px; border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:12px; background:var(--surface); }
+.stage-reminder h2 { margin:0 44px 6px 0; font-size:17px; letter-spacing:-.3px; }
+.stage-reminder h2:focus { outline:none; }
+.stage-reminder h2:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.stage-reminder h3 { margin:0 0 6px; font-size:14px; }
+.reminder-caption { margin:0 0 4px; color:var(--muted); font-size:13px; }
+.stage-reminder ul { margin:0; padding-left:20px; font-size:13px; line-height:1.8; overflow-wrap:anywhere; }
+.reminder-more { color:var(--muted); list-style:none; margin-left:-20px; }
+.reminder-tasks { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.reminder-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.reminder-actions button { min-height:40px; padding:6px 14px; font-size:13px; }
+.reminder-answer { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); color:var(--ok); font-size:13px; font-weight:600; }
+.reminder-close { position:absolute; top:8px; right:8px; width:40px; min-height:40px; padding:0; border:0; background:transparent; color:var(--muted); font-size:22px; line-height:1; }
+.reminder-close:hover:not(:disabled) { color:var(--accent); }
+
+/* Task cards: cover picture, notes, reference links, PDF attachments and the playtest they came from. */
+.task-thumb { display:block; margin:-12px -12px 10px; overflow:hidden; border-radius:10px 10px 0 0; background:var(--bg); }
+.task-thumb img { display:block; width:100%; max-height:150px; object-fit:cover; }
+.task-card .task-title { margin:0 0 6px; font-weight:600; }
+.task-card .task-description { display:-webkit-box; margin:0 0 8px; overflow:hidden; color:var(--muted); font-size:12px; line-height:1.6; white-space:pre-wrap; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
+.task-extras { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+.task-link, .task-file, .task-chip { max-width:100%; overflow:hidden; padding:2px 9px; border:1px solid var(--line); border-radius:999px; background:var(--bg); color:var(--ink); font-size:11px; line-height:1.7; text-overflow:ellipsis; white-space:nowrap; }
+.task-link, .task-file { color:var(--accent); }
+.task-link:hover, .task-file:hover { border-color:var(--accent); }
+.task-field-wide { grid-column:1/-1; }
+.task-field-title { margin:4px 0; color:var(--muted); font-size:11px; }
+.task-edit-fields textarea { min-height:70px; padding:7px 8px; font-size:12px; line-height:1.6; }
+.link-row { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto; gap:6px; margin-bottom:6px; }
+.task-edit-fields .link-remove { min-height:32px; padding:0 8px; border:0; background:none; color:var(--muted); font-size:16px; }
+.task-edit-fields .link-remove:hover:not(:disabled) { color:var(--accent); }
+.task-edit-fields .add-link { min-height:32px; }
+.file-list { display:grid; gap:4px; margin:0 0 6px; padding:0; list-style:none; }
+.file-list li { display:flex; align-items:center; gap:8px; font-size:11px; }
+.file-list a { flex:1; min-width:0; overflow:hidden; color:var(--accent); text-overflow:ellipsis; white-space:nowrap; }
+.file-list small { color:var(--muted); }
+.upload-button { position:relative; display:inline-flex; align-items:center; min-height:34px; padding:5px 12px; border:1px dashed var(--line); border-radius:8px; color:var(--accent); font-size:11px; font-weight:600; cursor:pointer; }
+.upload-button:hover, .upload-button:focus-within { border-color:var(--accent); }
+.upload-button:focus-within { outline:3px solid var(--accent); outline-offset:2px; }
+.task-edit-fields .upload-button input { position:absolute; inset:0; width:100%; height:100%; padding:0; opacity:0; cursor:pointer; }
+
+/* Export menu next to the project title (需求 117). */
+.export-menu { position:relative; flex:none; }
+.export-menu summary { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-size:13px; font-weight:600; list-style:none; cursor:pointer; }
+.export-menu summary::-webkit-details-marker { display:none; }
+.export-menu summary:hover { border-color:var(--accent); color:var(--accent); }
+.export-options { position:absolute; top:calc(100% + 6px); right:0; z-index:10; display:grid; min-width:190px; padding:6px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:var(--shadow); }
+.export-options a { padding:9px 12px; border-radius:8px; font-size:13px; }
+.export-options a:hover { background:var(--soft); color:var(--accent); }
+
+/* Playtest records (需求 89) and their decisions, which become tasks in one click (需求 92). */
+.playtest-new > summary { display:inline-flex; align-items:center; min-height:44px; padding:0 16px; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-weight:600; list-style:none; cursor:pointer; }
+.playtest-new > summary::-webkit-details-marker { display:none; }
+.playtest-new[open] > summary { margin-bottom:12px; border-color:var(--accent); color:var(--accent); }
+.playtest-form label { font-size:13px; }
+.form-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.playtest-list { display:grid; gap:14px; margin-top:16px; }
+.playtest-card { padding:16px 18px; border:1px solid var(--line); border-radius:12px; background:var(--surface); overflow-wrap:anywhere; }
+.playtest-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.playtest-head h3 { margin:0; font-size:16px; }
+.playtest-head h3 small { display:block; margin-top:2px; color:var(--muted); font-size:12px; font-weight:500; }
+.playtest-actions { display:flex; flex:none; gap:6px; }
+.playtest-actions button { min-height:34px; padding:4px 10px; font-size:12px; }
+.playtest-block { margin-top:12px; }
+.playtest-block h4 { margin:0 0 4px; color:var(--muted); font-size:12px; }
+.playtest-block p { margin:0; font-size:13px; line-height:1.7; white-space:pre-wrap; }
+.playtest-decisions ul { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.playtest-decisions li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 6px 6px 12px; border-radius:8px; background:var(--bg); font-size:13px; }
+.playtest-decisions li button { flex:none; min-height:34px; padding:3px 10px; font-size:12px; }
+.playtest-decisions .made { flex:none; padding-right:6px; color:var(--ok); font-weight:600; }
+.playtest-decisions > .primary { margin-top:8px; min-height:38px; font-size:13px; }
 
 @media(max-width:700px) {
   .project-heading { align-items:flex-start; flex-direction:column; }
-  .workspace-back { display:none; }
-  .panel-intro { align-items:flex-start; flex-direction:column; gap:6px; }
   .workspace-form { grid-template-columns:1fr; padding:15px; }
   .workspace-form > * { grid-column:1/-1; }
-  .overview-strip { grid-template-columns:1fr; gap:8px; }
   .kanban-board { grid-template-columns:1fr; }
   .kanban-column { min-height:0; }
   .source-grid { grid-template-columns:1fr; }
-  .stage-form,.task-form { grid-template-columns:1fr; }
-  .workflow-card { padding:15px; }
+  .task-form { grid-template-columns:1fr; }
   .task-form button { width:100%; }
-  .header-actions .back-link { display:none; }
+  .export-options { right:auto; left:0; }
+  .link-row { grid-template-columns:minmax(0,1fr) auto; }
+  .link-row [data-link-title] { grid-column:1/-1; }
 }

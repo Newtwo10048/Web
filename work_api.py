@@ -1,38 +1,80 @@
-"""Account-owned canvas, card and deck data with public read-only sharing."""
+"""Account-owned canvas, card and deck data with public read-only sharing.
+
+Works belong to one of the owner's projects (project_id) or to none; the old fixed games A/B/C stay in the
+data for older pages, but the toolbox groups works by project. Cards have effect text, a free card type
+(角色, 事件, 地點, …) and attributes such as 攻擊 3 or 稀有度 稀有.
+"""
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import json
+import re
 import sqlite3
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
 Game = Literal['A', 'B', 'C']
 WorkKind = Literal['canvas', 'card', 'deck']
+SINGLE_LINE_CONTROL = re.compile(r'[\x00-\x1f\x7f]')
+TEXT_CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')  # line breaks and tabs are fine
+CARD_TYPES = ('角色', '法術', '道具', '事件', '資源', '地點')  # suggestions only: any short type is accepted
+MAX_ATTRIBUTES = 12
+
+
+def single_line(value: str) -> str:
+    if SINGLE_LINE_CONTROL.search(value):
+        raise ValueError('control characters')
+    return value
+
+
+def multi_line(value: str) -> str:
+    if TEXT_CONTROL.search(value):
+        raise ValueError('control characters')
+    return value
+
+
+CardType = Annotated[str, Field(min_length=1, max_length=20), AfterValidator(single_line)]
+CardEffect = Annotated[str, Field(max_length=500), AfterValidator(multi_line)]
+# '' means "not in a project"; otherwise one of the owner's project IDs (checked against the database).
+ProjectRef = Annotated[str, Field(max_length=64, pattern=r'^[A-Za-z0-9_-]*$')]
+
+
+class CardAttribute(BaseModel):
+    """需求 72: e.g. {"name": "攻擊", "value": "3"} or {"name": "陣營", "value": "森林"}."""
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    name: Annotated[str, Field(min_length=1, max_length=20), AfterValidator(single_line)]
+    value: Annotated[str, Field(max_length=40), AfterValidator(single_line)] = ''
 
 
 class WorkCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     kind: WorkKind
     name: str = Field(min_length=1, max_length=60)
-    game: Game
+    game: Game = 'A'
+    project_id: ProjectRef = ''
     is_public: bool = False
     cost: int = Field(default=1, ge=0, le=99)
-    card_type: Literal['角色', '法術', '道具'] = '角色'
+    card_type: CardType = '角色'
     symbol: str = Field(default='✧', min_length=1, max_length=8)
+    effect: CardEffect = ''
+    attributes: list[CardAttribute] = Field(default_factory=list, max_length=MAX_ATTRIBUTES)
 
 
 class WorkUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: str | None = Field(default=None, min_length=1, max_length=60)
     game: Game | None = None
+    project_id: ProjectRef | None = None
     is_public: bool | None = None
     cost: int | None = Field(default=None, ge=0, le=99)
-    card_type: Literal['角色', '法術', '道具'] | None = None
+    card_type: CardType | None = None
     symbol: str | None = Field(default=None, min_length=1, max_length=8)
+    effect: CardEffect | None = None
+    attributes: list[CardAttribute] | None = Field(default=None, max_length=MAX_ATTRIBUTES)
 
     @model_validator(mode='after')
     def changes_required(self):
@@ -90,6 +132,46 @@ class DeckInput(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError('card IDs must be unique')
         return self
+
+
+CARD_FIELDS = ('cost', 'card_type', 'symbol', 'effect', 'attributes')
+
+
+def attributes_json(attributes):
+    return json.dumps([attribute.model_dump() for attribute in attributes or []], ensure_ascii=False)
+
+
+def migrate_card_table(database_path):
+    """Older databases allowed only 角色/法術/道具 and had no effect or attributes: rebuild work_cards once.
+
+    Foreign keys are switched off for the copy, so deck_cards rows (which point at work_cards) are kept.
+    """
+    connection = sqlite3.connect(database_path, timeout=10)
+    try:
+        schema = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'work_cards'").fetchone()
+        if not schema or 'attrs_json' in schema[0]:
+            return
+        connection.execute('PRAGMA foreign_keys = OFF')
+        with connection:
+            connection.execute('''CREATE TABLE work_cards_migrated (
+                work_id TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+                cost INTEGER NOT NULL CHECK (cost BETWEEN 0 AND 99),
+                card_type TEXT NOT NULL CHECK (length(card_type) BETWEEN 1 AND 20),
+                symbol TEXT NOT NULL CHECK (length(symbol) BETWEEN 1 AND 8),
+                effect TEXT NOT NULL DEFAULT '' CHECK (length(effect) <= 500),
+                attrs_json TEXT NOT NULL DEFAULT '[]'
+            )''')
+            connection.execute('''INSERT INTO work_cards_migrated (work_id, cost, card_type, symbol)
+                SELECT work_id, cost, card_type, symbol FROM work_cards''')
+            connection.execute('DROP TABLE work_cards')
+            connection.execute('ALTER TABLE work_cards_migrated RENAME TO work_cards')
+        problems = connection.execute('PRAGMA foreign_key_check').fetchall()
+        if problems:
+            raise RuntimeError(f'work_cards migration left {len(problems)} broken references')
+    finally:
+        connection.execute('PRAGMA foreign_keys = ON')
+        connection.close()
 
 
 def now_iso(previous=None):
@@ -153,8 +235,10 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
             CREATE TABLE IF NOT EXISTS work_cards (
                 work_id TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
                 cost INTEGER NOT NULL CHECK (cost BETWEEN 0 AND 99),
-                card_type TEXT NOT NULL CHECK (card_type IN ('角色', '法術', '道具')),
-                symbol TEXT NOT NULL CHECK (length(symbol) BETWEEN 1 AND 8)
+                card_type TEXT NOT NULL CHECK (length(card_type) BETWEEN 1 AND 20),
+                symbol TEXT NOT NULL CHECK (length(symbol) BETWEEN 1 AND 8),
+                effect TEXT NOT NULL DEFAULT '' CHECK (length(effect) <= 500),
+                attrs_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE TABLE IF NOT EXISTS work_decks (
                 work_id TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE
@@ -166,6 +250,12 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
                 PRIMARY KEY (deck_id, card_id)
             );
         ''')
+        work_columns = {row[1] for row in db.execute('PRAGMA table_info(works)')}
+        if 'project_id' not in work_columns:
+            db.execute('ALTER TABLE works ADD COLUMN project_id TEXT')
+        db.execute('CREATE INDEX IF NOT EXISTS works_by_project ON works(owner_key, project_id)')
+    migrate_card_table(database_path)
+    with database() as db:
         _seed_demo_works(db)
 
     def cleanup_account(db, owner_key):
@@ -180,6 +270,14 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
         session = auth.require_session(request, csrf=True)
         return auth.owner_key(session.user_id)
 
+    def project_for(db, project_id, owner_key):
+        """'' (no project) or one of the owner's projects; anything else is refused."""
+        if not project_id:
+            return None
+        if not db.execute('SELECT 1 FROM projects WHERE id = ? AND owner_key = ?', (project_id, owner_key)).fetchone():
+            raise HTTPException(404, '找不到你的這個專案，作品無法放進去。')
+        return project_id
+
     def visible_work(db, work_id, owner_key):
         row = db.execute('SELECT * FROM works WHERE id = ? AND (is_public = 1 OR owner_key = ?)',
                          (work_id, owner_key or '')).fetchone()
@@ -193,14 +291,18 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
             'is_public': bool(row['is_public']), 'is_owner': row['owner_key'] == owner_key,
             'updated_at': row['updated_at']
         }
+        # Only the owner learns which (possibly private) project a work belongs to.
+        item['project_id'] = row['project_id'] if item['is_owner'] else None
         if row['kind'] == 'canvas':
             item['nodes'] = [dict(node) for node in db.execute(
                 'SELECT id, text, x, y, type FROM canvas_nodes WHERE work_id = ? ORDER BY rowid', (row['id'],))]
             item['edges'] = [[edge['source_id'], edge['target_id']] for edge in db.execute(
                 'SELECT source_id, target_id FROM canvas_edges WHERE work_id = ?', (row['id'],))]
         elif row['kind'] == 'card':
-            card = db.execute('SELECT cost, card_type, symbol FROM work_cards WHERE work_id = ?', (row['id'],)).fetchone()
-            item.update(cost=card['cost'], type=card['card_type'], symbol=card['symbol'])
+            card = db.execute('SELECT cost, card_type, symbol, effect, attrs_json FROM work_cards WHERE work_id = ?',
+                              (row['id'],)).fetchone()
+            item.update(cost=card['cost'], type=card['card_type'], symbol=card['symbol'], effect=card['effect'],
+                        attributes=json.loads(card['attrs_json'] or '[]'))
         else:
             item['cards'] = {
                 card['card_id']: card['quantity'] for card in db.execute('''
@@ -227,14 +329,16 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
         work_id = str(uuid4())
         stamp = now_iso()
         with database() as db:
-            db.execute('''INSERT INTO works (id, owner_key, kind, name, game, is_public, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-                (work_id, owner_key, body.kind, body.name, body.game, int(body.is_public), stamp, stamp))
+            project_id = project_for(db, body.project_id, owner_key)
+            db.execute('''INSERT INTO works (id, owner_key, kind, name, game, is_public, created_at, updated_at, project_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                (work_id, owner_key, body.kind, body.name, body.game, int(body.is_public), stamp, stamp, project_id))
             if body.kind == 'canvas':
                 db.execute('INSERT INTO work_canvases VALUES (?)', (work_id,))
             elif body.kind == 'card':
-                db.execute('INSERT INTO work_cards VALUES (?, ?, ?, ?)',
-                           (work_id, body.cost, body.card_type, body.symbol))
+                db.execute('''INSERT INTO work_cards (work_id, cost, card_type, symbol, effect, attrs_json)
+                    VALUES (?, ?, ?, ?, ?, ?)''', (work_id, body.cost, body.card_type, body.symbol, body.effect,
+                                                   attributes_json(body.attributes)))
             else:
                 db.execute('INSERT INTO work_decks VALUES (?)', (work_id,))
             row = db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone()
@@ -255,8 +359,13 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
             row = db.execute('SELECT * FROM works WHERE id = ? AND owner_key = ?', (work_id, owner_key)).fetchone()
             if not row:
                 raise HTTPException(404, '找不到你擁有的這項作品。')
-            if any(field in changes for field in ('cost', 'card_type', 'symbol')) and row['kind'] != 'card':
-                raise HTTPException(422, '只有卡牌可以修改費用、類型與符號。')
+            if any(field in changes for field in CARD_FIELDS) and row['kind'] != 'card':
+                raise HTTPException(422, '只有卡牌可以修改費用、類型、符號、效果與屬性。')
+            if 'project_id' in changes:
+                changes['project_id'] = project_for(db, changes['project_id'], owner_key)
+            if 'attributes' in changes:
+                changes['attrs_json'] = attributes_json(body.attributes)
+                del changes['attributes']
             next_game = changes.get('game', row['game'])
             if row['kind'] == 'card' and 'game' in changes:
                 used_by_other_game = db.execute('''SELECT 1 FROM deck_cards dc JOIN works d ON d.id = dc.deck_id
@@ -278,7 +387,7 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
                     WHERE dc.deck_id = ? AND c.is_public = 0 LIMIT 1''', (work_id,)).fetchone()
                 if private_card:
                     raise HTTPException(409, '牌組包含私人卡牌，請先公開或移除後再公開牌組。')
-            core = {key: changes.pop(key) for key in ('name', 'game', 'is_public') if key in changes}
+            core = {key: changes.pop(key) for key in ('name', 'game', 'is_public', 'project_id') if key in changes}
             if core:
                 assignments = ', '.join(f'{key} = :{key}' for key in core)
                 db.execute(f'UPDATE works SET {assignments}, updated_at = :stamp WHERE id = :id',
@@ -333,13 +442,12 @@ def create_work_router(database_path: Path, auth) -> APIRouter:
                 raise HTTPException(404, '找不到你擁有的牌組。')
             if deck['updated_at'] != body.updated_at:
                 raise HTTPException(409, '牌組已在其他分頁更新，請重新載入最新內容後再編輯。')
+            # Any of your own cards, or anyone's public card, can go in a deck (projects replace games A/B/C).
             for entry in body.cards:
-                card = db.execute('''SELECT w.game, w.owner_key, w.is_public FROM work_cards c
+                card = db.execute('''SELECT w.owner_key, w.is_public FROM work_cards c
                     JOIN works w ON w.id = c.work_id WHERE c.work_id = ?''', (entry.card_id,)).fetchone()
                 if not card or (card['owner_key'] != owner_key and not card['is_public']):
                     raise HTTPException(404, '牌組中的卡牌不存在或不可使用。')
-                if card['game'] != deck['game']:
-                    raise HTTPException(422, '牌組與卡牌必須屬於相同遊戲分類。')
                 if deck['is_public'] and not card['is_public']:
                     raise HTTPException(409, '公開牌組不能包含私人卡牌。')
             stamp = now_iso(deck['updated_at'])
@@ -381,7 +489,8 @@ def _seed_demo_works(db):
                 'demo-card-c3': (1, '法術', '◈'), 'demo-card-c4': (2, '角色', '☾'),
                 'demo-card-c5': (2, '道具', '◇')
             }[work_id]
-            db.execute('INSERT OR IGNORE INTO work_cards VALUES (?, ?, ?, ?)', (work_id, *card))
+            db.execute('INSERT OR IGNORE INTO work_cards (work_id, cost, card_type, symbol) VALUES (?, ?, ?, ?)',
+                       (work_id, *card))
         else:
             db.execute('INSERT OR IGNORE INTO work_decks VALUES (?)', (work_id,))
     nodes = [

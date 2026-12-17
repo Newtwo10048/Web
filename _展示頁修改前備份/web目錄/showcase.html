@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <title>PLAYGROUND — 設計者展示頁</title>
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="css/labs.css">
+  <link rel="stylesheet" href="css/showcase.css">
+  <!-- showcase.js runs first: it points the header 「登入」 link back to this page. -->
+  <script type="module" src="js/showcase.js"></script>
+  <script type="module" src="js/account-menu.js"></script>
+  <script defer src="js/theme.js"></script>
+</head>
+<body class="showcase-page">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-start">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
+      <span class="header-section">設計者展示頁</span>
+    </div>
+    <div class="header-actions">
+      <a class="back-link" href="studio.html#designers">← 設計者列表</a>
+      <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
+      <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
+    </div>
+  </header>
+
+  <main id="main" class="showcase-main">
+    <p class="breadcrumb"><a href="studio.html#designers">設計者展示頁</a><span aria-hidden="true"> / </span><b id="showcase-crumb">展示頁</b></p>
+    <p id="showcase-status" class="notice" role="status" aria-live="polite">正在載入展示頁…</p>
+
+    <section id="showcase-profile" class="showcase-profile" aria-labelledby="showcase-name" hidden>
+      <span id="showcase-avatar" class="showcase-avatar" aria-hidden="true"></span>
+      <div class="showcase-identity">
+        <p class="eyebrow">DESIGNER SHOWCASE</p>
+        <h1 id="showcase-name"></h1>
+        <p id="showcase-stats" class="showcase-stats"></p>
+        <p id="designer-bio" class="showcase-bio"></p>
+      </div>
+      <div id="owner-actions" class="owner-actions" hidden>
+        <a class="project-workspace-link" href="studio.html#my-projects">回工作室</a>
+        <button id="edit-bio" class="secondary" type="button">編輯自我介紹</button>
+        <a class="button-link" href="studio.html#account">更改顯示名稱</a>
+      </div>
+    </section>
+    <p id="owner-notice" class="notice owner-notice" hidden></p>
+
+    <form id="bio-form" class="bio-form" hidden>
+      <label>自我介紹（最多 160 字，會公開在展示頁）<textarea id="showcase-bio" maxlength="160" rows="3" placeholder="例如：喜歡做兩人對戰的小型卡牌遊戲。請勿填寫個人聯絡資料。"></textarea></label>
+      <p id="bio-error" class="notice error" role="alert" hidden></p>
+      <div class="button-row"><button class="primary" type="submit">儲存自我介紹</button><button id="cancel-bio" type="button">取消</button></div>
+    </form>
+
+    <div id="showcase-tabs" class="showcase-tabs" role="tablist" aria-label="展示頁內容" hidden>
+      <button id="tab-overview" type="button" role="tab" aria-controls="panel-overview" aria-selected="true">總覽</button>
+      <button id="tab-projects" type="button" role="tab" aria-controls="panel-projects" aria-selected="false" tabindex="-1">專案 <small id="count-projects">0</small></button>
+      <button id="tab-works" type="button" role="tab" aria-controls="panel-works" aria-selected="false" tabindex="-1">作品 <small id="count-works">0</small></button>
+    </div>
+    <section id="panel-overview" class="showcase-panel" role="tabpanel" aria-labelledby="tab-overview" hidden></section>
+    <section id="panel-projects" class="showcase-panel" role="tabpanel" aria-labelledby="tab-projects" hidden></section>
+    <section id="panel-works" class="showcase-panel" role="tabpanel" aria-labelledby="tab-works" hidden></section>
+  </main>
+
+  <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>展示頁只顯示設計者自己公開的專案與作品</span></footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

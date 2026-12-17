@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f2">
+  <script src="js/theme-boot.js"></script>
+  <title>PLAYGROUND — 專案工作區</title>
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="css/project.css">
+  <script type="module" src="js/project-detail.js"></script>
+  <script type="module" src="js/account-menu.js"></script>
+  <script defer src="js/theme.js"></script>
+  <script defer src="js/sidebar-resize.js"></script>
+</head>
+<body class="workspace-page">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-start">
+      <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
+      <span class="header-section">專案工作區</span>
+    </div>
+    <div class="header-actions">
+      <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
+      <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
+    </div>
+  </header>
+
+  <!-- Left sidebar: the studio-wide links (總功能) first, then this project's sections, stages and tools. -->
+  <aside class="studio-sidebar" id="sidebar" aria-label="專案導覽" data-resizable-from="960">
+    <p class="nav-caption" id="nav-global">總功能</p>
+    <nav class="studio-nav" aria-labelledby="nav-global">
+      <a href="studio.html#my-projects"><span aria-hidden="true">▣</span> 我的專案</a>
+      <a href="showcase.html?u=me"><span aria-hidden="true">◎</span> 我的展示頁</a>
+      <a href="studio.html#overview"><span aria-hidden="true">▤</span> 專案總覽</a>
+    </nav>
+    <div id="project-nav" class="project-nav" hidden>
+      <hr class="nav-divider">
+      <p class="nav-caption" id="nav-project">這個專案</p>
+      <nav id="workspace-nav" class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-project">
+        <button type="button" role="tab" id="tab-ideas" aria-controls="panel-ideas" aria-selected="true" data-panel="ideas"><span aria-hidden="true">✦</span> 想法與 GDD</button>
+        <button type="button" role="tab" id="tab-kanban" aria-controls="panel-kanban" aria-selected="false" data-panel="kanban" tabindex="-1"><span aria-hidden="true">▦</span> 看板 <small id="task-count">0</small></button>
+        <button type="button" role="tab" id="tab-playtests" aria-controls="panel-playtests" aria-selected="false" data-panel="playtests" tabindex="-1"><span aria-hidden="true">◷</span> 試玩紀錄 <small id="playtest-count">0</small></button>
+        <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" data-panel="source" tabindex="-1"><span aria-hidden="true">⌘</span> 版本控制</button>
+      </nav>
+      <p class="nav-caption nav-subcaption" id="nav-stage">階段</p>
+      <nav id="stage-nav" class="studio-nav stage-nav" aria-labelledby="nav-stage"></nav>
+      <p class="nav-caption nav-subcaption" id="nav-tools">設計工具</p>
+      <nav class="studio-nav" aria-labelledby="nav-tools">
+        <a id="tool-canvas" href="./#canvas"><span aria-hidden="true">⌘</span> 靈感畫布</a>
+        <a id="tool-decks" href="./#decks"><span aria-hidden="true">▱</span> 卡牌與牌組</a>
+      </nav>
+    </div>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
+
+  <main id="main" class="project-main">
+    <p class="breadcrumb"><a href="studio.html#my-projects">我的專案</a><span aria-hidden="true"> / </span><b id="project-name">專案工作區</b></p>
+    <section class="project-heading">
+      <div>
+        <h1 id="workspace-title">正在載入專案…</h1>
+        <p id="project-meta" class="section-description"></p>
+      </div>
+      <!-- 需求 117: the whole project (GDD, tasks, playtests, cards, decks, canvases, attachments). -->
+      <details class="export-menu" id="export-menu" hidden>
+        <summary>↓ 匯出專案</summary>
+        <div class="export-options">
+          <a id="export-zip" download>ZIP（含附件）</a>
+          <a id="export-md" download>Markdown 文件</a>
+          <a id="export-json" download>JSON 資料</a>
+        </div>
+      </details>
+    </section>
+
+    <p id="workspace-status" class="notice" role="status" aria-live="polite">正在確認登入狀態…</p>
+    <!-- After a stage switch: what the stage usually involves, and the tasks still open (filled by project-detail.js). -->
+    <section id="stage-reminder" class="stage-reminder" aria-labelledby="stage-reminder-title" hidden></section>
+    <div id="workspace-content" hidden>
+      <section id="panel-ideas" class="workspace-panel" role="tabpanel" aria-labelledby="tab-ideas">
+        <form id="ideas-form" class="workspace-form">
+          <label class="field-wide">初步想法<textarea name="idea" rows="4" maxlength="2000" placeholder="這個遊戲最想帶給玩家什麼體驗？"></textarea><small>最多 2,000 字</small></label>
+          <div class="form-divider"><span>GAME DESIGN DOCUMENT</span><span>GDD</span></div>
+          <label>一句話概念<textarea name="premise" rows="3" maxlength="2000" placeholder="用一句話描述遊戲的核心概念。"></textarea></label>
+          <label>世界觀與故事<textarea name="world" rows="5" maxlength="4000" placeholder="世界背景、角色、衝突與故事脈絡。"></textarea></label>
+          <label>核心玩法<textarea name="gameplay" rows="5" maxlength="4000" placeholder="玩家做什麼？遊戲如何開始、進行與結束？"></textarea></label>
+          <label>規則與系統<textarea name="mechanics" rows="5" maxlength="4000" placeholder="主要規則、資源、成長與勝敗條件。"></textarea></label>
+          <label>目標玩家<textarea name="audience" rows="3" maxlength="1000" placeholder="目標族群、遊玩情境與平台。"></textarea></label>
+        </form>
+      </section>
+
+      <section id="panel-kanban" class="workspace-panel" role="tabpanel" aria-labelledby="tab-kanban" hidden>
+        <form id="task-form" class="task-form">
+          <label class="visually-hidden" for="task-title">新增待辦事項</label>
+          <input id="task-title" name="title" required maxlength="120" placeholder="例如：完成第一版戰鬥流程">
+          <label>所屬階段<select id="task-stage" name="stage"></select></label>
+          <label>到期日<input id="task-due-date" name="due_date" type="date"></label>
+          <button type="submit" class="primary">＋ 新增待辦</button>
+        </form>
+        <div id="kanban-board" class="kanban-board"></div>
+      </section>
+
+      <section id="panel-playtests" class="workspace-panel" role="tabpanel" aria-labelledby="tab-playtests" hidden>
+        <details class="playtest-new" id="playtest-new">
+          <summary>＋ 新增試玩紀錄</summary>
+          <form id="playtest-form" class="workspace-form playtest-form">
+            <label>日期<input name="played_on" type="date" required></label>
+            <label>人數<input name="players" type="number" min="1" max="20" inputmode="numeric" placeholder="例如：3"></label>
+            <label>時長（分鐘）<input name="minutes" type="number" min="1" max="1440" inputmode="numeric" placeholder="例如：45"></label>
+            <label>版本（規則或牌組）<input name="version" maxlength="80" placeholder="例如：規則 v0.3、起始牌組 B"></label>
+            <label class="field-wide">結果<input name="result" maxlength="200" placeholder="例如：合作勝利；第 3 位玩家落後很多"></label>
+            <label class="field-wide">觀察<textarea name="notes" rows="4" maxlength="2000" placeholder="哪裡卡住、玩家的反應、規則被問了什麼…"></textarea></label>
+            <label class="field-wide">決定<textarea name="decisions" rows="3" maxlength="2000" placeholder="一行寫一件要改的事，之後可以一鍵轉成任務。"></textarea></label>
+            <p id="playtest-error" class="form-problem" role="alert" hidden></p>
+            <div class="form-buttons field-wide">
+              <button type="submit" class="primary" id="playtest-submit">儲存試玩紀錄</button>
+              <button type="button" class="secondary" id="playtest-cancel">取消</button>
+            </div>
+          </form>
+        </details>
+        <div id="playtest-list" class="playtest-list"></div>
+      </section>
+
+      <section id="panel-source" class="workspace-panel" role="tabpanel" aria-labelledby="tab-source" hidden>
+        <div class="source-grid">
+          <form id="source-form" class="workspace-form source-form">
+            <label>Repository URL<input name="repository_url" type="url" maxlength="300" placeholder="https://github.com/account/repository"></label>
+            <p class="form-hint">支援 GitHub、GitLab 與 Bitbucket 的 HTTPS 倉庫網址。</p>
+            <label>主要分支<input name="branch" required maxlength="80" placeholder="main"></label>
+            <p id="repository-problem" class="form-problem" aria-live="polite" hidden></p>
+          </form>
+          <article class="source-card">
+            <span class="source-mark" aria-hidden="true">⌘</span>
+            <p class="eyebrow">YOUR REPOSITORY</p>
+            <h3 id="repository-name">尚未連結倉庫</h3>
+            <p id="repository-description" class="form-hint">連結倉庫後，可以從這裡開啟並複製常用 Git 指令。</p>
+            <a id="repository-link" class="primary repository-link" href="#" target="_blank" rel="noopener noreferrer" hidden>開啟 Repository ↗</a>
+          </article>
+        </div>
+        <article class="git-guide">
+          <div><p class="eyebrow">QUICK COMMANDS</p><h3>常用版本控制流程</h3></div>
+          <p>在你的本機專案資料夾執行；此工作區不會直接讀取或修改本機 Git。</p>
+          <pre><code id="git-commands">git switch main
+git add .
+git commit -m "Describe your changes"
+git push origin main</code></pre>
+          <p class="form-hint">圖像、音效、模型等大型素材建議使用 Git LFS 管理。</p>
+          <button id="copy-commands" type="button">複製指令</button>
+        </article>
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer"><span>PLAYGROUND © 2026 · 專案工作區</span><span>IDEA. ORGANIZE. BUILD.</span></footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

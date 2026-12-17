@@ -1,0 +1,35 @@
+/* Header account area shared by index.html and studio.html.
+   Each page names its tokens differently, so every color falls back across both sets. */
+.account-slot { position:relative; display:flex; align-items:center; min-height:40px; }
+.account-loading { font-size:12px; color:var(--text-muted, var(--muted)); white-space:nowrap; }
+.login-link { display:inline-flex; align-items:center; min-height:40px; padding:0 16px; border-radius:999px; background:var(--text, var(--ink)); color:var(--surface); font-size:13px; font-weight:700; white-space:nowrap; }
+.login-link:hover { color:var(--surface); background:var(--accent); }
+.account-button { display:inline-flex; align-items:center; gap:8px; min-height:40px; max-width:220px; padding:3px 10px 3px 3px; border:1px solid var(--border, var(--line)); border-radius:999px; background:var(--surface); color:var(--text, var(--ink)); font-size:13px; cursor:pointer; }
+.account-button:hover { border-color:var(--accent); }
+.account-avatar { width:32px; height:32px; flex:none; border-radius:50%; display:grid; place-items:center; object-fit:cover; background:var(--accent-soft, var(--soft)); color:var(--accent); font-weight:800; font-size:14px; }
+.account-name { display:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.account-caret { font-size:10px; color:var(--text-muted, var(--muted)); }
+.account-menu { position:absolute; top:calc(100% + 8px); right:0; z-index:30; width:min(280px, calc(100vw - 24px)); padding:8px; border:1px solid var(--border, var(--line)); border-radius:14px; background:var(--surface); color:var(--text, var(--ink)); box-shadow:0 18px 50px #1b20302a; }
+.account-info { display:grid; gap:2px; padding:10px 12px 12px; margin-bottom:6px; border-bottom:1px solid var(--border, var(--line)); overflow-wrap:anywhere; }
+.account-info strong { font-size:14px; }
+.account-info small { font-size:12px; color:var(--text-muted, var(--muted)); }
+.menu-item { display:flex; align-items:center; width:100%; min-height:42px; padding:0 12px; border:0; border-radius:9px; background:none; color:inherit; font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+.menu-item:hover, .menu-item:focus-visible { background:var(--accent-soft, var(--soft)); color:var(--accent); }
+.confirm-dialog { width:min(420px, calc(100% - 28px)); padding:24px; border:1px solid var(--border, var(--line)); border-radius:18px; background:var(--surface); color:var(--text, var(--ink)); }
+.confirm-dialog::backdrop { background:#10151b88; }
+.confirm-dialog h2 { margin:0 0 10px; font-size:20px; }
+.confirm-dialog p { color:var(--text-muted, var(--muted)); font-size:14px; line-height:1.7; }
+.dialog-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+.dialog-actions button { min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border, var(--line)); background:var(--surface); color:inherit; font:inherit; cursor:pointer; }
+.dialog-actions .primary { background:var(--text, var(--ink)); border-color:var(--text, var(--ink)); color:var(--surface); font-weight:700; }
+.dialog-actions .danger { background:#b42318; border-color:#b42318; color:#fff; font-weight:700; }
+@media (min-width: 760px) { .account-name { display:inline; } }
+
+/* Logout: a demo identity is told its data goes with it, and can download a copy first. */
+.account-info .account-demo-note { color: var(--accent); font-weight: 600; }
+.confirm-dialog .logout-warning { color: var(--text, var(--ink)); font-weight: 600; }
+.logout-download { display: grid; gap: 6px; justify-items: start; margin-top: 4px; }
+.logout-download button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border, var(--line)); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.logout-download button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.logout-download button:disabled { opacity: .55; cursor: wait; }
+.confirm-dialog .logout-download .form-hint { margin: 0; font-size: 13px; color: var(--text-muted, var(--muted)); }

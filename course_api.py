@@ -39,6 +39,11 @@ class RegistrationCheck(BaseModel):
         return value
 
 
+# Only projects their owners published, and not those of demo identities (listed = 0), reach the overview.
+LISTED_PROJECTS = ('FROM projects p JOIN project_publications v ON v.project_id = p.id '
+                   'WHERE v.is_public = 1 AND v.listed = 1 AND (? IS NULL OR p.genre = ?)')
+
+
 def create_course_router(path, cookie_path='/', cookie_name=COOKIE_DEMO_NAME):
     """Public project summaries (no login), read by the sidebar and dashboard cards."""
     router = APIRouter()
@@ -48,7 +53,7 @@ def create_course_router(path, cookie_path='/', cookie_name=COOKIE_DEMO_NAME):
     def summaries():
         with closing(sqlite3.connect(path)) as db:
             return {'items': [dict(cid=cid, name=name, n=db.execute(
-                'SELECT COUNT(*) FROM projects WHERE (? IS NULL OR genre = ?)', (genre, genre)
+                f'SELECT COUNT(*) {LISTED_PROJECTS}', (genre, genre)
             ).fetchone()[0]) for cid, name, genre in categories]}
 
     @router.get('/api/root/co/{cid}')
@@ -59,8 +64,8 @@ def create_course_router(path, cookie_path='/', cookie_name=COOKIE_DEMO_NAME):
         with closing(sqlite3.connect(path)) as db:
             db.row_factory = sqlite3.Row
             # Exactly the four public columns; the summary and the owner stay private.
-            rows = db.execute('SELECT name, genre, stage, updated_at FROM projects WHERE (? IS NULL OR genre = ?) '
-                              'ORDER BY updated_at DESC, id', (selected[2], selected[2])).fetchall()
+            rows = db.execute(f'SELECT p.name, p.genre, p.stage, p.updated_at {LISTED_PROJECTS} '
+                              'ORDER BY p.updated_at DESC, p.id', (selected[2], selected[2])).fetchall()
             return {'items': [dict(row) for row in rows]}
 
     @router.post('/api/forms/registration-check')

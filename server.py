@@ -6,6 +6,10 @@ from auth_api import AuthService, AuthSettings, create_auth_router, load_env_fil
 from project_api import create_project_router, create_member_router
 from work_api import create_work_router
 from course_api import create_course_router
+from showcase_api import create_showcase_router
+from files_api import create_files_router
+from playtest_api import create_playtest_router
+from export_api import create_export_router
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -23,7 +27,8 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     @app.middleware("http")
     async def browser_security_headers(request, call_next):
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = (
+        # setdefault: a route may send a stricter policy (task attachments are served as sandboxed documents).
+        response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; "
             "script-src 'self'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -35,10 +40,13 @@ def create_app(database_path=None, settings=None, google_exchange=None):
             "object-src 'none'; "
             "base-uri 'self'; "
             "form-action 'self'"
-        )
+        ))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        # Pages, scripts and styles are revalidated on every load (ETag -> 304 when unchanged). Without this a
+        # browser may reuse an old cached module next to a new one after a deploy, and the page stops working.
+        response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     register_auth_errors(app)
@@ -48,6 +56,10 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     app.include_router(create_work_router(path, auth))
     app.include_router(create_course_router(path, auth.settings.cookie_path,
                                             f'{auth.settings.cookie_prefix}_profile_cookie_demo'))
+    app.include_router(create_showcase_router(path, auth))
+    app.include_router(create_files_router(path, auth))
+    app.include_router(create_playtest_router(path, auth))
+    app.include_router(create_export_router(path, auth))
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -57,10 +69,22 @@ def create_app(database_path=None, settings=None, google_exchange=None):
                     'name': '專案名稱必填，最多 60 個字元，且不可換行。', 'genre': '請選擇遊戲類型。',
                     'stage': '請選擇目前進度。', 'summary': '簡介最多 300 個字元，且不可包含控制字元。',
                     'display_name': '顯示名稱須為 1–30 個字元，且不可包含控制字元。',
-                    'body': '請至少送出一個要修改的欄位，且值不可為 null。'}
+                    'is_public': '公開設定只能是公開或不公開。', 'tagline': '一句話介紹最多 80 個字元，且不可換行。',
+                    'bio': '自我介紹最多 160 個字元，且不可包含控制字元。',
+                    'body': '請至少送出一個要修改的欄位，且值不可為 null。',
+                    'description': '描述最多 2,000 個字元。',
+                    'links': '參考網址須為 http:// 或 https:// 開頭的完整網址，標題最多 80 個字元，最多 10 個。',
+                    'played_on': '請填寫試玩日期。', 'players': '人數須為 1–20 人。', 'minutes': '時長須為 1–1440 分鐘。',
+                    'version': '版本最多 80 個字元，且不可換行。', 'result': '結果最多 200 個字元。',
+                    'notes': '觀察最多 2,000 個字元。', 'decisions': '決定最多 2,000 個字元。',
+                    'effect': '效果文字最多 500 個字元。', 'card_type': '卡牌類型須為 1–20 個字元，且不可換行。',
+                    'attributes': '屬性名稱須為 1–20 個字元、值最多 40 個字元，最多 12 個屬性。',
+                    'project_id': '請選擇你自己的專案。'}
         errors = {}
         for error in exc.errors():
-            field = str(error['loc'][-1])
+            location = [str(part) for part in error['loc'] if isinstance(part, str)]
+            # A problem inside a list (one link, one attribute) is reported on the list itself.
+            field = next((part for part in ('links', 'attributes') if part in location), location[-1] if location else 'body')
             errors[field] = messages.get(field, '此欄位格式或長度不正確。')
         return JSONResponse(status_code=422, content={'detail': '請修正表單欄位後再送出。', 'errors': errors})
     # API routes must come before the catch-all static mount.

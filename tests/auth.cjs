@@ -56,6 +56,10 @@ const { spawn } = require('node:child_process');
     await page.locator('#login-form').waitFor();
     assert.equal(await page.locator('#google-login').getAttribute('aria-disabled'), 'true');
     assert.equal(await page.evaluate(async () => (await fetch('api/auth/me')).status), 401);
+    // The login page leads with the one real sign-in; the course practice is folded under 「課程練習」.
+    assert.equal(await page.locator('#auth-labs').evaluate(details => details.open), false);
+    assert.equal(await page.locator('#auth-panel form').evaluateAll(forms => forms.filter(form => form.checkVisibility()).length), 1);
+    await page.locator('#auth-labs > summary').click();
     await page.locator('#simulate-login').click();
     assert.match(await page.locator('#simulation-status').innerText(), /模擬登入成功/);
     assert.match(await page.locator('#simulation-token').innerText(), /^demo-token-/);
@@ -66,11 +70,29 @@ const { spawn } = require('node:child_process');
     await page.locator('#login-email').fill('learner@example.com');
     await page.locator('#login-password').fill('practice-only-123');
     await page.locator('#login-form button[type=submit]').click();
-    await page.locator('#session-box').waitFor();
-    assert.match(await page.locator('#session-name').innerText(), /^示範玩家 [0-9A-F]{4}$/);
+    await page.waitForURL(/studio\.html#my-projects$/);  // 登入後自動打開工作室
+    assert.match(await page.locator('#account-button .account-name').textContent(), /^示範玩家 [0-9A-F]{4}$/);
     assert(!(await page.evaluate(() => document.cookie)).includes('s112321008_playground_session'));
     await page.locator('#member-navigation [data-view="my-projects"]').waitFor();
+    assert.doesNotMatch(await page.locator('#my-projects-panel').innerText(), /api\//, 'no API paths in the interface');
+    // A demo identity is told before logging out that its data goes too, and can download a copy first.
+    await page.locator('#account-button').click();
+    assert.match(await page.locator('#account-menu').innerText(), /示範身分：登出後資料會刪除/);
+    await page.locator('#logout-button').click();
+    await page.locator('#logout-dialog[open]').waitFor();
+    assert.match(await page.locator('#logout-title').innerText(), /示範資料會刪除/);
+    assert.equal(await page.locator('#confirm-logout').innerText(), '刪除資料並登出');
+    const backup = page.waitForEvent('download');
+    await page.locator('#logout-download').click();
+    const backupFile = JSON.parse(fs.readFileSync(await (await backup).path(), 'utf8'));
+    assert.equal(backupFile.format, 'playground-export');
+    assert(!JSON.stringify(backupFile).includes('csrf'), 'the backup has no CSRF token');
+    await page.locator('#logout-dialog button', { hasText: '取消' }).click();
+    assert.equal(await page.evaluate(async () => (await fetch('api/auth/me')).status), 200, 'cancel keeps the session');
     await page.locator('#member-navigation [data-view="account"]').click();
+    await page.locator('#account-labs').waitFor();
+    assert.equal(await page.locator('#account-labs').evaluate(details => details.open), false);
+    await page.locator('#account-labs > summary').click();
     await page.locator('#storage-title').waitFor();
     await page.locator('#nickname').fill('測試暱稱');
     for (const kind of ['local', 'session', 'cookie']) {
@@ -78,6 +100,7 @@ const { spawn } = require('node:child_process');
       assert.equal(await page.locator(`#${kind}-value`).innerText(), '測試暱稱');
     }
     await page.reload();
+    await page.locator('#account-labs > summary').click();
     await page.locator('#storage-title').waitFor();
     for (const kind of ['local', 'session', 'cookie']) {
       assert.equal(await page.locator(`#${kind}-value`).innerText(), '測試暱稱');
@@ -89,6 +112,7 @@ const { spawn } = require('node:child_process');
     await page.getByText('練習 Cookie 已清除。', { exact: true }).waitFor();
 
     await page.goto(`${base}/studio.html#auth`);
+    await page.locator('#auth-labs > summary').click();
     await page.locator('#registration-form button').click();
     assert.equal(await page.locator('#registration-username').getAttribute('aria-invalid'), 'true');
     await page.locator('#registration-username').fill('練習者');
@@ -106,6 +130,8 @@ const { spawn } = require('node:child_process');
     await page.goto(`${base}/preview.html`);
     const previewOptions = await page.locator('#preview-page').innerText();
     assert.doesNotMatch(previewOptions, /W08|W09|W10|Cookie/);
+    assert.match(previewOptions, /展示頁：我的展示頁/);
+    await page.waitForFunction(() => /專案工作區/.test(document.querySelector('#workspace-pages').textContent));
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const view of ['overview', 'auth', 'account', 'my-projects']) {

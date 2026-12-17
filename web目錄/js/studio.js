@@ -1,5 +1,6 @@
 import { onAuthChange } from './auth.js';
 import { setupCourse } from './course-progress.js';
+import { setupDesigners } from './designers.js';
 import { setupLoginView } from './login.js';
 import { setupMember } from './member.js';
 import { setupProjects } from './projects.js';
@@ -10,6 +11,7 @@ let view = 'overview', toastTimer;
 // One entry per view: which panel it shows and the breadcrumb label.
 const VIEWS = {
   overview: { panel: '#overview-panel', label: '專案總覽' },
+  designers: { panel: '#designers-panel', label: '設計者展示頁' },
   'my-projects': { panel: '#my-projects-panel', label: '我的專案' },
   auth: { panel: '#auth-panel', label: '登入' },
   account: { panel: '#account-panel', label: '帳號與隱私' },
@@ -43,9 +45,7 @@ function setView(next, refresh = true) {
     else item.removeAttribute('aria-current');
   });
   PANELS.forEach(panel => { $(panel).hidden = panel !== VIEWS[next].panel; });
-  // The hero introduces the studio on the overview only; other views start with their own heading.
-  $('#hero').hidden = next !== 'overview';
-  $('#demo-notice').hidden = !['overview', 'my-projects'].includes(next);
+  $('#demo-notice').hidden = !['overview', 'designers', 'my-projects'].includes(next);
   if (next === 'overview' && refresh) refreshCourse();
   setSidebar(false);
   if (location.hash !== `#${next}`) history.replaceState(null, '', `${location.pathname}${location.search}#${next}`);
@@ -76,6 +76,7 @@ document.addEventListener('click', event => {
   else if (target.hasAttribute('data-create-project')) projects.openForm();
   else if (target.dataset.editProject) projects.openForm(target.dataset.editProject);
   else if (target.dataset.deleteProject) projects.askDelete(target.dataset.deleteProject);
+  else if (target.dataset.togglePublic) projects.togglePublic(target.dataset.togglePublic);
   else if (target.dataset.close && !busy()) document.getElementById(target.dataset.close).close();
 });
 $('#menu-toggle').addEventListener('click', () => setSidebar($('#menu-toggle').getAttribute('aria-expanded') !== 'true', true));
@@ -102,7 +103,8 @@ window.addEventListener('hashchange', () => {
 });
 
 const refreshCourse = setupCourse(setView);
-const loginView = setupLoginView({ notify });
+const loginView = setupLoginView({ notify, showView: setView });
+const designers = setupDesigners();
 const member = setupMember({ notify, currentView: () => view });
 const projects = setupProjects({
   notify, showView: setView, currentView: () => view,
@@ -110,13 +112,18 @@ const projects = setupProjects({
   onChange: () => { member.refreshMenu(); refreshCourse(); }
 });
 viewHooks.auth = loginView.show;
+viewHooks.designers = designers.show;
 viewHooks.account = member.showAccount;
 viewHooks['my-projects'] = projects.show;
 
-onAuthChange(state => {
-  $('#sidebar-note-text').textContent = state.status === 'signed-in'
-    ? '記下新的遊戲點子，標上類型與目前進度。' : '登入後建立設計專案，記錄類型與目前進度。';
-});
-
 const initialView = location.hash.slice(1);
 setView(VIEWS[initialView] ? initialView : 'overview', false);
+if (!VIEWS[initialView]) {
+  // No view in the address: visitors start at the public overview, signed-in members at their studio.
+  let decided = false;
+  onAuthChange(state => {
+    if (decided || state.status === 'unknown') return;
+    decided = true;
+    if (state.status === 'signed-in' && view === 'overview') setView('my-projects');
+  });
+}

@@ -65,3 +65,21 @@
   .security-facts { grid-template-columns:1fr; gap:2px; }
   .security-facts dd { margin-bottom:10px; }
 }
+
+/* Course practice, folded under 「課程練習」 so the login and account pages lead with the real thing. */
+.course-labs { grid-column: 1 / -1; min-width: 0; margin-top: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.lab-grid > .course-labs { margin-top: 0; }
+#auth-panel .course-labs { max-width: 620px; }
+.course-labs > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 48px; padding: 14px 20px; cursor: pointer; list-style: none; border-radius: 16px; }
+.course-labs > summary::-webkit-details-marker { display: none; }
+.course-labs > summary::before { content: '▸'; flex: none; color: var(--muted); transition: transform .15s; }
+.course-labs[open] > summary::before { transform: rotate(90deg); }
+.course-labs > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.course-labs-title { font-weight: 700; }
+.course-labs > summary small { flex: 1 1 16rem; color: var(--muted); font-size: 12px; }
+.course-labs > .lab-grid { padding: 0 14px 14px; }
+.course-labs .lab-card { background: var(--bg); }
+
+/* 下載我的資料 on the account page. */
+.download-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; }
+.download-row .form-hint { flex: 1 1 14rem; }

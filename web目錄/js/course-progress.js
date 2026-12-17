@@ -74,7 +74,7 @@ export function setupCourse(showView) {
           $(target).append(button);
         }
       }
-      $('#overview-summary-status').textContent = '統計所有公開的設計專案，含示範資料。';
+      $('#overview-summary-status').textContent = '統計設為公開的設計專案（含示範資料；示範登入的專案不列入）。';
       markSelected();
       const selected = data.items.find(item => item.cid === active) || data.items[0];
       if (selected) await detail(selected.cid, selected.name);

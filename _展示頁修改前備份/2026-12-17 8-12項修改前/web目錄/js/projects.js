@@ -1,0 +1,215 @@
+// Design projects (member area): list, create, edit, publish and delete.
+// Writes go through authJson, so they carry the login cookie and CSRF token.
+// Projects start private; publishing shows name, genre, stage and tagline on the owner's showcase.
+import { authJson, authState, onAuthChange, refreshAuth } from './auth.js';
+import { prepareForm, validateForm, clearErrors, serverErrors } from './form-validation.js';
+import { $, element, formatTime } from './dom.js';
+
+// W07 dictionary: the API sends codes, the page shows words.
+export const GENRES = { card: '卡牌遊戲', board: '桌上遊戲', video: '電子遊戲' };
+export const STAGES = { idea: '構想', prototype: '原型', playtest: '試玩測試', production: '製作', done: '完成' };
+
+export function setupProjects({ notify, showView, currentView, onChange }) {
+  let projects = [], editing = null, deleting = null, busy = false, generation = 0, identity = 'unknown';
+  const form = $('#project-form');
+  prepareForm(form);
+
+  function status(message) {
+    $('#my-projects-status').textContent = message;
+  }
+
+  function actionButton(text, attribute, project, className = '') {
+    const button = element('button', className, text);
+    button.type = 'button';
+    button.dataset[attribute] = project.id;
+    button.setAttribute('aria-label', `${text}「${project.name}」`);
+    return button;
+  }
+
+  // Text nodes only: a project name like <img onerror=…> stays plain text.
+  function card(project) {
+    const item = element('article', 'project-card');
+    const tags = element('div', 'card-tags');
+    tags.append(element('span', `tag genre-${project.genre}`, GENRES[project.genre] || project.genre),
+      element('span', `tag stage-${project.stage}`, STAGES[project.stage] || project.stage),
+      element('span', project.is_public ? 'tag visibility is-public' : 'tag visibility', project.is_public ? '公開' : '不公開'));
+    const tagline = element('p', 'project-tagline', project.tagline ? `一句話介紹：${project.tagline}` : '');
+    tagline.hidden = !project.tagline;
+    const summary = element('p', project.summary ? 'project-summary' : 'project-summary is-empty', project.summary || '尚未填寫簡介。');
+    const time = element('time', 'project-time', `更新於 ${formatTime(project.updated_at)}`);
+    time.dateTime = project.updated_at;
+    const actions = element('div', 'button-row');
+    const workspace = element('a', 'project-workspace-link', '開啟工作區');
+    // No "+" in the page name: the course host's IIS rejects URL paths that contain "+".
+    workspace.href = `project.html?id=${encodeURIComponent(project.id)}`;
+    const publish = actionButton(project.is_public ? '取消公開' : '設為公開', 'togglePublic', project, 'secondary');
+    publish.setAttribute('aria-pressed', String(!!project.is_public));
+    actions.append(workspace, actionButton('編輯', 'editProject', project), publish, actionButton('刪除', 'deleteProject', project, 'secondary'));
+    item.append(tags, element('h3', '', project.name), tagline, summary, time, actions);
+    return item;
+  }
+
+  function render() {
+    const list = $('#project-list');
+    list.replaceChildren(...projects.map(card));
+    if (!projects.length) list.append(element('p', 'empty-state', '還沒有專案。按「＋ 建立專案」記下第一個點子。'));
+  }
+
+  async function load() {
+    const current = ++generation;
+    const list = $('#project-list');
+    if (authState().status === 'unknown') await refreshAuth();
+    if (current !== generation) return;
+    if (authState().status !== 'signed-in') {
+      projects = [];
+      list.replaceChildren();
+      const login = element('button', 'secondary', '前往登入');
+      login.type = 'button';
+      login.dataset.view = 'auth';
+      $('#my-projects-status').replaceChildren(document.createTextNode('登入後才能建立與管理你的設計專案。 '), login);
+      return;
+    }
+    status('正在載入我的專案…');
+    list.setAttribute('aria-busy', 'true');
+    try {
+      const data = await authJson('api/member/projects');
+      if (current !== generation) return;  // an older response must not overwrite a newer one
+      if (!Array.isArray(data?.items)) throw new Error('專案資料格式有誤。');
+      projects = data.items;
+      render();
+      status(projects.length ? `${projects.length} 個專案屬於你的帳號。` : '');
+    } catch (error) {
+      if (current === generation) status(error.message);
+    } finally {
+      if (current === generation) list.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  async function openForm(id = '') {
+    if (authState().status === 'unknown') await refreshAuth();
+    if (authState().status !== 'signed-in') {
+      showView('auth');
+      notify('請先登入，才能建立設計專案。');
+      return;
+    }
+    editing = projects.find(project => project.id === id) || null;
+    form.reset();
+    clearErrors(form);
+    $('#project-error').hidden = true;
+    $('#project-dialog-title').textContent = editing ? '編輯設計專案' : '建立設計專案';
+    form.querySelector('button[type=submit]').textContent = editing ? '儲存變更' : '建立專案';
+    if (editing) {
+      $('#project-name').value = editing.name;
+      $('#project-genre').value = editing.genre;
+      $('#project-stage').value = editing.stage;
+      $('#project-summary').value = editing.summary;
+      $('#project-tagline').value = editing.tagline || '';
+      $('#project-is_public').checked = !!editing.is_public;
+    }
+    $('#project-dialog').showModal();
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !validateForm(form)) return;
+    busy = true;
+    const submit = form.querySelector('button[type=submit]');
+    const label = submit.textContent;
+    submit.disabled = true;
+    submit.textContent = '正在儲存…';  // W05: the button text reflects the current state
+    $('#project-error').hidden = true;
+    const body = { name: $('#project-name').value, genre: $('#project-genre').value,
+      stage: $('#project-stage').value, summary: $('#project-summary').value,
+      tagline: $('#project-tagline').value, is_public: $('#project-is_public').checked,
+      ...(editing ? { updated_at: editing.updated_at } : {}) };
+    try {
+      if (!editing) {
+        // Like a new file in a design tool, a new project opens straight in its workspace.
+        const project = await authJson('api/projects', { method: 'POST', body });
+        $('#project-dialog').close();
+        location.assign(`project.html?id=${encodeURIComponent(project.id)}`);
+        return;
+      }
+      await authJson(`api/projects/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body });
+      $('#project-dialog').close();
+      notify('專案已更新。');
+      if (currentView() === 'my-projects') await load(); else showView('my-projects');
+      onChange();
+    } catch (error) {
+      serverErrors(form, error.errors);
+      $('#project-error').textContent = error.message;
+      $('#project-error').hidden = false;
+    } finally {
+      busy = false;
+      submit.disabled = false;
+      submit.textContent = label;
+    }
+  });
+
+  function publishedMessage(project) {
+    if (!project.is_public) return `「${project.name}」已取消公開。`;
+    return authState().user?.provider === 'demo'
+      ? `「${project.name}」已公開到你的展示頁（示範身分不會列入專案總覽）。`
+      : `「${project.name}」已公開到你的展示頁與專案總覽。`;
+  }
+
+  // One click publishes or hides a project; visibility does not change the project's edit version.
+  async function togglePublic(id) {
+    const project = projects.find(item => item.id === id);
+    if (busy || !project) return;
+    busy = true;
+    const button = document.querySelector(`[data-toggle-public="${CSS.escape(id)}"]`);
+    if (button) button.disabled = true;
+    try {
+      const saved = await authJson(`api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: { is_public: !project.is_public } });
+      notify(publishedMessage(saved));
+      await load();
+      onChange();
+    } catch (error) {
+      status(`無法變更公開狀態：${error.message}`);
+      if (button) button.disabled = false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function askDelete(id) {
+    deleting = projects.find(project => project.id === id) || null;
+    if (!deleting) return;
+    $('#project-delete-name').textContent = `「${deleting.name}」會從你的帳號刪除，也會從展示頁與專案總覽移除，無法復原。`;
+    $('#project-delete-error').hidden = true;
+    $('#project-delete-dialog').showModal();
+  }
+
+  $('#confirm-project-delete').addEventListener('click', async () => {
+    if (busy || !deleting) return;
+    busy = true;
+    const button = $('#confirm-project-delete');
+    button.disabled = true;
+    try {
+      await authJson(`api/projects/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' });
+      deleting = null;
+      $('#project-delete-dialog').close();
+      notify('專案已刪除。');
+      await load();
+      onChange();
+    } catch (error) {
+      $('#project-delete-error').textContent = `刪除失敗：${error.message}`;
+      $('#project-delete-error').hidden = false;
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
+
+  $('#refresh-my-projects').addEventListener('click', load);
+
+  onAuthChange(state => {
+    // Projects belong to an account: reload when a different person (or nobody) is signed in.
+    const next = state.status === 'signed-in' ? `in:${state.user.created_at}` : state.status;
+    if (next !== identity && currentView() === 'my-projects') load();
+    identity = next;
+  });
+
+  return { show: load, openForm, askDelete, togglePublic, isBusy: () => busy };
+}

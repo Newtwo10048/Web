@@ -57,24 +57,45 @@ const { spawn } = require('node:child_process');
     assert.equal(await page.evaluate(() => localStorage.getItem('playground-v1')), null);
     check('Old forum links fall back to the canvas and obsolete browser data is cleared');
 
-    await page.goto(`${base}/studio.html#auth`);
+    // A visitor can start right away: 「＋ 新建畫布」 goes to the login and back to the open form.
+    await page.goto(`${base}/#canvas`);
+    await page.locator('.canvas-board .node').first().waitFor();
+    assert.equal(await page.locator('#create-button').isVisible(), true);
+    await page.locator('#create-button').click();
+    await page.waitForURL(/studio\.html\?next=index\.html%3Fnew%3Dcanvas%23canvas#auth$/);
     await page.locator('#login-form').waitFor();
     await page.locator('#login-email').fill('learner@example.com');
     await page.locator('#login-password').fill('practice-only-123');
     await page.locator('#login-form button[type=submit]').click();
-    await page.locator('#session-box').waitFor();
-    await page.goto(`${base}/`);
+    await page.waitForURL(/index\.html/);
+    await page.locator('#board-form').waitFor();
+    await page.waitForFunction(() => location.search === '' && location.hash === '#canvas');
     await page.locator('#account-button').waitFor();
     await page.locator('#memberNavigation [data-page="decks"]').waitFor();
-    check('Demo login is shared between the studio and design toolbox');
+    check('A visitor\'s 新建畫布 goes through the shared login and back to the open form');
 
     const suffix = Date.now();
     const canvasName = `E2E 畫布 ${suffix}`;
     const noteText = `E2E 節點 ${suffix}`;
-    await page.locator('#hero-action').click();
+    // Works belong to the member's projects: a new account has none yet, so the form says where to make one.
+    await page.locator('#board-form').waitFor();  // already open after the login round trip
+    assert.equal(await page.locator('#board-form [name="project_id"]').inputValue(), '');
+    await page.locator('#board-form .form-note a[href="studio.html#my-projects"]').waitFor();
+    const projectName = `E2E 專案 ${suffix}`;
+    const projectId = await page.evaluate(async name => {
+      const { csrfHeaders } = await import('./js/api.js');
+      const response = await fetch('api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+        body: JSON.stringify({ name, genre: 'card' }) });
+      return (await response.json()).id;
+    }, projectName);
+    assert(projectId);
+    await page.goto(`${base}/?project=${projectId}#canvas`);
+    await page.locator('#dashboardCards .project-pick[aria-pressed="true"]').filter({ hasText: projectName }).waitFor();
+    assert.match(await page.locator('#scopeLabel').innerText(), new RegExp(`目前顯示：${projectName}`));
+    await page.locator('#create-button').click();
     await page.locator('#board-form').waitFor();
+    assert.equal(await page.locator('#board-form [name="project_id"]').inputValue(), projectId, 'new works start in the project being viewed');
     await page.locator('#board-form [name="name"]').fill(canvasName);
-    await page.locator('#board-form [name="game"]').selectOption('C');
     await page.locator('#board-form button').click();
     await page.locator('#board-name').waitFor();
     await page.waitForFunction(name => document.querySelector('#board-name')?.value === name, canvasName);
@@ -86,6 +107,28 @@ const { spawn } = require('node:child_process');
     const initialNodeSave = page.waitForResponse(canvasSaveFor('新的遊戲想法…'));
     await page.locator('[data-canvas="idea"]').click();
     await initialNodeSave;
+    // New nodes go to empty spots instead of a diagonal pile.
+    for (const kind of ['idea', 'note', 'idea']) {
+      const saved = page.waitForResponse(response => response.url().includes('/canvas') && response.request().method() === 'PUT');
+      await page.locator(`[data-canvas="${kind}"]`).click();
+      await saved;
+    }
+    const nodeBoxes = await page.locator('.canvas-board .node').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.equal(nodeBoxes.length, 4);
+    nodeBoxes.forEach((a, index) => nodeBoxes.slice(index + 1).forEach(b => assert(
+      a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'new nodes do not overlap')));
+    // Deleting a node can be undone from the message at the bottom.
+    const removable = await page.locator('.canvas-board .node').last().getAttribute('data-node-id');
+    await page.locator('.canvas-board .node').last().locator('header').click();
+    const removed = page.waitForResponse(response => response.url().includes('/canvas') && response.request().method() === 'PUT'
+      && !response.request().postDataJSON().nodes.some(node => node.id === removable));
+    await page.locator('[data-canvas="remove"]').click();
+    await removed;
+    const restoredNode = page.waitForResponse(response => response.url().includes('/canvas') && response.request().method() === 'PUT'
+      && response.request().postDataJSON().nodes.some(node => node.id === removable));
+    await page.locator('#toast .toast-action').click();
+    await restoredNode;
+    assert.equal(await page.locator(`.canvas-board .node[data-node-id="${removable}"]`).count(), 1);
     const nodeSave = page.waitForResponse(canvasSaveFor(noteText));
     await page.locator('.node textarea').last().fill(noteText);
     const savedCanvas = await nodeSave;
@@ -99,33 +142,70 @@ const { spawn } = require('node:child_process');
     }, { name: canvasName, text: noteText });
     assert(savedAfterReload);
     assert.equal(await page.locator('.node textarea').last().inputValue(), noteText);
-    check('A private canvas and node are written through the API and survive reload');
+    assert.equal(await page.locator('#board-project').inputValue(), projectId);
+    check('A private canvas in a project and its nodes are written through the API and survive reload; nodes find free spots; deletes can be undone');
 
     await page.locator('#memberNavigation [data-page="decks"]').click();
     const cardName = `E2E 卡牌 ${suffix}`;
     await page.locator('#add-card').click();
     await page.locator('#card-form [name="name"]').fill(cardName);
-    await page.locator('#card-form [name="game"]').selectOption('A');
+    assert.equal(await page.locator('#card-form [name="project_id"]').inputValue(), projectId);
+    await page.locator('#card-form [name="type"]').fill('遺物');  // any type, not only the suggested ones
     await page.locator('#card-form [name="cost"]').fill('5');
+    await page.locator('#card-form [name="effect"]').fill('抽兩張牌，\n然後棄一張。');
+    await page.locator('#card-form [data-add-attribute="攻擊"]').click();
+    await page.locator('#attr-rows .attr-row').last().locator('[name="attr-value"]').fill('3');
+    await page.locator('#card-form [data-add-attribute=""]').click();
+    await page.locator('#attr-rows .attr-row').last().locator('[name="attr-name"]').fill('陣營');
+    await page.locator('#attr-rows .attr-row').last().locator('[name="attr-value"]').fill('月面');
     await page.locator('#card-form button.primary').click();
     await page.locator('.card-row').filter({ hasText: cardName }).waitFor();
+    const savedCard = await page.evaluate(async name => {
+      const { items } = await fetch('api/works').then(response => response.json());
+      return items.find(item => item.kind === 'card' && item.name === name);
+    }, cardName);
+    assert.equal(savedCard.project_id, projectId);
+    assert.equal(savedCard.type, '遺物');
+    assert.equal(savedCard.effect, '抽兩張牌，\n然後棄一張。');
+    assert.deepEqual(savedCard.attributes, [{ name: '攻擊', value: '3' }, { name: '陣營', value: '月面' }]);
+    const cardText = await page.locator('.card-row').filter({ hasText: cardName }).innerText();
+    assert.match(cardText, /遺物/);
+    assert.match(cardText, /攻擊\s*3/);
 
     const deckName = `E2E 牌組 ${suffix}`;
     await page.locator('#create-button').click();
     await page.locator('#deck-form [name="name"]').fill(deckName);
-    await page.locator('#deck-form [name="game"]').selectOption('A');
+    assert.equal(await page.locator('#deck-form [name="project_id"]').inputValue(), projectId);
     await page.locator('#deck-form button.primary').click();
+    await page.locator(`#deck-cards button[aria-label="增加 ${cardName}"]`).waitFor();
+    // Own cards first: the public example cards wait behind a switch.
+    assert.equal(await page.locator('#deck-cards .card-row').count(), 1);
+    await page.locator('#deck-show-public').check();
+    assert(await page.locator('#deck-cards .card-row').count() > 1);
+    await page.locator('#deck-show-public').uncheck();
+    let deckPuts = 0;
+    const countDeckPuts = request => { if (request.method() === 'PUT' && request.url().endsWith('/deck')) deckPuts++; };
+    page.on('request', countDeckPuts);
     await page.locator(`#deck-cards button[aria-label="增加 ${cardName}"]`).click();
+    await page.locator(`#deck-cards [aria-label="${cardName} 的張數"]`).fill('3');
+    assert.match(await page.locator('#deck-summary').innerText(), /共 3 張 · 1 種 · 尚未儲存/);
+    assert.equal(deckPuts, 0, 'quantities are saved together, not on every click');
+    await page.locator('#deck-save').click();
     await page.waitForFunction(async ({ deckName: name, cardName: card }) => {
       const { items } = await fetch('api/works').then(response => response.json());
       const deck = items.find(item => item.kind === 'deck' && item.name === name);
       const savedCard = items.find(item => item.kind === 'card' && item.name === card);
-      return Boolean(deck && savedCard && deck.cards[savedCard.id] === 1);
+      return Boolean(deck && savedCard && deck.cards[savedCard.id] === 3);
     }, { deckName, cardName });
+    assert.equal(deckPuts, 1);
+    page.off('request', countDeckPuts);
+    await page.waitForFunction(() => !document.querySelector('#deck-summary').textContent.includes('尚未儲存'));
     await page.locator('#close-modal').click();
     await page.locator('.deck-tile').filter({ hasText: deckName }).waitFor();
-    assert.match(await page.locator('.deck-tile').filter({ hasText: deckName }).innerText(), /1 張卡牌/);
-    check('Cards and deck composition persist through the API and database');
+    assert.match(await page.locator('.deck-tile').filter({ hasText: deckName }).innerText(), /3 張卡牌/);
+    // The project card on top counts what is in the project.
+    assert.match(await page.locator('#dashboardCards .project-pick').filter({ hasText: projectName }).innerText(), /畫布 1 · 卡牌 1 · 牌組 1/);
+    check('Cards (type, effect, attributes) and deck composition persist in the project; typed quantities are saved in one request');
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const view of ['canvas', 'decks']) {

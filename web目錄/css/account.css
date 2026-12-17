@@ -21,6 +21,23 @@
 .confirm-dialog p { color:var(--text-muted, var(--muted)); font-size:14px; line-height:1.7; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
 .dialog-actions button { min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border, var(--line)); background:var(--surface); color:inherit; font:inherit; cursor:pointer; }
-.dialog-actions .primary { background:var(--text, var(--ink)); border-color:var(--text, var(--ink)); color:var(--surface); font-weight:700; }
+.dialog-actions .primary { background:#7761c8; border-color:#7761c8; color:#fff; font-weight:700; }
 .dialog-actions .danger { background:#b42318; border-color:#b42318; color:#fff; font-weight:700; }
 @media (min-width: 760px) { .account-name { display:inline; } }
+
+/* Logout: a demo identity is told its data goes with it, and can download a copy first. */
+.account-info .account-demo-note { color: var(--accent); font-weight: 600; }
+.confirm-dialog .logout-warning { color: var(--text, var(--ink)); font-weight: 600; }
+.logout-download { display: grid; gap: 6px; justify-items: start; margin-top: 4px; }
+.logout-download button { min-height: 44px; padding: 0 16px; border: 1px solid var(--border, var(--line)); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.logout-download button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.logout-download button:disabled { opacity: .55; cursor: wait; }
+.confirm-dialog .logout-download .form-hint { margin: 0; font-size: 13px; color: var(--text-muted, var(--muted)); }
+
+/* The sidebar's draggable edge (sidebar-resize.js), on every page with a left sidebar. */
+.sidebar-resizer { position: fixed; bottom: 0; z-index: 16; width: 9px; margin-left: -5px; cursor: col-resize; touch-action: none; }
+.sidebar-resizer[hidden] { display: none; }
+.sidebar-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; border-radius: 3px; background: transparent; transition: background .15s; }
+.sidebar-resizer:hover::after, .sidebar-resizer:focus-visible::after, body.is-resizing-sidebar .sidebar-resizer::after { background: var(--accent); }
+.sidebar-resizer:focus-visible { outline: none; }
+body.is-resizing-sidebar { cursor: col-resize; user-select: none; }
