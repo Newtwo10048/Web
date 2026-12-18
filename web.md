@@ -1,3 +1,4 @@
+https://github.com/Newtwo10048/Web
 # Web Programming實作教學
 
 > **課程定位**：Web Programming · 12週漸進式實作
@@ -3204,12 +3205,12 @@ UI
 ```
 
 至少確認：
-[ ] Public Access正常：可假設帳號demo 80%功能 (你的AI人設)
+[v] Public Access正常：可假設帳號demo 80%功能 (你的AI人設)
 [v] 新增正常
 [v] 查詢正常
 [v] 修改正常
 [v] 刪除正常
-[ ] Login / Permission 正常
+[v] Login / Permission 正常
 [v] 錯誤時有提示
 
 ## 4. API Key / Secrets
@@ -3374,7 +3375,7 @@ Console 有紀錄
 [v] API error handling 完成
 [v] .env 不在 GitHub
 [v] 有 .env.example
-[ ] 沒有明顯重複或超長 function
+[v] 沒有明顯重複或超長 function
 [v] Console 沒有重大 error
 [v] 專案可以完整 Demo
 
@@ -3425,15 +3426,15 @@ HTTPS可以保護：Browser ↔ Server之間傳輸的資料，避免內容被直
 
 ### 檢查
 
-[ ] 對外公開存取的網站使用 HTTPS
-[ ] 對外公開的 API 使用 HTTPS
-[ ] 沒有 HTTPS → HTTP 的 Mixed Content
-[ ] 若使用 Reverse Proxy，由 Reverse Proxy 負責 TLS termination
-[ ] Reverse Proxy → Backend 若使用 HTTP，僅限 localhost、同主機或可信任內網
-[ ] Backend 不直接暴露到 Internet
-[ ] 防火牆只開放必要的對外 Port，例如 80 / 443
-[ ] 若 Reverse Proxy 與 Backend 跨不可信任網路，內部連線也應使用 TLS / HTTPS
-[ ] 避免Mixed Content。例如：HTTPS 網頁 呼叫 → HTTP API，Browser可能直接阻擋。
+[v] 對外公開存取的網站使用 HTTPS
+[v] 對外公開的 API 使用 HTTPS
+[v] 沒有 HTTPS → HTTP 的 Mixed Content
+[v] 若使用 Reverse Proxy，由 Reverse Proxy 負責 TLS termination
+[v] Reverse Proxy → Backend 若使用 HTTP，僅限 localhost、同主機或可信任內網
+[v] Backend 不直接暴露到 Internet
+[v] 防火牆只開放必要的對外 Port，例如 80 / 443
+[v] 若 Reverse Proxy 與 Backend 跨不可信任網路，內部連線也應使用 TLS / HTTPS
+[v] 避免Mixed Content。例如：HTTPS 網頁 呼叫 → HTTP API，Browser可能直接阻擋。
 
 ## 3. Environment Variables
 
@@ -3530,22 +3531,22 @@ https://my-app.example
 
 ### 檢查
 
-[ ] Production Origin 已加入允許清單
-[ ] localhost只保留給開發環境
-[ ] 沒有不必要的 *
-[ ] Credential設定正確
+[v] Production Origin 已加入允許清單
+[v] localhost只保留給開發環境
+[v] 沒有不必要的 *
+[v] Credential設定正確
 
 ## 6. Public Deployment
 
 部署完成後，網站會變成：任何知道URL的人 → 都可能存取
 
 因此公開前要確認：
-[ ] 沒有測試帳號密碼
-[ ] 沒有真實個資
-[ ] 沒有Debug資料
-[ ] 沒有Secret
-[ ] 沒有管理員測試功能
-[ ] API有Authentication / Authorization
+[v] 沒有測試帳號密碼
+[v] 沒有真實個資
+[v] 沒有Debug資料
+[v] 沒有Secret
+[v] 沒有管理員測試功能
+[v] API有Authentication / Authorization
 
 ## 7. 不要只保護Frontend
 
@@ -3561,23 +3562,23 @@ https://my-app.example
 
 ### Console
 
-[ ] 沒有重大error
-[ ] 沒有token / password被console.log
-[ ] 沒有Mixed Content
+[v] 沒有重大error
+[v] 沒有token / password被console.log
+[v] 沒有Mixed Content
 
 ### Network
 
-[ ] API使用HTTPS
-[ ] Request URL正確
-[ ] Status Code正確
-[ ] CORS正常
-[ ] 沒有不必要的敏感資料
+[v] API使用HTTPS
+[v] Request URL正確
+[v] Status Code正確
+[v] CORS正常
+[v] 沒有不必要的敏感資料
 
 ### Application
 
-[ ] Cookie設定合理
-[ ] LocalStorage沒有Secret
-[ ] SessionStorage沒有不必要敏感資料
+[v] Cookie設定合理
+[v] LocalStorage沒有Secret
+[v] SessionStorage沒有不必要敏感資料
 
 ## 9. GitHub最後檢查
 
@@ -3644,26 +3645,27 @@ Optional
 ## 11. 最小部署前Checklist
 
 [v] Frontend使用HTTPS
-[ ] API使用HTTPS
+[v] API使用HTTPS
 [v] 沒有Mixed Content
 
 [v] Secret使用Environment Variables
 [v] .env沒有push到GitHub
 [v] Frontend沒有Private Secret
 
-[ ] Production CORS設定正確
+[v] Production CORS設定正確
 [v] 沒有不必要的 *
 
-[ ] API有Authentication
-[ ] 敏感操作有Authorization
+[v] API有Authentication
+[v] 敏感操作有Authorization
 
 [v] 沒有公開測試帳號密碼
 [v] 沒有真實個資
-[ ] 沒有Debug資訊
+[v] 沒有Debug資訊
 
 [v] Console沒有重大Error
-[ ] Network Request正常
+[v] Network Request正常
 
-[ ] 公開URL可以正常操作
+[v] 公開URL可以正常操作
 
 >結論：部署不是「把網站放上網」就完成，而是確認網站公開之後，HTTPS、Secrets、CORS與權限控制仍然安全。
+檢查都是專案最重要的一步，如果只相信AI，那出錯時誰該負責，完全掌握自己的項目，才算做好專案。

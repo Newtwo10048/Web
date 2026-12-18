@@ -126,7 +126,7 @@ npm run dev
 python -m uvicorn server:app --host 127.0.0.1 --port 7777
 ```
 
-開啟 http://localhost:7777/ ，設計工作室在 http://localhost:7777/studio.html 。若需讓其他裝置連線，可將 host 改為 0.0.0.0。
+開啟 http://localhost:7777/ ，設計工作室在 http://localhost:7777/studio.html 。部署到課程主機時要將 host 改為 0.0.0.0，IIS 才連得進來；`.env` 設了 `PLAYGROUND_PUBLIC_URL` 後，伺服器只回應 IIS（`163.22.22.45`）和這台電腦，其他人直接連 7777 會得到 403（見 `.env.example` 的 `PLAYGROUND_PROXY_IPS`）。
 
 ## 設計工具箱首頁
 

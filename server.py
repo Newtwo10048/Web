@@ -18,6 +18,11 @@ ROOT = Path(__file__).parent
 # Tests point PLAYGROUND_ENV_FILE at an empty file so a personal .env cannot change their results.
 load_env_file(os.environ.get('PLAYGROUND_ENV_FILE') or ROOT / '.env')
 
+# The course host's IIS reaches this server over the network, so uvicorn must listen on 0.0.0.0. Everyone
+# else on that network must use the public https address: only IIS and this computer are answered.
+COURSE_PROXY = '163.22.22.45'
+LOOPBACK = ('127.0.0.1', '::1')
+
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
@@ -52,6 +57,26 @@ FIELD_MESSAGES = {
 }
 
 
+def allowed_clients_from_env(env=None):
+    """Addresses that may connect, or None for no limit (no public URL, or PLAYGROUND_PROXY_IPS=*)."""
+    env = os.environ if env is None else env
+    if not env.get('PLAYGROUND_PUBLIC_URL', '').strip():
+        return None
+    proxies = env.get('PLAYGROUND_PROXY_IPS', '').strip() or COURSE_PROXY
+    if proxies == '*':
+        return None
+    return frozenset(LOOPBACK) | {address.strip() for address in proxies.split(',') if address.strip()}
+
+
+def only_from(allowed_clients):
+    async def check_client(request, call_next):
+        # request.client is the TCP peer; uvicorn ignores X-Forwarded-For unless it comes from this computer.
+        if not request.client or request.client.host not in allowed_clients:
+            return JSONResponse({'detail': '請從課程網址開啟本站。', 'code': 'direct_access'}, status_code=403)
+        return await call_next(request)
+    return check_client
+
+
 async def browser_security_headers(request, call_next):
     response = await call_next(request)
     # setdefault: a route may send a stricter policy (task attachments are served as sandboxed documents).
@@ -76,11 +101,13 @@ async def validation_error(request, exc):
     return JSONResponse(status_code=422, content={'detail': '請修正表單欄位後再送出。', 'errors': errors})
 
 
-def create_app(database_path=None, settings=None, google_exchange=None):
+def create_app(database_path=None, settings=None, google_exchange=None, allowed_clients=None):
     # No /docs, /redoc or /openapi.json: the public site must not list every API to visitors.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     path = Path(database_path or os.environ.get('PLAYGROUND_DB') or ROOT / 'data' / 'playground.sqlite3')
     auth = AuthService(path, settings or AuthSettings.from_env(), google_exchange=google_exchange)
+    if allowed_clients is not None:
+        app.middleware('http')(only_from(allowed_clients))
     app.middleware('http')(browser_security_headers)
     register_auth_errors(app)
     app.add_exception_handler(RequestValidationError, validation_error)
@@ -100,4 +127,4 @@ def create_app(database_path=None, settings=None, google_exchange=None):
     return app
 
 
-app = create_app()
+app = create_app(allowed_clients=allowed_clients_from_env())
