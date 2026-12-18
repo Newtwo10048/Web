@@ -8,7 +8,6 @@ Design notes
 - Requests that change data must send X-CSRF-Token and pass an Origin check.
 - Google secrets come only from environment variables / .env, never from browser code.
 """
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import base64
@@ -20,7 +19,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import sqlite3
 from threading import Lock
 from time import monotonic
 from typing import Callable
@@ -32,6 +30,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from course_api import EMAIL_PATTERN
+from db import open_database
 
 STUDENT_NO = 's112321008'
 APP_ID = 'playground'
@@ -163,6 +162,12 @@ class FixedWindowRateLimiter:
                 return max(1, ceil(expires_at - now))
             self._requests[key] = (count + 1, expires_at)
         return None
+
+    def enforce(self, request: Request, bucket: str, limit: int, message='操作過於頻繁，請稍後再試。'):
+        """Count this request, or answer 429 with Retry-After once the limit is used up."""
+        retry_after = self.retry_after(request, bucket, limit)
+        if retry_after is not None:
+            raise ApiProblem(429, message, 'rate_limited', {'Retry-After': str(retry_after)})
 
 
 def register_auth_errors(app):
@@ -308,16 +313,8 @@ class AuthService:
         with self.database() as db:
             db.executescript(SCHEMA)
 
-    @contextmanager
     def database(self):
-        connection = sqlite3.connect(self.path, timeout=10)
-        connection.row_factory = sqlite3.Row
-        connection.execute('PRAGMA foreign_keys = ON')
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+        return open_database(self.path)
 
     def now(self):
         return self.clock()
@@ -483,19 +480,29 @@ class ProfileUpdate(BaseModel):
         return value
 
 
-def create_auth_router(auth: AuthService) -> APIRouter:
+def login_redirect(query):
+    return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
+
+
+def start_google_session(auth, request, claims):
+    """Find or create the account for verified Google claims and sign it in."""
+    email = clean_text(claims['email'], 254)
+    name = clean_text(claims.get('name'), 30) or clean_text(email.split('@')[0], 30) or 'Google 使用者'
+    now = iso(auth.now())
+    with auth.database() as db:
+        subject = digest(f"google:{claims['sub']}")  # pseudonymous; still personal data under the PDPA
+        user = db.execute('SELECT id FROM users WHERE subject_hash = ?', (subject,)).fetchone()
+        user_id = user['id'] if user else uuid4().hex
+        if not user:
+            db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (user_id, 'google', subject, name, now, now))
+        auth.drop_request_sessions(db, request)
+        auth.cleanup(db)
+        # Email and picture are kept only with this session and disappear at logout or expiry.
+        return auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture')))
+
+
+def add_session_routes(router, auth, rate_limiter):
     settings = auth.settings
-    router = APIRouter(tags=['authentication'])
-    rate_limiter = FixedWindowRateLimiter()
-
-    def login_redirect(query):
-        return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
-
-    def enforce_rate_limit(request, bucket):
-        retry_after = rate_limiter.retry_after(request, bucket, limit=10)
-        if retry_after is not None:
-            raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited',
-                             {'Retry-After': str(retry_after)})
 
     @router.get('/api/auth/config')
     def config():
@@ -520,7 +527,7 @@ def create_auth_router(auth: AuthService) -> APIRouter:
         if not settings.demo_login:
             raise ApiProblem(404, '此伺服器未開放示範登入。', 'demo_disabled')
         auth.check_origin(request)  # login CSRF: another site must not sign the browser in
-        enforce_rate_limit(request, 'demo-login')
+        rate_limiter.enforce(request, 'demo-login', limit=10)
         now = iso(auth.now())
         user_id = uuid4().hex
         with auth.database() as db:
@@ -533,9 +540,27 @@ def create_auth_router(auth: AuthService) -> APIRouter:
         auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
         return response
 
+    @router.post('/api/auth/logout')
+    def logout(request: Request):
+        session = auth.session_from_request(request)
+        if session:
+            auth.require_csrf(request, session)
+            with auth.database() as db:
+                # Server-side invalidation: a copied cookie stops working too.
+                db.execute('DELETE FROM sessions WHERE id_hash = ?', (session.id_hash,))
+                if session.provider == 'demo':
+                    auth.forget_user(db, session.user_id)  # a demo identity and its projects end with the session
+        response = JSONResponse({'logged_out': True}, headers=NO_STORE)
+        auth.clear_cookie(response, settings.session_cookie)
+        return response
+
+
+def add_google_login_route(router, auth, rate_limiter):
+    settings = auth.settings
+
     @router.get('/api/auth/google/login')
     def google_login(request: Request):
-        enforce_rate_limit(request, 'google-login')
+        rate_limiter.enforce(request, 'google-login', limit=10)
         if not settings.google_enabled:
             return login_redirect('login_error=google_not_configured')
         binding, state, nonce = (secrets.token_urlsafe(32) for _ in range(3))
@@ -553,6 +578,10 @@ def create_auth_router(auth: AuthService) -> APIRouter:
         response = RedirectResponse(f'{GOOGLE_AUTH_URL}?{query}', status_code=302, headers=NO_STORE)
         auth.set_cookie(response, settings.oauth_cookie, binding, OAUTH_STATE_SECONDS, settings.oauth_cookie_path)
         return response
+
+
+def add_google_callback_route(router, auth):
+    settings = auth.settings
 
     @router.get('/api/auth/google/callback', name='google_callback')
     def google_callback(request: Request, code: str = '', state: str = '', error: str = ''):
@@ -580,37 +609,15 @@ def create_auth_router(auth: AuthService) -> APIRouter:
                                             auth.now().timestamp())
         except GoogleLoginError as problem:
             return fail(problem.reason)
-        email = clean_text(claims['email'], 254)
-        name = clean_text(claims.get('name'), 30) or clean_text(email.split('@')[0], 30) or 'Google 使用者'
-        now = iso(auth.now())
-        with auth.database() as db:
-            subject = digest(f"google:{claims['sub']}")  # pseudonymous; still personal data under the PDPA
-            user = db.execute('SELECT id FROM users WHERE subject_hash = ?', (subject,)).fetchone()
-            user_id = user['id'] if user else uuid4().hex
-            if not user:
-                db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (user_id, 'google', subject, name, now, now))
-            auth.drop_request_sessions(db, request)
-            auth.cleanup(db)
-            # Email and picture are kept only with this session and disappear at logout or expiry.
-            session_id = auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture')))
+        session_id = start_google_session(auth, request, claims)
         response = login_redirect('login=google')
         auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
         auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
         return response
 
-    @router.post('/api/auth/logout')
-    def logout(request: Request):
-        session = auth.session_from_request(request)
-        if session:
-            auth.require_csrf(request, session)
-            with auth.database() as db:
-                # Server-side invalidation: a copied cookie stops working too.
-                db.execute('DELETE FROM sessions WHERE id_hash = ?', (session.id_hash,))
-                if session.provider == 'demo':
-                    auth.forget_user(db, session.user_id)  # a demo identity and its projects end with the session
-        response = JSONResponse({'logged_out': True}, headers=NO_STORE)
-        auth.clear_cookie(response, settings.session_cookie)
-        return response
+
+def add_account_routes(router, auth):
+    settings = auth.settings
 
     @router.patch('/api/auth/profile')
     def update_profile(body: ProfileUpdate, request: Request):
@@ -630,4 +637,12 @@ def create_auth_router(auth: AuthService) -> APIRouter:
         auth.clear_cookie(response, settings.session_cookie)
         return response
 
+
+def create_auth_router(auth: AuthService) -> APIRouter:
+    router = APIRouter(tags=['authentication'])
+    rate_limiter = FixedWindowRateLimiter()
+    add_session_routes(router, auth, rate_limiter)
+    add_google_login_route(router, auth, rate_limiter)
+    add_google_callback_route(router, auth)
+    add_account_routes(router, auth)
     return router

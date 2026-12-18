@@ -257,109 +257,140 @@ function refreshTaskCard(task) {
   renderFileEditor(card.querySelector('[data-files-for]'), task);
 }
 
-function renderTasks() {
-  const board = $('#kanban-board');
-  board.replaceChildren();
-  for (const column of columns) {
-    const columnTasks = tasks.filter(task => task.status === column.id);
-    const section = element('section', 'kanban-column');
-    section.dataset.status = column.id;
-    section.setAttribute('aria-label', column.title);
-    const heading = element('h3', 'kanban-column-heading', column.title);
-    heading.append(element('span', '', String(columnTasks.length)));
-    const list = element('div', 'task-list');
-    list.dataset.status = column.id;
-    if (!columnTasks.length) list.append(element('p', 'kanban-empty', '拖曳待辦至此，或使用卡片按鈕移動。'));
-    for (const task of columnTasks) {
-      const card = element('article', 'task-card');
-      card.draggable = true;
-      card.dataset.taskId = task.id;
-      const thumb = taskThumb(task);
-      if (thumb) card.append(thumb);
-      card.append(element('p', 'task-title', task.title));
-      card.append(element('small', 'task-meta',
-        `${STAGE_NAMES[task.stage] || task.stage}${task.due_date ? ` · 到期 ${task.due_date}` : ''}`));
-      if (task.description) card.append(element('p', 'task-description', task.description));
-      const extras = taskExtras(task);
-      if (extras) card.append(extras);
-      const edit = element('details', 'task-edit');
-      edit.append(element('summary', '', '編輯任務'));
-      const editFields = element('div', 'task-edit-fields');
-      const titleLabel = element('label', '', '任務名稱');
-      const title = element('input');
-      title.type = 'text';
-      title.maxLength = 120;
-      title.value = task.title;
-      title.dataset.taskTitle = task.id;
-      title.setAttribute('aria-label', `待辦「${task.title}」名稱`);
-      titleLabel.append(title);
-      const stage = element('select');
-      stage.dataset.taskStage = task.id;
-      stage.setAttribute('aria-label', `待辦「${task.title}」所屬階段`);
-      STAGES.forEach(value => {
-        const option = element('option', '', STAGE_NAMES[value]);
-        option.value = value;
-        option.selected = value === task.stage;
-        stage.append(option);
-      });
-      const dueDate = element('input');
-      dueDate.type = 'date';
-      dueDate.value = task.due_date || '';
-      dueDate.dataset.taskDueDate = task.id;
-      dueDate.setAttribute('aria-label', `待辦「${task.title}」到期日`);
-      const update = element('button', 'secondary', '儲存任務設定');
-      update.type = 'button';
-      update.dataset.saveTask = task.id;
-      update.disabled = workflowBusy;
-      // 需求 45–48: notes, reference links and attachments, all in the task's editor.
-      const descriptionLabel = element('label', 'task-field-wide', '描述');
-      const description = element('textarea');
-      description.rows = 3;
-      description.maxLength = 2000;
-      description.placeholder = '筆記、做法、要注意的地方…';
-      description.value = task.description || '';
-      description.dataset.taskDescription = task.id;
-      descriptionLabel.append(description);
-      const linksBox = element('div', 'task-field-wide task-links-editor');
-      linksBox.dataset.linksFor = task.id;
-      linksBox.append(element('p', 'task-field-title', '參考網址'));
-      (task.links || []).forEach(link => linksBox.append(linkRow(link)));
-      const addLink = element('button', 'secondary add-link', '＋ 新增參考網址');
-      addLink.type = 'button';
-      addLink.dataset.addLink = task.id;
-      linksBox.append(addLink);
-      const filesBox = element('div', 'task-field-wide task-files-editor');
-      filesBox.dataset.filesFor = task.id;
-      renderFileEditor(filesBox, task);
-      editFields.append(titleLabel, stage, dueDate, descriptionLabel, linksBox, filesBox, update);
-      edit.append(editFields);
-      card.append(edit);
-      const actions = element('div', 'task-actions');
-      const next = columns[(columns.findIndex(item => item.id === task.status) + 1) % columns.length];
-      const move = element('button', '', task.status === 'done' ? '重新開啟' : `移至${next.title}`);
-      move.type = 'button';
-      move.dataset.moveTask = task.id;
-      move.dataset.toStatus = task.status === 'done' ? 'todo' : next.id;
-      move.disabled = workflowBusy;
-      if (task.status === 'doing') {
-        const moveBack = element('button', 'secondary', '退回待辦');
-        moveBack.type = 'button';
-        moveBack.dataset.moveBack = task.id;
-        moveBack.disabled = workflowBusy;
-        actions.append(moveBack);
-      }
-      const remove = element('button', 'task-delete', '刪除');
-      remove.type = 'button';
-      remove.dataset.deleteTask = task.id;
-      remove.disabled = workflowBusy;
-      remove.setAttribute('aria-label', `刪除待辦：${task.title}`);
-      actions.append(move, remove);
-      card.append(actions);
-      list.append(card);
-    }
-    section.append(heading, list);
-    board.append(section);
+// The form inside 「編輯任務」: name, stage, due date, notes, links and attachments (需求 45–48).
+function taskTitleField(task) {
+  const titleLabel = element('label', '', '任務名稱');
+  const title = element('input');
+  title.type = 'text';
+  title.maxLength = 120;
+  title.value = task.title;
+  title.dataset.taskTitle = task.id;
+  title.setAttribute('aria-label', `待辦「${task.title}」名稱`);
+  titleLabel.append(title);
+  return titleLabel;
+}
+
+function taskStageField(task) {
+  const stage = element('select');
+  stage.dataset.taskStage = task.id;
+  stage.setAttribute('aria-label', `待辦「${task.title}」所屬階段`);
+  STAGES.forEach(value => {
+    const option = element('option', '', STAGE_NAMES[value]);
+    option.value = value;
+    option.selected = value === task.stage;
+    stage.append(option);
+  });
+  return stage;
+}
+
+function taskDueDateField(task) {
+  const dueDate = element('input');
+  dueDate.type = 'date';
+  dueDate.value = task.due_date || '';
+  dueDate.dataset.taskDueDate = task.id;
+  dueDate.setAttribute('aria-label', `待辦「${task.title}」到期日`);
+  return dueDate;
+}
+
+function taskDescriptionField(task) {
+  const descriptionLabel = element('label', 'task-field-wide', '描述');
+  const description = element('textarea');
+  description.rows = 3;
+  description.maxLength = 2000;
+  description.placeholder = '筆記、做法、要注意的地方…';
+  description.value = task.description || '';
+  description.dataset.taskDescription = task.id;
+  descriptionLabel.append(description);
+  return descriptionLabel;
+}
+
+function taskLinksField(task) {
+  const linksBox = element('div', 'task-field-wide task-links-editor');
+  linksBox.dataset.linksFor = task.id;
+  linksBox.append(element('p', 'task-field-title', '參考網址'));
+  (task.links || []).forEach(link => linksBox.append(linkRow(link)));
+  const addLink = element('button', 'secondary add-link', '＋ 新增參考網址');
+  addLink.type = 'button';
+  addLink.dataset.addLink = task.id;
+  linksBox.append(addLink);
+  return linksBox;
+}
+
+function taskEditor(task) {
+  const edit = element('details', 'task-edit');
+  edit.append(element('summary', '', '編輯任務'));
+  const editFields = element('div', 'task-edit-fields');
+  const update = element('button', 'secondary', '儲存任務設定');
+  update.type = 'button';
+  update.dataset.saveTask = task.id;
+  update.disabled = workflowBusy;
+  const filesBox = element('div', 'task-field-wide task-files-editor');
+  filesBox.dataset.filesFor = task.id;
+  renderFileEditor(filesBox, task);
+  editFields.append(taskTitleField(task), taskStageField(task), taskDueDateField(task),
+    taskDescriptionField(task), taskLinksField(task), filesBox, update);
+  edit.append(editFields);
+  return edit;
+}
+
+// Move, back, and delete.
+function taskActions(task) {
+  const actions = element('div', 'task-actions');
+  const next = columns[(columns.findIndex(item => item.id === task.status) + 1) % columns.length];
+  const move = element('button', '', task.status === 'done' ? '重新開啟' : `移至${next.title}`);
+  move.type = 'button';
+  move.dataset.moveTask = task.id;
+  move.dataset.toStatus = task.status === 'done' ? 'todo' : next.id;
+  move.disabled = workflowBusy;
+  if (task.status === 'doing') {
+    const moveBack = element('button', 'secondary', '退回待辦');
+    moveBack.type = 'button';
+    moveBack.dataset.moveBack = task.id;
+    moveBack.disabled = workflowBusy;
+    actions.append(moveBack);
   }
+  const remove = element('button', 'task-delete', '刪除');
+  remove.type = 'button';
+  remove.dataset.deleteTask = task.id;
+  remove.disabled = workflowBusy;
+  remove.setAttribute('aria-label', `刪除待辦：${task.title}`);
+  actions.append(move, remove);
+  return actions;
+}
+
+function taskCard(task) {
+  const card = element('article', 'task-card');
+  card.draggable = true;
+  card.dataset.taskId = task.id;
+  const thumb = taskThumb(task);
+  if (thumb) card.append(thumb);
+  card.append(element('p', 'task-title', task.title));
+  card.append(element('small', 'task-meta',
+    `${STAGE_NAMES[task.stage] || task.stage}${task.due_date ? ` · 到期 ${task.due_date}` : ''}`));
+  if (task.description) card.append(element('p', 'task-description', task.description));
+  const extras = taskExtras(task);
+  if (extras) card.append(extras);
+  card.append(taskEditor(task), taskActions(task));
+  return card;
+}
+
+function taskColumn(column) {
+  const columnTasks = tasks.filter(task => task.status === column.id);
+  const section = element('section', 'kanban-column');
+  section.dataset.status = column.id;
+  section.setAttribute('aria-label', column.title);
+  const heading = element('h3', 'kanban-column-heading', column.title);
+  heading.append(element('span', '', String(columnTasks.length)));
+  const list = element('div', 'task-list');
+  list.dataset.status = column.id;
+  if (!columnTasks.length) list.append(element('p', 'kanban-empty', '拖曳待辦至此，或使用卡片按鈕移動。'));
+  list.append(...columnTasks.map(taskCard));
+  section.append(heading, list);
+  return section;
+}
+
+function renderTasks() {
+  $('#kanban-board').replaceChildren(...columns.map(taskColumn));
   $('#task-count').textContent = String(tasks.length);
   renderPlaytests();  // 「已轉成任務」 follows the tasks
 }
@@ -968,20 +999,52 @@ $('#copy-commands').addEventListener('click', async () => {
   }
 });
 
-async function load() {
+// False, with a message on the page, when the project cannot be opened yet.
+async function readyToLoad() {
   if (!projectId) {
     setStatus('網址缺少專案編號，請從「我的專案」重新開啟。', true);
-    return;
+    return false;
   }
   if (authState().status === 'unknown') await refreshAuth();
-  if (authState().status === 'anonymous') {
-    showLoginPrompt();
-    return;
+  if (authState().status === 'signed-in') return true;
+  if (authState().status === 'anonymous') showLoginPrompt();
+  else setStatus('目前無法確認登入狀態，請重新整理頁面或稍後再試。', true);
+  return false;
+}
+
+async function fetchProjectData() {
+  const path = `api/projects/${encodeURIComponent(projectId)}`;
+  const [savedWorkspace, savedWorkflow, savedTasks, savedPlaytests] = await Promise.all(
+    ['workspace', 'workflow', 'tasks', 'playtests'].map(part => authJson(`${path}/${part}`)));
+  workspace = savedWorkspace;
+  workflow = savedWorkflow;
+  tasks = savedTasks.items;
+  playtests = savedPlaytests.items;
+  project.stage = workflow.stage;
+  project.updated_at = workflow.updated_at;
+}
+
+function renderProjectHeader() {
+  // The toolbox opens on this project's canvases, cards and decks (需求 33).
+  $('#tool-canvas').href = `./?project=${encodeURIComponent(projectId)}#canvas`;
+  $('#tool-decks').href = `./?project=${encodeURIComponent(projectId)}#decks`;
+  for (const format of ['zip', 'md', 'json']) {
+    $(`#export-${format}`).href = `api/projects/${encodeURIComponent(projectId)}/export?format=${format}`;
   }
-  if (authState().status !== 'signed-in') {
-    setStatus('目前無法確認登入狀態，請重新整理頁面或稍後再試。', true);
-    return;
-  }
+  $('#export-menu').hidden = false;
+  $('#workspace-title').textContent = project.name;
+  $('#project-name').textContent = project.name;
+  $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage] || project.stage}`;
+}
+
+function openRequestedTab() {
+  const tab = location.hash.slice(1);
+  const requestedTab = document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`);
+  setTab(requestedTab ? tab : (tasks.length ? 'kanban' : 'ideas'), false);
+}
+
+async function load() {
+  if (!await readyToLoad()) return;
   try {
     const data = await authJson('api/member/projects');
     project = data.items.find(item => item.id === projectId);
@@ -989,32 +1052,10 @@ async function load() {
       setStatus('找不到此專案，或你沒有檢視權限。', true);
       return;
     }
-    const [savedWorkspace, savedWorkflow, savedTasks, savedPlaytests] = await Promise.all([
-      authJson(`api/projects/${encodeURIComponent(projectId)}/workspace`),
-      authJson(`api/projects/${encodeURIComponent(projectId)}/workflow`),
-      authJson(`api/projects/${encodeURIComponent(projectId)}/tasks`),
-      authJson(`api/projects/${encodeURIComponent(projectId)}/playtests`)
-    ]);
-    workspace = savedWorkspace;
-    workflow = savedWorkflow;
-    tasks = savedTasks.items;
-    playtests = savedPlaytests.items;
-    // The toolbox opens on this project's canvases, cards and decks (需求 33).
-    $('#tool-canvas').href = `./?project=${encodeURIComponent(projectId)}#canvas`;
-    $('#tool-decks').href = `./?project=${encodeURIComponent(projectId)}#decks`;
-    for (const format of ['zip', 'md', 'json']) {
-      $(`#export-${format}`).href = `api/projects/${encodeURIComponent(projectId)}/export?format=${format}`;
-    }
-    $('#export-menu').hidden = false;
-    $('#workspace-title').textContent = project.name;
-    $('#project-name').textContent = project.name;
-    project.stage = workflow.stage;
-    project.updated_at = workflow.updated_at;
-    $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage] || project.stage}`;
+    await fetchProjectData();
+    renderProjectHeader();
     render();
-    const tab = location.hash.slice(1);
-    const requestedTab = document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`);
-    setTab(requestedTab ? tab : (tasks.length ? 'kanban' : 'ideas'), false);
+    openRequestedTab();
     $('#workspace-content').hidden = false;
     $('#project-nav').hidden = false;
     setStatus('');

@@ -3,20 +3,20 @@
 JSON keeps every field, Markdown is a readable document (GDD, tasks, playtests, cards, decks, canvases), and
 the ZIP holds both plus the task attachments. Only the project's owner can export it.
 """
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote
 import json
 import re
-import sqlite3
 import zipfile
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from project_api import GENRES, STAGES, uploads_dir
+from db import open_database
+from project_models import GENRES, STAGES
+from project_store import project_row, uploads_dir
 
 STATUS = {'todo': '待辦', 'doing': '進行中', 'done': '已完成'}
 GDD_LABELS = (('premise', '一句話概念'), ('world', '世界觀與故事'), ('gameplay', '核心玩法'),
@@ -51,17 +51,7 @@ def unique_name(name, used):
     return candidate
 
 
-def collect(db, project_id, key):
-    project = db.execute('SELECT * FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).fetchone()
-    if not project:
-        raise HTTPException(404, '找不到你的這個專案，請重新載入。')
-    publication = db.execute('SELECT is_public, tagline FROM project_publications WHERE project_id = ?',
-                             (project_id,)).fetchone()
-    workspace = db.execute('SELECT data_json FROM project_workspaces WHERE project_id = ? AND owner_key = ?',
-                           (project_id, key)).fetchone()
-    writing = json.loads(workspace['data_json']) if workspace else {}
-    files = [dict(row) for row in db.execute('''SELECT id, task_id, name, mime, size, created_at FROM project_files
-        WHERE project_id = ? ORDER BY created_at, id''', (project_id,))]
+def collect_tasks(db, project_id, files):
     tasks = []
     for row in db.execute('''SELECT id, title, status, stage, due_date, description, links_json, playtest_id,
             created_at, updated_at FROM project_tasks WHERE project_id = ?
@@ -70,13 +60,11 @@ def collect(db, project_id, key):
         task['links'] = json.loads(task.pop('links_json') or '[]')
         task['attachments'] = [item for item in files if item['task_id'] == task['id']]
         tasks.append(task)
-    history = [dict(row) for row in db.execute('''SELECT from_stage, to_stage, changed_at, reason
-        FROM project_stage_history WHERE project_id = ? ORDER BY id''', (project_id,))]
-    playtests = [dict(row) for row in db.execute('''SELECT id, played_on, players, minutes, version, result, notes,
-        decisions, created_at, updated_at FROM project_playtests WHERE project_id = ?
-        ORDER BY played_on, created_at''', (project_id,))]
+    return tasks
+
+
+def collect_works(db, project_id, key):
     works = {'canvases': [], 'cards': [], 'decks': []}
-    card_names = {}
     for row in db.execute('''SELECT * FROM works WHERE owner_key = ? AND project_id = ?
             ORDER BY kind, created_at, id''', (key, project_id)):
         item = {'id': row['id'], 'name': row['name'], 'is_public': bool(row['is_public']),
@@ -92,7 +80,6 @@ def collect(db, project_id, key):
                               (row['id'],)).fetchone()
             item.update(cost=card['cost'], type=card['card_type'], symbol=card['symbol'], effect=card['effect'],
                         attributes=json.loads(card['attrs_json'] or '[]'))
-            card_names[row['id']] = row['name']
             works['cards'].append(item)
         else:
             item['cards'] = [{'card_id': entry['card_id'], 'name': entry['name'], 'quantity': entry['quantity']}
@@ -100,6 +87,24 @@ def collect(db, project_id, key):
                 JOIN works c ON c.id = dc.card_id WHERE dc.deck_id = ? AND (c.is_public = 1 OR c.owner_key = ?)
                 ORDER BY c.name''', (row['id'], key))]
             works['decks'].append(item)
+    return works
+
+
+def collect(db, project_id, key):
+    project = project_row(db, project_id, key)
+    publication = db.execute('SELECT is_public, tagline FROM project_publications WHERE project_id = ?',
+                             (project_id,)).fetchone()
+    workspace = db.execute('SELECT data_json FROM project_workspaces WHERE project_id = ? AND owner_key = ?',
+                           (project_id, key)).fetchone()
+    writing = json.loads(workspace['data_json']) if workspace else {}
+    files = [dict(row) for row in db.execute('''SELECT id, task_id, name, mime, size, created_at FROM project_files
+        WHERE project_id = ? ORDER BY created_at, id''', (project_id,))]
+    tasks = collect_tasks(db, project_id, files)
+    history = [dict(row) for row in db.execute('''SELECT from_stage, to_stage, changed_at, reason
+        FROM project_stage_history WHERE project_id = ? ORDER BY id''', (project_id,))]
+    playtests = [dict(row) for row in db.execute('''SELECT id, played_on, players, minutes, version, result, notes,
+        decisions, created_at, updated_at FROM project_playtests WHERE project_id = ?
+        ORDER BY played_on, created_at''', (project_id,))]
     info = {key_: project[key_] for key_ in ('id', 'name', 'genre', 'stage', 'summary', 'created_at', 'updated_at')}
     info['is_public'] = bool(publication['is_public']) if publication else False
     info['tagline'] = publication['tagline'] if publication else ''
@@ -109,7 +114,7 @@ def collect(db, project_id, key):
         'project': info,
         'writing': {'idea': writing.get('idea', ''), 'gdd': writing.get('gdd', {}),
                     'repository_url': writing.get('repository_url', ''), 'branch': writing.get('branch', 'main')},
-        'tasks': tasks, 'stage_history': history, 'playtests': playtests, 'works': works, 'files': files
+        'tasks': tasks, 'stage_history': history, 'playtests': playtests, 'works': collect_works(db, project_id, key), 'files': files
     }
 
 
@@ -118,7 +123,7 @@ def block(text):
     return '  \n'.join(line.rstrip() for line in str(text).strip().splitlines())
 
 
-def markdown(data):
+def overview_lines(data):
     project = data['project']
     lines = [f"# {project['name']}", '',
              f"{GENRES.get(project['genre'], project['genre'])} · 目前階段：{STAGES.get(project['stage'], project['stage'])}"
@@ -137,7 +142,27 @@ def markdown(data):
             lines += [f'### {label}', '', block(text), '']
     if not writing['idea'] and not any(writing['gdd'].get(field) for field, _ in GDD_LABELS):
         lines += ['（還沒有內容）', '']
-    lines += ['## 任務', '']
+    return lines
+
+
+def task_lines(task, playtest_dates):
+    extras = [STATUS.get(task['status'], task['status'])]
+    if task['due_date']:
+        extras.append(f"到期 {task['due_date']}")
+    if task['playtest_id'] in playtest_dates:
+        extras.append(f"來自 {playtest_dates[task['playtest_id']]} 的試玩")
+    lines = [f"- [{'x' if task['status'] == 'done' else ' '}] {task['title']}（{'，'.join(extras)}）"]
+    if task['description']:
+        lines += [f'  {line}' for line in task['description'].splitlines()]
+    for link in task['links']:
+        lines.append(f"  - 參考：[{link['title'] or link['url']}]({link['url']})")
+    for file in task['attachments']:
+        lines.append(f"  - 附件：{file['name']}")
+    return lines
+
+
+def tasks_section(data):
+    lines = ['## 任務', '']
     playtest_dates = {item['id']: item['played_on'] for item in data['playtests']}
     if not data['tasks']:
         lines += ['（沒有任務）', '']
@@ -147,20 +172,13 @@ def markdown(data):
             continue
         lines += [f'### {stage_name}', '']
         for task in stage_tasks:
-            extras = [STATUS.get(task['status'], task['status'])]
-            if task['due_date']:
-                extras.append(f"到期 {task['due_date']}")
-            if task['playtest_id'] in playtest_dates:
-                extras.append(f"來自 {playtest_dates[task['playtest_id']]} 的試玩")
-            lines.append(f"- [{'x' if task['status'] == 'done' else ' '}] {task['title']}（{'，'.join(extras)}）")
-            if task['description']:
-                lines += [f'  {line}' for line in task['description'].splitlines()]
-            for link in task['links']:
-                lines.append(f"  - 參考：[{link['title'] or link['url']}]({link['url']})")
-            for file in task['attachments']:
-                lines.append(f"  - 附件：{file['name']}")
+            lines += task_lines(task, playtest_dates)
         lines.append('')
-    lines += ['## 試玩紀錄', '']
+    return lines
+
+
+def playtests_section(data):
+    lines = ['## 試玩紀錄', '']
     if not data['playtests']:
         lines += ['（沒有試玩紀錄）', '']
     for item in data['playtests']:
@@ -174,8 +192,11 @@ def markdown(data):
             lines += ['**觀察：**', '', block(item['notes']), '']
         if item['decisions']:
             lines += ['**決定：**', ''] + [f'- {line.strip()}' for line in item['decisions'].splitlines() if line.strip()] + ['']
-    works = data['works']
-    lines += ['## 卡牌', '']
+    return lines
+
+
+def cards_section(works):
+    lines = ['## 卡牌', '']
     if works['cards']:
         lines += ['| 名稱 | 類型 | 費用 | 效果 | 屬性 |', '|---|---|---|---|---|']
         for card in works['cards']:
@@ -185,7 +206,11 @@ def markdown(data):
         lines.append('')
     else:
         lines += ['（這個專案沒有卡牌）', '']
-    lines += ['## 牌組', '']
+    return lines
+
+
+def decks_section(works):
+    lines = ['## 牌組', '']
     if not works['decks']:
         lines += ['（這個專案沒有牌組）', '']
     for deck in works['decks']:
@@ -193,7 +218,11 @@ def markdown(data):
         lines += [f"### {deck['name']}（{total} 張）", '']
         lines += [f"- {entry['name']} × {entry['quantity']}" for entry in deck['cards']] or ['（還沒有卡牌）']
         lines.append('')
-    lines += ['## 靈感畫布', '']
+    return lines
+
+
+def canvases_section(works):
+    lines = ['## 靈感畫布', '']
     if not works['canvases']:
         lines += ['（這個專案沒有畫布）', '']
     for canvas in works['canvases']:
@@ -205,36 +234,50 @@ def markdown(data):
         for source, target in canvas['edges']:
             lines.append(f"- 連線：{names.get(source, source)} — {names.get(target, target)}")
         lines.append('')
-    if data['stage_history']:
-        lines += ['## 階段紀錄', '']
-        for change in data['stage_history']:
-            lines.append(f"- {change['changed_at'][:10]}：{STAGES.get(change['from_stage'], change['from_stage'])} → "
-                         f"{STAGES.get(change['to_stage'], change['to_stage'])}")
-        lines.append('')
-    lines += ['---', f"由 PLAYGROUND 匯出：{data['exported_at']}", '']
-    return '\n'.join(lines)
+    return lines
+
+
+def history_section(data):
+    if not data['stage_history']:
+        return []
+    lines = ['## 階段紀錄', '']
+    for change in data['stage_history']:
+        lines.append(f"- {change['changed_at'][:10]}：{STAGES.get(change['from_stage'], change['from_stage'])} → "
+                     f"{STAGES.get(change['to_stage'], change['to_stage'])}")
+    lines.append('')
+    return lines
+
+
+def markdown(data):
+    works = data['works']
+    lines = (overview_lines(data) + tasks_section(data) + playtests_section(data) + cards_section(works)
+             + decks_section(works) + canvases_section(works) + history_section(data))
+    return '\n'.join(lines + ['---', f"由 PLAYGROUND 匯出：{data['exported_at']}", ''])
+
+
+def zip_archive(data, uploads):
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('project.json', json.dumps(data, ensure_ascii=False, indent=2))
+        archive.writestr('README.md', markdown(data))
+        used = set()
+        for file in data['files']:
+            path = uploads / file['id']
+            if path.is_file():
+                archive.write(path, f"attachments/{unique_name(file['name'], used)}")
+    return buffer.getvalue()
 
 
 def create_export_router(database_path: Path, auth) -> APIRouter:
-    database_path = Path(database_path)
     uploads = uploads_dir(database_path)
     router = APIRouter(prefix='/api/projects', tags=['Project export'])
-
-    @contextmanager
-    def database():
-        connection = sqlite3.connect(database_path, timeout=10)
-        connection.row_factory = sqlite3.Row
-        try:
-            yield connection
-        finally:
-            connection.close()
 
     @router.get('/{project_id}/export')
     def export_project(project_id: str, request: Request, format: str = 'zip'):
         if format not in ('json', 'md', 'zip'):
             raise HTTPException(422, '匯出格式只能是 json、md 或 zip。')
         key = auth.owner_key(auth.require_session(request).user_id)
-        with database() as db:
+        with open_database(database_path) as db:
             data = collect(db, project_id, key)
         stem = f"{file_stem(data['project']['name'])}-{data['exported_at'][:10]}"
         headers = {'Cache-Control': 'no-store'}
@@ -245,16 +288,7 @@ def create_export_router(database_path: Path, auth) -> APIRouter:
         if format == 'md':
             return Response(markdown(data).encode('utf-8'), media_type='text/markdown; charset=utf-8',
                             headers={**headers, 'Content-Disposition': attachment(f'{stem}.md')})
-        buffer = BytesIO()
-        with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr('project.json', json.dumps(data, ensure_ascii=False, indent=2))
-            archive.writestr('README.md', markdown(data))
-            used = set()
-            for file in data['files']:
-                path = uploads / file['id']
-                if path.is_file():
-                    archive.write(path, f"attachments/{unique_name(file['name'], used)}")
-        return Response(buffer.getvalue(), media_type='application/zip',
+        return Response(zip_archive(data, uploads), media_type='application/zip',
                         headers={**headers, 'Content-Disposition': attachment(f'{stem}.zip')})
 
     return router

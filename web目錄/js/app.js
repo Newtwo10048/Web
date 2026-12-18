@@ -370,9 +370,82 @@ function renderDecks(){
  $('#content').innerHTML=`<div class="deck-grid">${decks.map(d=>`<article class="deck-tile"><div class="deck-cover"><span>✧</span><span>♧</span><span>◈</span></div><div class="deck-info">${workTag(d)}<h3>${esc(d.name)}</h3><p>${Object.values(d.cards).reduce((a,b)=>a+b,0)} 張卡牌 · ${Object.keys(d.cards).length} 種搭配 · ${visibility(d)}</p>${canEdit(d)?`<button class="outline" data-deck="${esc(d.id)}">編輯牌組 →</button>`:''}</div></article>`).join('')||empty(member?`${where}還沒有牌組。按「＋ 新建牌組」開始。`:'目前沒有可檢視的牌組。')}</div><div class="subheading"><h3>卡牌收藏 <span class="muted">${cards.length} CARDS</span></h3>${member?'<button class="outline" id="add-card">＋ 新增卡牌</button>':''}</div><div class="card-list">${cards.map(c=>`<div class="card-row"><span class="card-glyph">${esc(c.symbol)}</span><div class="card-main"><strong>${esc(c.name)}</strong><small>${esc(c.type)} · 費用 ${c.cost} · ${visibility(c)}</small>${c.effect?`<p class="card-effect">${esc(c.effect)}</p>`:''}${attributes(c)}</div><div class="row-actions">${workTag(c)}${canEdit(c)?`<button class="outline" data-card="${esc(c.id)}">編輯</button>`:''}</div></div>`).join('')||empty(member?`${where}還沒有卡牌。按「＋ 新增卡牌」開始。`:'目前沒有可檢視的卡牌。')}</div>`;
  $('#add-card')?.addEventListener('click',()=>cardForm());
 }
+let openDeck=null;  // the deck in the editor, as it was when the editor opened
+const findDeck=()=>state.decks.find(deck=>deck.id===openDeck?.id);
+const latestDeck=()=>findDeck()||openDeck;
+const resetDeckDraft=()=>{deckDraft={deckId:openDeck.id,cards:{...latestDeck().cards}};};
+const clampDeckQty=value=>Math.max(0,Math.min(99,Math.trunc(Number(value))||0));
+let showOtherCards=false;  // the deck editor's 「也顯示其他專案的卡…」 switch
+function deckSummary(){
+ if(!deckDraft||!$('#deck-summary'))return;
+ const values=Object.values(deckDraft.cards).filter(Boolean),dirty=deckDraftDirty();
+ $('#deck-summary').textContent=`共 ${values.reduce((a,b)=>a+b,0)} 張 · ${values.length} 種${dirty?' · 尚未儲存':''}`;
+ $('#deck-summary').classList.toggle('is-dirty',dirty);
+ $('#deck-save').disabled=!dirty;$('#deck-reset').disabled=!dirty;
+}
+function setDeckQty(cardId,value){
+ const count=clampDeckQty(value);
+ if(count)deckDraft.cards[cardId]=count;else delete deckDraft.cards[cardId];
+ const input=$(`#deck-cards [data-qty="${CSS.escape(cardId)}"]`);
+ if(input&&Number(input.value)!==count)input.value=String(count);
+ input?.closest('.card-row')?.classList.toggle('in-deck',count>0);
+ deckSummary();
+}
+function deckCardRow(card){const qty=deckDraft.cards[card.id]||0;return `<div class="card-row${qty?' in-deck':''}"><span class="card-glyph">${esc(card.symbol)}</span><div><strong>${esc(card.name)}</strong><small>${esc(card.type)} · 費用 ${card.cost} · ${canEdit(card)?esc(projectName(card.project_id)||'未分類'):'別人的公開卡'}</small></div><div class="row-actions qty-control"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="-1" aria-label="減少 ${esc(card.name)}">−</button><input class="qty-input" type="number" min="0" max="99" step="1" inputmode="numeric" data-qty="${esc(card.id)}" value="${qty}" aria-label="${esc(card.name)} 的張數"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="1" aria-label="增加 ${esc(card.name)}">＋</button></div></div>`;}
+function drawDeckCards(){
+ const deck=latestDeck();
+ // Your own cards in the deck's project come first (all your cards when the deck has no project);
+ // cards of your other projects and other people's public cards wait behind the switch.
+ const pool=state.cards.filter(card=>card.is_public||canEdit(card));
+ const mine=pool.filter(card=>(canEdit(card)&&(!deck.project_id||card.project_id===deck.project_id))||deckDraft.cards[card.id]||deck.cards[card.id]);
+ const others=pool.length-mine.length,shown=showOtherCards?pool:mine;
+ $('#deck-public-count').textContent=others?`（${others} 張）`:'';
+ $('#deck-show-public').disabled=!others&&!showOtherCards;
+ $('#deck-cards').innerHTML=shown.map(deckCardRow).join('')
+  ||empty(others?'這個專案還沒有卡牌。先新增卡牌，或勾選上方的選項，使用其他卡牌。':'先新增卡牌，再放進牌組。');
+ deckSummary();
+}
+async function saveDeckCards(){
+ const deck=findDeck();
+ if(!deck||!deckDraftDirty())return;
+ const entries=Object.entries(deckDraft.cards).filter(([,quantity])=>quantity>0);
+ if(entries.length>100)return toast('一副牌組最多放 100 種卡牌。');
+ const button=$('#deck-save');button.disabled=true;button.textContent='儲存中…';
+ try{
+  await apiJson(`api/works/${encodeURIComponent(deck.id)}/deck`,{method:'PUT',body:{cards:entries.map(([card_id,quantity])=>({card_id,quantity})),updated_at:deck.updated_at}});
+  const total=entries.reduce((sum,[,quantity])=>sum+quantity,0);
+  deckDraft=null;await refreshWorks();
+  if(!$('#modal').open||!$('#deck-cards'))return;
+  resetDeckDraft();drawDeckCards();
+  toast(`牌組卡牌已儲存：共 ${total} 張。`);
+ }catch(error){
+  if(error.status===409){await refreshWorks();toast('牌組剛在其他分頁更新過，已載入最新版本；你輸入的張數還在，請再按一次儲存。');}
+  else toast(`牌組卡牌儲存失敗：${error.message}`);
+ }finally{if($('#deck-save')){$('#deck-save').textContent='儲存牌組卡牌';deckSummary();}}
+}
+async function deleteDeck(id){
+ if(!confirm('確定刪除這個牌組？'))return;
+ try{await apiJson(`api/works/${encodeURIComponent(id)}`,{method:'DELETE'});closeModal(true);await refreshWorks();toast('牌組已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}
+}
+// Quantities change on screen only; 「儲存牌組卡牌」 sends them in one request.
+function setupDeckCards(d){
+ openDeck=d;
+ if(deckDraft?.deckId!==d.id)deckDraft={deckId:d.id,cards:{...d.cards}};
+ showOtherCards=false;
+ drawDeckCards();
+ const box=$('#deck-cards');
+ $('#deck-show-public').onchange=event=>{showOtherCards=event.target.checked;drawDeckCards();};
+ box.onclick=event=>{const button=event.target.closest('[data-step]');if(button)setDeckQty(button.dataset.step,(deckDraft.cards[button.dataset.step]||0)+Number(button.dataset.delta));};
+ box.oninput=event=>{const input=event.target.closest('[data-qty]');if(input&&input.value!=='')setDeckQty(input.dataset.qty,input.value);};
+ box.addEventListener('change',event=>{const input=event.target.closest('[data-qty]');if(input)setDeckQty(input.dataset.qty,input.value);});
+ box.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('[data-qty]')){event.preventDefault();setDeckQty(event.target.dataset.qty,event.target.value);void saveDeckCards();}});
+ $('#deck-save').onclick=()=>void saveDeckCards();
+ $('#deck-reset').onclick=()=>{resetDeckDraft();drawDeckCards();};
+ $('#delete-deck').onclick=()=>void deleteDeck(d.id);
+}
 function deckForm(id){
  if(!requireLogin())return;
- let d=state.decks.find(deck=>deck.id===id);
+ const d=state.decks.find(deck=>deck.id===id);
  if(id&&!canEdit(d))return toast('只有作品作者可以編輯此牌組。');
  openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${projectField(d?d.project_id||'':undefined)}${privacyField(d)}<button class="primary">${d?'儲存牌組設定':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div><p class="deck-hint">直接輸入張數，或按 − ＋ 調整；改完按一次「儲存牌組卡牌」。</p><label class="public-toggle"><input type="checkbox" id="deck-show-public"> 也顯示其他專案的卡和別人的公開卡<span id="deck-public-count"></span></label><div id="deck-cards"></div><div class="deck-save-bar"><p id="deck-summary" role="status"></p><div class="deck-save-actions"><button type="button" class="outline" id="deck-reset" disabled>還原</button><button type="button" class="primary" id="deck-save" disabled>儲存牌組卡牌</button></div></div>`:''}`);
  $('#deck-form').onsubmit=async e=>{
@@ -380,71 +453,10 @@ function deckForm(id){
   try{
    const saved=d?await apiJson(`api/works/${encodeURIComponent(d.id)}`,{method:'PATCH',body})
     :await apiJson('api/works',{method:'POST',body:{...body,kind:'deck'}});
-   revealScope(saved);await refreshWorks();d=state.decks.find(deck=>deck.id===saved.id);deckForm(d.id);toast('牌組已儲存。');
+   revealScope(saved);await refreshWorks();deckForm(saved.id);toast('牌組已儲存。');
   }catch(error){toast(`牌組儲存失敗：${error.message}`);}
  };
- if(d){
-  // Quantities change on screen only; 「儲存牌組卡牌」 sends them in one request.
-  if(deckDraft?.deckId!==d.id)deckDraft={deckId:d.id,cards:{...d.cards}};
-  let showOthers=false;
-  const latest=()=>state.decks.find(item=>item.id===d.id)||d;
-  const clampQty=value=>Math.max(0,Math.min(99,Math.trunc(Number(value))||0));
-  const summary=()=>{
-   if(!deckDraft||!$('#deck-summary'))return;
-   const values=Object.values(deckDraft.cards).filter(Boolean),dirty=deckDraftDirty();
-   $('#deck-summary').textContent=`共 ${values.reduce((a,b)=>a+b,0)} 張 · ${values.length} 種${dirty?' · 尚未儲存':''}`;
-   $('#deck-summary').classList.toggle('is-dirty',dirty);
-   $('#deck-save').disabled=!dirty;$('#deck-reset').disabled=!dirty;
-  };
-  const setQty=(cardId,value)=>{
-   const count=clampQty(value);
-   if(count)deckDraft.cards[cardId]=count;else delete deckDraft.cards[cardId];
-   const input=$(`#deck-cards [data-qty="${CSS.escape(cardId)}"]`);
-   if(input&&Number(input.value)!==count)input.value=String(count);
-   input?.closest('.card-row')?.classList.toggle('in-deck',count>0);
-   summary();
-  };
-  const draw=()=>{
-   const deck=latest();
-   // Your own cards in the deck's project come first (all your cards when the deck has no project);
-   // cards of your other projects and other people's public cards wait behind the switch.
-   const pool=state.cards.filter(card=>card.is_public||canEdit(card));
-   const mine=pool.filter(card=>(canEdit(card)&&(!deck.project_id||card.project_id===deck.project_id))||deckDraft.cards[card.id]||deck.cards[card.id]);
-   const others=pool.length-mine.length,shown=showOthers?pool:mine;
-   $('#deck-public-count').textContent=others?`（${others} 張）`:'';
-   $('#deck-show-public').disabled=!others&&!showOthers;
-   $('#deck-cards').innerHTML=shown.map(card=>{const qty=deckDraft.cards[card.id]||0;return `<div class="card-row${qty?' in-deck':''}"><span class="card-glyph">${esc(card.symbol)}</span><div><strong>${esc(card.name)}</strong><small>${esc(card.type)} · 費用 ${card.cost} · ${canEdit(card)?esc(projectName(card.project_id)||'未分類'):'別人的公開卡'}</small></div><div class="row-actions qty-control"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="-1" aria-label="減少 ${esc(card.name)}">−</button><input class="qty-input" type="number" min="0" max="99" step="1" inputmode="numeric" data-qty="${esc(card.id)}" value="${qty}" aria-label="${esc(card.name)} 的張數"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="1" aria-label="增加 ${esc(card.name)}">＋</button></div></div>`;}).join('')
-    ||empty(others?'這個專案還沒有卡牌。先新增卡牌，或勾選上方的選項，使用其他卡牌。':'先新增卡牌，再放進牌組。');
-   summary();
-  };
-  const save=async()=>{
-   const deck=state.decks.find(item=>item.id===d.id);
-   if(!deck||!deckDraftDirty())return;
-   const entries=Object.entries(deckDraft.cards).filter(([,quantity])=>quantity>0);
-   if(entries.length>100)return toast('一副牌組最多放 100 種卡牌。');
-   const button=$('#deck-save');button.disabled=true;button.textContent='儲存中…';
-   try{
-    await apiJson(`api/works/${encodeURIComponent(deck.id)}/deck`,{method:'PUT',body:{cards:entries.map(([card_id,quantity])=>({card_id,quantity})),updated_at:deck.updated_at}});
-    const total=entries.reduce((sum,[,quantity])=>sum+quantity,0);
-    deckDraft=null;await refreshWorks();
-    if(!$('#modal').open||!$('#deck-cards'))return;
-    deckDraft={deckId:d.id,cards:{...latest().cards}};draw();
-    toast(`牌組卡牌已儲存：共 ${total} 張。`);
-   }catch(error){
-    if(error.status===409){await refreshWorks();toast('牌組剛在其他分頁更新過，已載入最新版本；你輸入的張數還在，請再按一次儲存。');}
-    else toast(`牌組卡牌儲存失敗：${error.message}`);
-   }finally{if($('#deck-save')){$('#deck-save').textContent='儲存牌組卡牌';summary();}}
-  };
-  draw();
-  $('#deck-show-public').onchange=event=>{showOthers=event.target.checked;draw();};
-  $('#deck-cards').onclick=event=>{const button=event.target.closest('[data-step]');if(button)setQty(button.dataset.step,(deckDraft.cards[button.dataset.step]||0)+Number(button.dataset.delta));};
-  $('#deck-cards').oninput=event=>{const input=event.target.closest('[data-qty]');if(input&&input.value!=='')setQty(input.dataset.qty,input.value);};
-  $('#deck-cards').addEventListener('change',event=>{const input=event.target.closest('[data-qty]');if(input)setQty(input.dataset.qty,input.value);});
-  $('#deck-cards').addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('[data-qty]')){event.preventDefault();setQty(event.target.dataset.qty,event.target.value);void save();}});
-  $('#deck-save').onclick=()=>void save();
-  $('#deck-reset').onclick=()=>{deckDraft={deckId:d.id,cards:{...latest().cards}};draw();};
-  $('#delete-deck').onclick=async()=>{if(!confirm('確定刪除這個牌組？'))return;try{await apiJson(`api/works/${encodeURIComponent(d.id)}`,{method:'DELETE'});closeModal(true);await refreshWorks();toast('牌組已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}};
- }
+ if(d)setupDeckCards(d);
 }
 // One attribute row: name (攻擊, 稀有度, …) and value (3, 稀有, …).
 function attributeRow(item={name:'',value:''}){return `<div class="attr-row"><input name="attr-name" maxlength="20" placeholder="屬性，例如：攻擊" aria-label="屬性名稱" value="${esc(item.name)}"><input name="attr-value" maxlength="40" placeholder="值，例如：3" aria-label="屬性的值" value="${esc(item.value)}"><button type="button" class="icon-button" data-remove-attribute aria-label="移除這個屬性">×</button></div>`;}

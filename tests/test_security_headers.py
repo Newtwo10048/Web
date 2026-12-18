@@ -42,6 +42,11 @@ class BrowserSecurityHeadersTest(unittest.TestCase):
                 self.assertEqual(unchanged.status_code, 304)  # revalidation is cheap when nothing changed
         self.assertEqual(self.client.get('/api/auth/me').headers['cache-control'], 'no-store')
 
+    def test_api_documentation_is_not_public(self):
+        for path in ('/docs', '/redoc', '/openapi.json'):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
 
 if __name__ == '__main__':
     unittest.main()

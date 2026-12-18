@@ -19,136 +19,141 @@ const LOGIN_ERRORS = {
 // Google sends the browser back to studio.html without our ?next=, so the page to return to waits here.
 const NEXT_KEY = 'playground-login-next';
 
-export function setupLoginView({ notify, showView }) {
-  const form = $('#login-form');
-  const simulateLoginButton = $('#simulate-login');
-  const simulateLogoutButton = $('#simulate-logout');
-  let simulatedToken = '';
-  let config = null;
-  prepareForm(form);
+let form = null, config = null;
+let page = null;  // { notify, showView } from studio.js
 
-  simulateLoginButton.addEventListener('click', () => {
-    simulatedToken = `demo-token-${Date.now().toString(36)}`;
-    $('#simulation-status').textContent = '模擬登入成功（本站實際登入狀態未變更）。';
-    $('#simulation-token').textContent = simulatedToken;
-    $('#simulation-token-row').hidden = false;
-    simulateLoginButton.disabled = true;
-    simulateLogoutButton.hidden = false;
-  });
+// Course practice: pretends to log in; the real login state does not change.
+function startSimulation() {
+  $('#simulation-status').textContent = '模擬登入成功（本站實際登入狀態未變更）。';
+  $('#simulation-token').textContent = `demo-token-${Date.now().toString(36)}`;
+  $('#simulation-token-row').hidden = false;
+  $('#simulate-login').disabled = true;
+  $('#simulate-logout').hidden = false;
+}
 
-  simulateLogoutButton.addEventListener('click', () => {
-    simulatedToken = '';
-    $('#simulation-token').textContent = '';
-    $('#simulation-token-row').hidden = true;
-    $('#simulation-status').textContent = '目前為模擬登出狀態。';
-    simulateLoginButton.disabled = false;
-    simulateLogoutButton.hidden = true;
-  });
+function endSimulation() {
+  $('#simulation-token').textContent = '';
+  $('#simulation-token-row').hidden = true;
+  $('#simulation-status').textContent = '目前為模擬登出狀態。';
+  $('#simulate-login').disabled = false;
+  $('#simulate-logout').hidden = true;
+}
 
-  function storedNext(remove = true) {
-    try {
-      const value = sessionStorage.getItem(NEXT_KEY) || '';
-      if (remove) sessionStorage.removeItem(NEXT_KEY);
-      return value;
-    } catch { return ''; }
-  }
+function storedNext(remove = true) {
+  try {
+    const value = sessionStorage.getItem(NEXT_KEY) || '';
+    if (remove) sessionStorage.removeItem(NEXT_KEY);
+    return value;
+  } catch { return ''; }
+}
 
-  function rememberNext() {
-    const next = safeNext(new URLSearchParams(location.search).get('next') || '');
-    try {
-      if (next) sessionStorage.setItem(NEXT_KEY, next);
-      else sessionStorage.removeItem(NEXT_KEY);
-    } catch { /* storage may be unavailable; the member then lands in the studio */ }
-  }
+function rememberNext() {
+  const next = safeNext(new URLSearchParams(location.search).get('next') || '');
+  try {
+    if (next) sessionStorage.setItem(NEXT_KEY, next);
+    else sessionStorage.removeItem(NEXT_KEY);
+  } catch { /* storage may be unavailable; the member then lands in the studio */ }
+}
 
-  // 登入後打開工作室: go back to the page that asked for the login, otherwise open 我的專案.
-  function afterLogin() {
-    const next = safeNext(new URLSearchParams(location.search).get('next') || '') || safeNext(storedNext());
-    if (next) location.assign(next);
-    else showView('my-projects');
-  }
+// 登入後打開工作室: go back to the page that asked for the login, otherwise open 我的專案.
+function afterLogin() {
+  const next = safeNext(new URLSearchParams(location.search).get('next') || '') || safeNext(storedNext());
+  if (next) location.assign(next);
+  else page.showView('my-projects');
+}
 
-  function message(text, error = false) {
-    $('#login-message').textContent = text;
-    $('#login-message').hidden = !text;
-    $('#login-message').classList.toggle('error', error);
-  }
+function message(text, error = false) {
+  $('#login-message').textContent = text;
+  $('#login-message').hidden = !text;
+  $('#login-message').classList.toggle('error', error);
+}
 
+// Google's callback returns to studio.html?login=google or ?login_error=…: show the result, then clean the URL.
+function readLoginResult() {
   const params = new URLSearchParams(location.search);
   if (params.has('login') || params.has('login_error')) {
     const reason = params.get('login_error');
     if (reason) { message(LOGIN_ERRORS[reason] || '登入失敗，請再試一次。', true); storedNext(); }
-    else { message('已使用 Google 帳號登入。'); notify('已使用 Google 帳號登入。'); queueMicrotask(afterLogin); }
+    else { message('已使用 Google 帳號登入。'); page.notify('已使用 Google 帳號登入。'); queueMicrotask(afterLogin); }
     params.delete('login');
     params.delete('login_error');
     const query = params.toString();
     history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
   }
+}
 
-  async function loadConfig() {
-    if (config) return config;
-    const link = $('#google-login');
-    try {
-      config = await fetchJson('api/auth/config');
-    } catch (error) {
-      $('#google-hint').textContent = `無法取得登入設定：${error.message}`;
-      return null;
-    }
-    if (config.google_enabled) {
-      link.href = 'api/auth/google/login';
-      link.removeAttribute('aria-disabled');
-      $('#google-hint').textContent = '會前往 Google 的登入頁。本站只取得顯示名稱、Email 與大頭貼，不會拿到你的 Google 密碼。';
-    } else {
-      link.removeAttribute('href');
-      link.setAttribute('role', 'link');
-      link.setAttribute('aria-disabled', 'true');
-      $('#google-hint').textContent = '此伺服器尚未設定 Google OAuth：在專案根目錄的 .env 填入 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET，再重新啟動伺服器。目前可先用下方示範登入。';
-    }
-    return config;
+async function loadConfig() {
+  if (config) return config;
+  const link = $('#google-login');
+  try {
+    config = await fetchJson('api/auth/config');
+  } catch (error) {
+    $('#google-hint').textContent = `無法取得登入設定：${error.message}`;
+    return null;
   }
-
-  function renderSession(state) {
-    const signedIn = state.status === 'signed-in';
-    $('#login-box').hidden = signedIn;
-    $('#session-box').hidden = !signedIn;
-    if (!signedIn) return;
-    const user = state.user;
-    $('#session-name').textContent = user.name;
-    const facts = [
-      ['登入方式', providerLabel(user)],
-      ['Email', user.email ? `${user.email}（Google 已驗證）` : '未保存：示範登入不保存你輸入的 Email'],
-      ['角色', `${user.role}：可以使用會員功能，但不是管理員`],
-      ['Session 到期', formatTime(user.session_expires_at)]
-    ];
-    if (user.provider !== 'google') facts.push(['登出後', '這個示範身分和它建立的專案、作品都會刪除']);
-    $('#session-facts').replaceChildren(...facts.flatMap(([term, value]) => [element('dt', '', term), element('dd', '', value)]));
+  if (config.google_enabled) {
+    link.href = 'api/auth/google/login';
+    link.removeAttribute('aria-disabled');
+    $('#google-hint').textContent = '會前往 Google 的登入頁。本站只取得顯示名稱、Email 與大頭貼，不會拿到你的 Google 密碼。';
+  } else {
+    link.removeAttribute('href');
+    link.setAttribute('role', 'link');
+    link.setAttribute('aria-disabled', 'true');
+    $('#google-hint').textContent = '此伺服器尚未設定 Google OAuth：在專案根目錄的 .env 填入 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET，再重新啟動伺服器。目前可先用下方示範登入。';
   }
+  return config;
+}
 
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const submit = form.querySelector('button[type=submit]');
-    if (submit.disabled) return;
-    $('#login-error').hidden = true;
-    if (!validateForm(form)) return;
-    submit.disabled = true;
-    submit.textContent = '登入中…';
-    try {
-      const user = await demoLogin($('#login-email').value, $('#login-password').value);
-      form.reset();
-      clearErrors(form);
-      message('');
-      notify(`已登入：${user.name}`);
-      afterLogin();
-    } catch (error) {
-      serverErrors(form, error.errors);
-      $('#login-error').textContent = error.message;
-      $('#login-error').hidden = false;
-    } finally {
-      submit.disabled = false;
-      submit.textContent = '示範登入';
-    }
-  });
+function renderSession(state) {
+  const signedIn = state.status === 'signed-in';
+  $('#login-box').hidden = signedIn;
+  $('#session-box').hidden = !signedIn;
+  if (!signedIn) return;
+  const user = state.user;
+  $('#session-name').textContent = user.name;
+  const facts = [
+    ['登入方式', providerLabel(user)],
+    ['Email', user.email ? `${user.email}（Google 已驗證）` : '未保存：示範登入不保存你輸入的 Email'],
+    ['角色', `${user.role}：可以使用會員功能，但不是管理員`],
+    ['Session 到期', formatTime(user.session_expires_at)]
+  ];
+  if (user.provider !== 'google') facts.push(['登出後', '這個示範身分和它建立的專案、作品都會刪除']);
+  $('#session-facts').replaceChildren(...facts.flatMap(([term, value]) => [element('dt', '', term), element('dd', '', value)]));
+}
 
+async function submitLogin(event) {
+  event.preventDefault();
+  const submit = form.querySelector('button[type=submit]');
+  if (submit.disabled) return;
+  $('#login-error').hidden = true;
+  if (!validateForm(form)) return;
+  submit.disabled = true;
+  submit.textContent = '登入中…';
+  try {
+    const user = await demoLogin($('#login-email').value, $('#login-password').value);
+    form.reset();
+    clearErrors(form);
+    message('');
+    page.notify(`已登入：${user.name}`);
+    afterLogin();
+  } catch (error) {
+    serverErrors(form, error.errors);
+    $('#login-error').textContent = error.message;
+    $('#login-error').hidden = false;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = '示範登入';
+  }
+}
+
+export function setupLoginView(options) {
+  page = options;
+  form = $('#login-form');
+  prepareForm(form);
+  $('#simulate-login').addEventListener('click', startSimulation);
+  $('#simulate-logout').addEventListener('click', endSimulation);
+  readLoginResult();
+  form.addEventListener('submit', submitLogin);
   $('#session-logout').addEventListener('click', askLogout);
   $('#google-login').addEventListener('click', rememberNext);
   onAuthChange(renderSession);

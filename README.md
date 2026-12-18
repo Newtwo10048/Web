@@ -163,7 +163,10 @@ python -m uvicorn server:app --host 127.0.0.1 --port 7777
 - `project_api.py`：設計專案與會員 API（SQLite）；`course_api.py`：公開統計、表單檢查與 Cookie API；`showcase_api.py`：設計者展示頁 API。
 - `files_api.py`：任務附件（上傳、下載、刪除）；`playtest_api.py`：試玩紀錄；`export_api.py`：匯出專案（ZIP／Markdown／JSON）；`work_api.py`：畫布、卡牌與牌組。
 - 舊資料庫會在啟動時自動升級：任務加上描述、網址與試玩來源欄位，作品加上所屬專案，卡牌資料表改成可自訂類型並加上效果與屬性（原本的卡牌和牌組內容都保留）。
+- `db.py`：所有 API 共用的資料庫連線（`open_database`）與版本時間（`now_iso`）。
+- `project_models.py`（請求格式與欄位規則）、`project_schema.py`（資料表、升級、示範資料）、`project_store.py`（查詢與寫入）：`project_api.py` 拆出來的部分；`work_schema.py`：畫布、卡牌、牌組的資料表與示範作品。
 - `auth_api.py`：登入、Session、CSRF 與 Google OAuth。
+- 正式網站不提供 `/docs`、`/redoc`、`/openapi.json`；從 `http://` 開啟課程網站時，`js/theme-boot.js` 會轉到 `https://`（localhost 不受影響）。
 - `server.py`：讀取 `.env`、註冊 API，並提供靜態網站，支援子路徑部署的相對資源路徑。
 
 語法檢查：`npm run check`。
