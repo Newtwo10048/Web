@@ -1,10 +1,11 @@
 {
   "passed": [
     "Public design toolbox loads seeded works without removed forum features",
+    "Toolbox sidebar follows the shared width and compact navigation sizing",
     "Old forum links fall back to the canvas and obsolete browser data is cleared",
-    "Demo login is shared between the studio and design toolbox",
-    "A private canvas and node are written through the API and survive reload",
-    "Cards and deck composition persist through the API and database",
+    "A visitor's 新建畫布 goes through the shared login and back to the open form",
+    "A private canvas in a project and its nodes are written through the API and survive reload; nodes find free spots; deletes can be undone",
+    "Cards (type, effect, attributes) and deck composition persist in the project; typed quantities are saved in one request",
     "Mobile layouts fit and no uncaught JavaScript errors occur"
   ],
   "errors": []

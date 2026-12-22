@@ -51,6 +51,10 @@ const { spawn } = require('node:child_process');
     check('Old trading.html links continue to the matching studio view');
 
     await page.goto(`${base}/studio.html`);
+    // Personal use: 專案總覽 and 設計者展示頁 are left out of the sidebar (the pages still open by address).
+    const globalItems = ['my-projects', 'my-showcase', 'canvas', 'decks', 'account'];
+    const globalNavigation = target => target.locator('[data-global-destination]').evaluateAll(items => items.map(item => item.dataset.globalDestination));
+    assert.deepEqual(await globalNavigation(page), globalItems, 'the same global destinations are available before login');
     await page.getByRole('heading', { name: '專案總覽', level: 2 }).waitFor();
     assert.equal(await page.locator('#hero, .hero').count(), 0, 'the overview starts with the data, not a banner');
     assert.equal(await page.locator('h1').count(), 1, 'one page heading remains for screen readers');
@@ -112,8 +116,8 @@ const { spawn } = require('node:child_process');
     assert.match(timeoutMessage, /逾時/);
     check('Timeout aborts a slow request with a readable error');
 
-    await page.locator('#sidebar [data-view="overview"]').hover();
-    assert.match(await page.locator('#nav-preview').innerText(), /依類型統計/);
+    await page.locator('#sidebar [data-view="my-projects"]').hover();
+    assert.match(await page.locator('#nav-preview').innerText(), /設計專案/);
     // The sidebar has no 「建立專案」 card any more; the button sits on 我的專案, which asks a visitor to log in first.
     assert.equal(await page.locator('.sidebar-note').count(), 0);
     await page.evaluate(() => { location.hash = '#my-projects'; });
@@ -131,9 +135,20 @@ const { spawn } = require('node:child_process');
     await page.locator('#login-form button[type=submit]').click();
     // 登入後自動打開工作室: the member lands on 我的專案 without another click.
     await page.waitForURL(/studio\.html#my-projects$/);
+    await page.evaluate(() => document.documentElement.classList.add('sidebar-collapsed'));
+    await page.setViewportSize({ width: 920, height: 900 });
+    assert.notEqual(await page.locator('#member-navigation [data-global-destination="my-projects"] .sidebar-item-label')
+      .evaluate(label => getComputedStyle(label).position), 'absolute',
+    'the studio drawer keeps labels visible below its 960px desktop breakpoint');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    assert.equal(await page.locator('#member-navigation [data-global-destination="my-projects"] .sidebar-item-label')
+      .evaluate(label => getComputedStyle(label).position), 'absolute',
+    'the studio sidebar collapses only at its desktop breakpoint');
+    await page.evaluate(() => document.documentElement.classList.remove('sidebar-collapsed'));
     await page.getByText('還沒有專案。', { exact: false }).waitFor();
-    await page.locator('#member-navigation [data-view="my-projects"]').waitFor();
+    await page.locator('#member-navigation [data-view="my-projects"] small').waitFor();
     assert.equal(await page.locator('#member-navigation [data-view="my-projects"] small').innerText(), '0');
+    assert.deepEqual(await globalNavigation(page), globalItems, 'login does not change global destinations');
     let projectPosts = 0, patchBody = null;
     page.on('request', request => {
       if (request.method() === 'POST' && request.url().endsWith('/api/projects')) projectPosts++;
@@ -151,6 +166,7 @@ const { spawn } = require('node:child_process');
     await page.locator('#project-genre').selectOption('board');
     await page.locator('#project-stage').selectOption('prototype');
     await page.locator('#project-summary').fill('第一行\n第二行');
+    await page.locator('#project-template').uncheck();   // an empty project: no starter tasks from the genre template
     await page.locator('#project-form button[type=submit]').click();
     // A new project opens straight in its workspace, with the name shown as text.
     await page.waitForURL(/project\.html\?id=[^#]+#ideas$/);
@@ -172,19 +188,41 @@ const { spawn } = require('node:child_process');
     await page.locator('.project-card .project-workspace-link').click();
     const projectId = new URL(page.url()).searchParams.get('id');
     await page.locator('#stage-nav [data-stage]').first().waitFor();
-    assert.match(page.url(), /#ideas$/);
-    // Left sidebar: the studio-wide links (總功能) first, then this project's sections, stages and tools.
-    assert.deepEqual(await page.locator('#sidebar .nav-caption').allInnerTexts(), ['總功能', '這個專案', '階段', '設計工具']);
-    assert.deepEqual(await page.locator('#workspace-nav [role=tab]').evaluateAll(tabs =>
+    assert.match(page.url(), /#today$/);   // a project opens on 「今天」: where it is and the next step
+    await page.locator('#tab-ideas').click();
+    // Left sidebar: the studio-wide links (總功能) first, then this project's phases, 今天, and the 設計／測試／管理 groups.
+    assert.deepEqual(await globalNavigation(page), globalItems);
+    assert.deepEqual(await page.locator('#sidebar .nav-caption').allInnerTexts(), ['總功能', '這個專案', '設計', '測試', '管理']);
+    assert.deepEqual(await page.locator('#project-nav [role=tab]').evaluateAll(tabs =>
       tabs.map(tab => tab.innerText.replace(/\s+/g, ' ').trim())),
-    ['✦ 想法與 GDD', '▦ 看板 0', '◷ 試玩紀錄 0', '⌘ 版本控制']);
+    ['◉ 總覽', '✦ 想法與 GDD', '▧ 素材庫', '⌘ 靈感畫布', '▱ 卡牌與牌組', '◷ 試玩與回饋 0', '▦ 看板 0', '◔ 版本', '✎ 開發日誌 0', '🔗 唯讀分享', '🗂 檔案與連結']);
+    await page.locator('#tab-assets').click();
+    assert.equal(await page.locator('#panel-assets #asset-list').count(), 1);
+    assert.equal(await page.locator('#panel-ideas #asset-list').count(), 0);
+    assert.equal(await page.locator('#panel-assets').isVisible(), true);
+    // Each asset says where it is used; deleting one that is still used warns first.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await page.locator('#asset-upload').setInputFiles({ name: '主視覺.png', mimeType: 'image/png', buffer: png });
+    const assetRow = page.locator('#asset-list .asset-row').filter({ hasText: '主視覺' });
+    await assetRow.locator('.asset-uses.is-unused').waitFor();
+    await assetRow.locator('[data-cover-file]').click();
+    await assetRow.locator('.asset-uses:has-text("用在：封面")').waitFor();
+    const deleteQuestion = new Promise(resolve => page.once('dialog', async dialog => { resolve(dialog.message()); await dialog.dismiss(); }));
+    await assetRow.locator('[data-remove-asset]').click();
+    assert.match(await deleteQuestion, /還用在：\n・封面/);
+    await assetRow.locator('[data-cover-file]').click();
+    await assetRow.locator('.asset-uses.is-unused').waitFor();
+    page.once('dialog', dialog => dialog.accept());
+    await assetRow.locator('[data-remove-asset]').click();
+    await assetRow.waitFor({ state: 'detached' });
+    await page.locator('#tab-ideas').click();
     // No banner copy, summary cards, stage log or save-status line in the workspace any more.
     assert.equal(await page.locator('.eyebrow:has-text("PROJECT WORKSPACE"), .panel-intro, .overview-strip, .stage-history, .workspace-back, [data-save-time]').count(), 0);
     const stageButtons = target => target.locator('#stage-nav [data-stage]').evaluateAll(buttons =>
       buttons.map(button => `${button.dataset.stage}:${button.getAttribute('aria-pressed')}`));
-    assert.deepEqual(await page.locator('#stage-nav [data-stage]').evaluateAll(buttons =>
-      buttons.map(button => button.innerText.replace(/[●○]|目前/g, '').trim())), ['構想', '原型', '試玩測試', '製作', '完成']);
-    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:true', 'playtest:false', 'production:false', 'done:false']);
+    // Three phases (探索 → 原型迭代 → 發佈) instead of five stages; the server keeps its stage keys.
+    assert.deepEqual(await page.locator('#stage-nav .phase-name').allInnerTexts(), ['探索', '原型迭代', '發佈']);
+    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:true', 'production:false']);
     assert(!(await page.locator('body').innerText()).includes('準則'), 'the completion criteria are gone');
     // The GDD saves itself shortly after typing stops: there is no save button.
     assert.equal(await page.locator('#ideas-form button[type=submit]').count(), 0);
@@ -200,10 +238,14 @@ const { spawn } = require('node:child_process');
     const stageResponse = await stageChange;
     assert.equal(stageResponse.status(), 200);
     assert.deepEqual(Object.keys(stageResponse.request().postDataJSON()).sort(), ['stage', 'updated_at']);
-    await page.getByText('專案階段已切換為「製作」。', { exact: true }).waitFor();
-    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:false', 'playtest:false', 'production:true', 'done:false']);
-    assert.match(await page.locator('#project-meta').innerText(), /桌上遊戲 · 製作$/);
+    // The status line about the switch was removed (the stage itself shows it); the reminder opens beside it.
+    await page.waitForFunction(() => document.querySelector('#stage-nav [data-stage="production"]')?.getAttribute('aria-pressed') === 'true');
+    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:false', 'production:true']);
+    assert.match(await page.locator('#project-meta').innerText(), /桌上遊戲 · 發佈準備中$/);
     await page.locator('#tab-source').click();
+    // A board game's tab is 「檔案與連結」, with Git folded away until it is needed (需求 100).
+    assert.match(await page.locator('#tab-source').innerText(), /檔案與連結/);
+    await page.locator('#git-box > summary').click();
     assert.match(await page.locator('#panel-source').innerText(), /大型素材建議使用 Git LFS 管理/);
     // A half-typed repository link waits (with a hint) instead of failing; the finished link saves itself.
     let workspacePuts = 0;
@@ -226,14 +268,15 @@ const { spawn } = require('node:child_process');
     await page.goBack();
     await page.waitForFunction(() => location.hash === '#ideas');
     assert.equal(await page.locator('#tab-ideas').getAttribute('aria-selected'), 'true');
-    await page.locator('#tab-ideas').focus();
-    await page.keyboard.press('ArrowDown');  // the vertical tab list follows the arrow keys
+    await page.locator('#tab-playtests').click();
+    await page.locator('#tab-playtests').focus();
+    await page.keyboard.press('ArrowDown');  // the vertical tab lists follow the arrow keys, across the groups
     assert.equal(await page.locator('#tab-kanban').evaluate(tab =>
       tab === document.activeElement && tab.getAttribute('aria-selected') === 'true'), true);
     await page.reload();
     await page.locator('#task-title').waitFor();
     assert.equal(await page.locator('#tab-kanban').getAttribute('aria-selected'), 'true');
-    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:false', 'playtest:false', 'production:true', 'done:false']);
+    assert.deepEqual(await stageButtons(page), ['idea:false', 'prototype:false', 'production:true']);
     await page.setViewportSize({ width: 1366, height: 900 });
     const desktopWorkspace = await page.evaluate(() => ({
       sidebar: document.querySelector('#sidebar').getBoundingClientRect().toJSON(),
@@ -244,7 +287,7 @@ const { spawn } = require('node:child_process');
     assert(desktopWorkspace.sidebar.left === 0 && desktopWorkspace.sidebar.width > 200,
       `the desktop workspace shows the left sidebar: ${JSON.stringify(desktopWorkspace.sidebar)}`);
     assert(desktopWorkspace.mainLeft >= desktopWorkspace.sidebar.right, 'main sits beside the sidebar');
-    assert(desktopWorkspace.lastStageBottom <= 900, `all five stages fit the first desktop viewport: ${desktopWorkspace.lastStageBottom}px`);
+    assert(desktopWorkspace.lastStageBottom <= 900, `all three phases fit the first desktop viewport: ${desktopWorkspace.lastStageBottom}px`);
     assert.equal(desktopWorkspace.menuShown, false);
     await page.screenshot({ path: 'test-results/workspace-desktop.png' });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -270,53 +313,55 @@ const { spawn } = require('node:child_process');
     await page.locator('#task-title').fill('整理試玩紀錄');
     await page.locator('#task-due-date').fill('2027-01-15');
     await page.locator('#task-form button[type=submit]').click();
-    await page.getByText('整理試玩紀錄', { exact: true }).waitFor();
-    assert.match(await page.locator('.task-card').innerText(), /製作 · 到期 2027-01-15/);
-    await page.locator('.task-edit summary').click();
-    assert.equal(await page.locator('.task-edit summary').innerText(), '編輯任務');
+    await page.locator('.task-title').getByText('整理試玩紀錄', { exact: true }).waitFor();
+    assert.match(await page.locator('.task-card .task-meta-row').innerText(), /發佈[\s\S]*到期 01\/15/);
+    await page.locator('.task-edit > summary').click();
+    assert.equal(await page.locator('.task-edit > summary').innerText(), '編輯任務');
     await page.locator('.task-card [data-task-title]').fill('整理試玩測試紀錄');
-    await page.locator('.task-card [data-task-stage]').selectOption('playtest');
+    await page.locator('.task-card [data-task-stage]').selectOption('prototype');
     await page.locator('.task-card [data-task-due-date]').fill('2027-01-20');
     await page.locator('.task-card [data-save-task]').click();
-    await page.getByText(/試玩測試 · 到期 2027-01-20/).waitFor();
-    await page.getByText('整理試玩測試紀錄', { exact: true }).waitFor();
+    await page.locator('.task-card .task-meta-row', { hasText: '到期 01/20' }).filter({ hasText: '原型迭代' }).waitFor();
+    await page.locator('.task-title').getByText('整理試玩測試紀錄', { exact: true }).waitFor();
     await page.locator('#task-title').fill('檢查新手引導');
     await page.locator('#task-form button[type=submit]').click();
-    await page.getByText('檢查新手引導', { exact: true }).waitFor();
+    await page.locator('.task-title').getByText('檢查新手引導', { exact: true }).waitFor();
     const otherPage = await context.newPage();
     otherPage.setDefaultTimeout(6000);
     otherPage.on('pageerror', error => errors.push(error.message));
     await otherPage.goto(`${base}/project.html?id=${encodeURIComponent(projectId)}`);
+    await otherPage.locator('#panel-today:not([hidden])').waitFor();   // a project opens on 「今天」
+    assert.equal(await otherPage.locator('#tab-today').getAttribute('aria-selected'), 'true');
+    await otherPage.locator('#tab-kanban').click();
     await otherPage.locator('#task-title').waitFor();
-    assert.equal(await otherPage.locator('#tab-kanban').getAttribute('aria-selected'), 'true');
-    await otherPage.getByText('檢查新手引導', { exact: true }).waitFor();
-    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-move-task]').click();
-    await page.locator('.kanban-column[data-status="doing"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('.task-edit summary').click();
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-task-title]').fill('追蹤玩家回饋');
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-save-task]').click();
+    await otherPage.locator('.task-title').getByText('檢查新手引導', { exact: true }).waitFor();
+    await page.locator('.task-card').filter({ has: page.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).locator('[data-move-column][data-to-column="doing"]').click();
+    await page.locator('.kanban-column[data-status="doing"] .task-card').filter({ has: page.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).waitFor();
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('.task-edit > summary').click();
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('[data-task-title]').fill('追蹤玩家回饋');
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('[data-save-task]').click();
     await otherPage.getByText('資料已在其他分頁更新，已載入最新內容，請再操作一次。', { exact: true }).waitFor();
-    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('.task-edit summary').click();
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-task-title]').fill('追蹤玩家回饋');
-    await otherPage.locator('.task-card').filter({ hasText: '檢查新手引導' }).locator('[data-save-task]').click();
+    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).waitFor();
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('.task-edit > summary').click();
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('[data-task-title]').fill('追蹤玩家回饋');
+    await otherPage.locator('.task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^檢查新手引導$/ }) }).locator('[data-save-task]').click();
     await otherPage.getByText('待辦事項已儲存。', { exact: true }).waitFor();
-    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').locator('[data-move-back]').click();
-    await otherPage.locator('.kanban-column[data-status="todo"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor();
+    await otherPage.locator('.kanban-column[data-status="doing"] .task-card').locator('[data-move-column][data-to-column="todo"]').click();
+    await otherPage.locator('.kanban-column[data-status="todo"] .task-card').filter({ has: otherPage.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).waitFor();
     const staleDelete = page.waitForResponse(response => response.url().includes('/api/projects/')
       && response.url().includes('/tasks/') && response.request().method() === 'DELETE');
-    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-delete-task]').click();
+    await page.locator('.task-card').filter({ has: page.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).locator('[data-delete-task]').click();
     assert.equal((await staleDelete).status(), 409);
     await page.getByText('資料已在其他分頁更新，已載入最新內容，請再操作一次。', { exact: true }).waitFor();
-    await page.locator('.kanban-column[data-status="todo"] .task-card').filter({ hasText: '整理試玩測試紀錄' }).locator('[data-delete-task]').click();
-    await page.locator('.task-card').filter({ hasText: '整理試玩測試紀錄' }).waitFor({ state: 'detached' });
+    await page.locator('.kanban-column[data-status="todo"] .task-card').filter({ has: page.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).locator('[data-delete-task]').click();
+    await page.locator('.task-card').filter({ has: page.locator('.task-title', { hasText: /^整理試玩測試紀錄$/ }) }).waitFor({ state: 'detached' });
     // A stage switch from a stale tab gets a 409, loads the latest stage and asks to try again.
     const staleStage = otherPage.waitForResponse(response => response.url().endsWith('/stage')
       && response.request().method() === 'PATCH');
-    await otherPage.locator('#stage-nav [data-stage="done"]').click();
+    await otherPage.locator('#stage-nav [data-stage="idea"]').click();
     assert.equal((await staleStage).status(), 409);
     await otherPage.getByText('資料已在其他分頁更新，已載入最新內容，請再操作一次。', { exact: true }).waitFor();
-    assert.deepEqual(await stageButtons(otherPage), ['idea:false', 'prototype:false', 'playtest:false', 'production:true', 'done:false']);
+    assert.deepEqual(await stageButtons(otherPage), ['idea:false', 'prototype:false', 'production:true']);
     // The stage log is no longer shown, but the server still records it (the showcase timeline uses it).
     const history = await page.evaluate(async id =>
       (await (await fetch(`api/projects/${encodeURIComponent(id)}/workflow`)).json()).history, projectId);
@@ -360,30 +405,34 @@ const { spawn } = require('node:child_process');
     await otherPage.close();
     // After a switch, a reminder lists what the stage usually involves and asks about the tasks still open.
     await page.locator('#tab-kanban').click();
-    await page.getByText('追蹤玩家回饋', { exact: true }).waitFor();
-    await page.locator('#stage-nav [data-stage="playtest"]').click();
+    await page.locator('.task-title').getByText('追蹤玩家回饋', { exact: true }).waitFor();
+    await page.locator('#stage-nav [data-stage="prototype"]').click();
     await page.locator('#stage-reminder .reminder-tasks').waitFor();
-    assert.match(await page.locator('#stage-reminder').innerText(), /「試玩測試」階段的提醒[\s\S]*「製作」還有 1 個任務沒完成[\s\S]*追蹤玩家回饋/);
+    assert.match(await page.locator('#stage-reminder').innerText(), /「原型迭代」階段的提醒[\s\S]*「發佈」還有 1 個任務沒完成[\s\S]*追蹤玩家回饋/);
     const carried = page.waitForResponse(response => response.url().includes('/tasks/') && response.request().method() === 'PATCH');
     await page.locator('#stage-reminder [data-reminder="carry"]').click();
-    assert.equal((await carried).request().postDataJSON().stage, 'playtest');
-    await page.locator('#stage-reminder').getByText('已把 1 個任務帶到「試玩測試」。', { exact: true }).waitFor();
-    await page.locator('#stage-nav [data-stage="done"]').click();
-    await page.locator('#stage-reminder .reminder-tasks').waitFor();
-    assert.match(await page.locator('#stage-reminder').innerText(), /還有 1 個任務沒完成/);
-    await page.locator('#stage-reminder [data-reminder="back"]').click();
-    await page.waitForFunction(() => document.querySelector('#stage-nav [data-stage="playtest"]')?.getAttribute('aria-pressed') === 'true');
-    assert.equal(await page.locator('#stage-reminder').isHidden(), true, 'going back closes the reminder');
+    assert.equal((await carried).request().postDataJSON().stage, 'prototype');
+    await page.locator('#stage-reminder').getByText('已把 1 個任務帶到「原型迭代」。', { exact: true }).waitFor();
     await page.locator('#stage-nav [data-stage="production"]').click();
     await page.locator('#stage-reminder [data-reminder="keep"]').click();
-    await page.locator('#stage-reminder').getByText('好，任務留在「試玩測試」。', { exact: true }).waitFor();
+    await page.locator('#stage-reminder').getByText('好，任務留在「原型迭代」。', { exact: true }).waitFor();
+    // 「已發佈」 comes from 今天's button; open tasks are asked about, and 「回到」 goes back.
+    await page.locator('#stage-reminder .reminder-close').click();
+    await page.locator('#tab-today').click();
+    await page.locator('#today-actions [data-today-action="mark-done"]').click();
+    await page.locator('#stage-reminder .reminder-tasks').waitFor();
+    assert.match(await page.locator('#stage-reminder').innerText(), /「已發佈」階段的提醒[\s\S]*還有 1 個任務沒完成/);
+    await page.locator('#stage-reminder [data-reminder="back"]').click();
+    await page.waitForFunction(() => document.querySelector('#stage-nav [aria-pressed=true]')?.dataset.stage === 'production');
+    assert.equal(await page.locator('#stage-reminder').isHidden(), true, 'going back closes the reminder');
+    await page.locator('#tab-kanban').click();
     // Deleting a task can be undone from the message at the bottom.
-    await page.locator('.task-card').filter({ hasText: '追蹤玩家回饋' }).locator('[data-delete-task]').click();
-    await page.locator('.task-card').filter({ hasText: '追蹤玩家回饋' }).waitFor({ state: 'detached' });
+    await page.locator('.task-card').filter({ has: page.locator('.task-title', { hasText: /^追蹤玩家回饋$/ }) }).locator('[data-delete-task]').click();
+    await page.locator('.task-card').filter({ has: page.locator('.task-title', { hasText: /^追蹤玩家回饋$/ }) }).waitFor({ state: 'detached' });
     const restoredTask = page.waitForResponse(response => response.url().endsWith('/tasks') && response.request().method() === 'POST');
     await page.locator('#toast .toast-action').click();
     assert.equal((await restoredTask).status(), 201);
-    await page.getByText('追蹤玩家回饋', { exact: true }).waitFor();
+    await page.locator('.task-title').getByText('追蹤玩家回饋', { exact: true }).waitFor();
     check('Workspace: left sidebar, one-click stages, autosave with conflict choices, unsaved input, and the mobile drawer');
     check('Workspace: stage reminders carry, keep or go back; a deleted task comes back with 復原');
     await page.goto(`${base}/studio.html#my-projects`);
@@ -392,14 +441,14 @@ const { spawn } = require('node:child_process');
     await page.locator('.project-card [data-edit-project]').click();
     assert.equal(await page.locator('#project-dialog-title').innerText(), '編輯設計專案');
     assert.equal(await page.locator('#project-name').inputValue(), xss);
-    await page.locator('#project-stage').selectOption('playtest');
+    await page.locator('#project-stage').selectOption('prototype');
     await page.locator('#project-form button[type=submit]').click();
     await page.locator('#project-dialog').waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => document.querySelector('.project-card .card-tags')?.textContent.includes('試玩測試'));
-    assert.equal(patchBody.stage, 'playtest');
+    await page.waitForFunction(() => document.querySelector('.project-card .card-tags')?.textContent.includes('原型迭代'));
+    assert.equal(patchBody.stage, 'prototype');
     assert(!('reason' in patchBody), 'a stage change needs no reason');
     assert.equal(patchBody.is_public, false, 'the form sends the visibility it shows');
-    await page.locator('#sidebar [data-view="overview"]').click();
+    await page.goto(`${base}/studio.html#overview`);
     await page.locator('#overview-cards [data-category="3"]').click();
     await statusIs(page, '2 個公開專案');
     assert(!(await page.locator('#overview-table').innerText()).includes('午夜圖鑑'), 'a new project starts private');
@@ -410,7 +459,7 @@ const { spawn } = require('node:child_process');
     await page.locator('.project-card [data-toggle-public]').click();
     await page.waitForFunction(() => document.querySelector('.project-card .tag.visibility')?.textContent === '公開');
     assert.equal(await page.locator('.project-card [data-toggle-public]').innerText(), '取消公開');
-    await page.locator('#sidebar [data-view="overview"]').click();
+    await page.goto(`${base}/studio.html#overview`);
     await page.locator('#overview-cards [data-category="3"]').click();
     await statusIs(page, '2 個公開專案');  // a demo identity's public project stays unlisted
     await page.locator('#member-navigation [data-view="my-projects"]').click();
@@ -418,17 +467,28 @@ const { spawn } = require('node:child_process');
     await page.waitForURL(/showcase\.html\?u=[0-9a-f]{10}$/);
     await page.locator('#panel-overview .showcase-project').first().waitFor();
     const showcaseUrl = page.url();
+    assert.deepEqual(await globalNavigation(page), globalItems, 'showcase shares the same global navigation');
+    await page.setViewportSize({ width: 2560, height: 1300 });
+    const wideShowcase = await page.evaluate(() => ({
+      sidebar: document.querySelector('#sidebar').getBoundingClientRect().right,
+      main: document.querySelector('#main').getBoundingClientRect().toJSON(),
+      profile: document.querySelector('#showcase-profile').getBoundingClientRect().toJSON()
+    }));
+    assert(wideShowcase.main.left >= wideShowcase.sidebar && wideShowcase.profile.width > 2000, 'showcase uses the full width beside the sidebar');
+    assert(await noOverflow(page));
+    if (process.env.PLAYGROUND_LAYOUT_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.PLAYGROUND_LAYOUT_SCREENSHOT_DIR, 'showcase-wide.png') });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     const showcaseId = new URL(showcaseUrl).searchParams.get('u');
     assert.equal(await page.locator('#panel-overview .showcase-project h3').first().innerText(), xss);
     assert.equal(await page.locator('main img').count(), 0);
-    assert.equal(await page.locator('#panel-overview .stage-track [aria-current="step"]').innerText(), '試玩測試');
+    // Project cards show only what visitors need: no stage track, stage history or 「目前：」 tag.
+    assert.equal(await page.locator('#panel-overview .stage-track, #panel-overview .stage-timeline').count(), 0);
+    assert.doesNotMatch(await page.locator('#panel-overview .showcase-project').first().innerText(), /目前：/);
+    assert.doesNotMatch(await page.locator('#owner-notice').innerText(), /只顯示你設為公開/);
     assert.match(await page.locator('#owner-notice').innerText(), /示範身分/);
     assert(!(await page.locator('main').innerText()).includes('第一行'), 'the summary stays private');
-    await page.locator('#edit-bio').click();
-    await page.locator('#showcase-bio').fill('喜歡<b>合作</b>解謎');
-    await page.locator('#bio-form button[type=submit]').click();
-    await page.waitForFunction(() => document.querySelector('#designer-bio')?.textContent === '喜歡<b>合作</b>解謎');
-    assert.equal(await page.locator('#designer-bio b').count(), 0);
+    // The showcase only shows the profile; 自我介紹 and the address are edited in 帳號與隱私.
+    assert.equal(await page.locator('#edit-bio, #copy-share, #bio-form, #owner-actions a[href="studio.html#account"]').count(), 0);
     await page.locator('#tab-projects').focus();
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.locator('#tab-works').getAttribute('aria-selected'), 'true');
@@ -451,6 +511,14 @@ const { spawn } = require('node:child_process');
     await guest.locator('#designer-list .designer-card').first().waitFor();
     assert.deepEqual(await guest.locator('#designer-list h3').allInnerTexts(), ['PLAYGROUND 示範工作室', '夜讀桌遊社', '方塊像素組']);
     await guest.screenshot({ path: 'test-results/designers-desktop.png', fullPage: true });
+    if (process.env.PLAYGROUND_LAYOUT_SCREENSHOT_DIR) {
+      await guest.setViewportSize({ width: 2560, height: 1300 });
+      await guest.goto(`${base}/showcase.html?u=playground`);
+      await guest.locator('#panel-overview .showcase-project').first().waitFor();
+      await guest.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+      await guest.screenshot({ path: path.join(process.env.PLAYGROUND_LAYOUT_SCREENSHOT_DIR, 'showcase-wide.png') });
+      await guest.setViewportSize({ width: 1280, height: 900 });
+    }
     await guest.goto(showcaseUrl);
     await guest.locator('#login-link').click();
     await guest.waitForURL(/studio\.html\?next=.+#auth$/);
@@ -482,12 +550,14 @@ const { spawn } = require('node:child_process');
     check('Showcase: one-click publish, owner page as text, read-only visitors, unlisted demo showcases, safe post-login return');
 
     await page.locator('#member-navigation [data-view="my-projects"]').click();
+    await page.locator('.project-card .more-menu > summary').click();
     await page.locator('.project-card [data-delete-project]').click();
     await page.locator('#project-delete-dialog').waitFor();
     assert.match(await page.locator('#project-delete-name').innerText(), /午夜圖鑑/);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#project-delete-dialog').evaluate(dialog => dialog.open), false);
     assert.equal(await page.locator('.project-card').count(), 1);
+    await page.locator('.project-card .more-menu').evaluate(menu => { menu.open = true; });
     await page.locator('.project-card [data-delete-project]').click();
     await page.locator('#confirm-project-delete').click();
     await page.locator('#project-delete-dialog').waitFor({ state: 'hidden' });
@@ -522,7 +592,7 @@ const { spawn } = require('node:child_process');
     assert(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('fake-password-123'));
     check('Login: inline validation blocks invalid POST; safe text output; password cleared and not persisted');
 
-    await page.locator('#sidebar [data-view="overview"]').click();
+    await page.goto(`${base}/studio.html#overview`);
     await page.locator('#overview-table tbody tr').first().waitFor();
     await top(page);
     await page.screenshot({ path: 'test-results/studio-desktop.png', fullPage: true });
@@ -546,7 +616,7 @@ const { spawn } = require('node:child_process');
     await page.screenshot({ path: 'test-results/studio-mobile.png', fullPage: true });
     await page.locator('#menu-toggle').click();
     assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'true');
-    assert.equal(await page.evaluate(() => document.activeElement.dataset.view), 'overview', 'focus moves into the drawer');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.view), 'my-projects', 'focus moves into the drawer (the overview has no sidebar item)');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#menu-toggle').getAttribute('aria-expanded'), 'false');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'menu-toggle', 'focus returns to the menu button');
@@ -573,6 +643,17 @@ const { spawn } = require('node:child_process');
     await page.evaluate(() => localStorage.removeItem('playground-theme'));
     assert.deepEqual(errors, []);
     check('Mobile: one-row header, drawer with Escape and focus return, dialog fits, no white flash, no JavaScript errors');
+
+    // 自我介紹 is edited in 帳號與隱私 (個人檔案) and shows on the showcase as plain text.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`${base}/studio.html#account`);
+    await page.locator('#bio-form #showcase-bio').fill('喜歡<b>合作</b>解謎');
+    await page.locator('#bio-form button[type=submit]').click();
+    await page.locator('#bio-result:has-text("已儲存")').waitFor();
+    await page.goto(`${base}/showcase.html?u=me`);
+    await page.waitForFunction(() => document.querySelector('#designer-bio')?.textContent === '喜歡<b>合作</b>解謎');
+    assert.equal(await page.locator('#designer-bio b').count(), 0);
+    check('Profile: 自我介紹 is edited in 帳號與隱私 and shown on the showcase as text');
   } finally {
     fs.mkdirSync('test-results', { recursive: true });
     fs.writeFileSync('test-results/studio-report.json', JSON.stringify({ passed, errors }, null, 2));

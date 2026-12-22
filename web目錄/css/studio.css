@@ -3,6 +3,8 @@
 /* Design tokens (W04). Layout sizes live here too, so header, sidebar and main stay aligned.
    The colours match the design toolbox (w04.css): one purple accent across the whole site. */
 :root { color-scheme:light; --bg:#f6f7f9; --surface:#fff; --ink:#252832; --muted:#676b78; --line:#dddfe7; --accent:#7057c2; --soft:#eee9f8; --purple:#f5f3f9; --ok:#2e7a52; --ok-soft:#e5f2ea; --shadow:0 20px 65px #1b203020; --header-h:68px; --sidebar-w:246px; --button:#7761c8; --button-hover:#6a53c0; --brand:#f0764f; }
+/* account.css and older rules use the toolbox names for text colours: point them at this theme's (dark mode too). */
+:root { --text:var(--ink); --text-muted:var(--muted); }
 :root[data-theme=dark] { color-scheme:dark; --bg:#171923; --surface:#242734; --ink:#f2f0f7; --muted:#c6c3d0; --line:#464554; --accent:#baabfa; --soft:#39324f; --purple:#2c2b3b; --ok:#8fd3ad; --ok-soft:#203a2c; --shadow:0 20px 65px #0006; }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
@@ -70,6 +72,10 @@ body[data-current-view=overview] .sub-nav button.is-selected { color:var(--accen
 
 /* ── Main content ──────────────────────────────────────────────── */
 main { grid-area:main; width:100%; max-width:1240px; min-width:0; margin:0 auto; padding:18px 16px 0; }
+.studio-page main { max-width:none; margin:0; }
+.category-filters { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 16px; }
+.category-filters button { display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; font-size:13px; }
+.category-filters button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--soft); }
 .breadcrumb { font-size:12px; color:var(--muted); margin:0 0 14px; }
 .breadcrumb span { margin:0 8px; color:var(--line); }
 .breadcrumb b { color:var(--ink); }
@@ -162,6 +168,8 @@ dialog label { font-size:13px; }
   /* The gradient paints the sidebar column full height, even where the sticky sidebar box ends. */
   body { grid-template-columns:var(--sidebar-w) minmax(0,1fr); grid-template-areas:"header header" "sidebar main" "footer footer";
     background:linear-gradient(to right, var(--surface) calc(var(--sidebar-w) - 1px), var(--line) calc(var(--sidebar-w) - 1px), var(--line) var(--sidebar-w), var(--bg) var(--sidebar-w)); }
+  /* Pages without a sidebar (feedback form, help, invite, share, 404) get no empty sidebar column. */
+  body:not(:has(.studio-sidebar)) { grid-template-columns:minmax(0,1fr); grid-template-areas:"header" "main" "footer"; background:var(--bg); }
   .studio-sidebar { grid-area:sidebar; position:sticky; top:var(--header-h); align-self:start; width:auto; height:calc(100dvh - var(--header-h)); transform:none; visibility:visible; transition:none; z-index:auto; }
   #menu-toggle,.sidebar-backdrop { display:none; }
   .site-header { padding:0 24px 0 20px; }
@@ -173,6 +181,11 @@ dialog label { font-size:13px; }
 @media(min-width:1250px) {
   .project-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .overview-cards { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media (min-width: 960px) {
+  .studio-page .project-grid, .studio-page .designer-grid { grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr)); }
+  .studio-page #overview-table { max-width:none; }
+  .studio-page #auth-panel, .studio-page #account-panel { max-width:1500px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; } }
 
@@ -205,3 +218,41 @@ dialog label { font-size:13px; }
 .designer-card .project-workspace-link { align-self:flex-start; margin-top:auto; }
 @media(min-width:600px) { .designer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(min-width:1250px) { .designer-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+/* 我的專案: filters (需求 18), progress (需求 19), more menu, archive, trash (需求 16、17、20) */
+.project-filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 14px; }
+.project-filters select, .project-filters input[type=search] { min-height:40px; padding:7px 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); font:inherit; font-size:13px; }
+.project-filters .filter-search { flex:1 1 220px; }
+.project-filters .filter-search input { width:100%; }
+.project-filters .check-row { font-size:13px; }
+.project-progress { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--muted); margin:6px 0; }
+.progress-bar { display:inline-block; width:90px; height:6px; border-radius:6px; background:var(--soft); overflow:hidden; }
+.progress-bar > span { display:block; height:100%; background:var(--accent); }
+.project-progress .due { padding:1px 8px; border-radius:999px; background:var(--soft); color:var(--accent); }
+.project-progress .due.is-late { background:#fde7e2; color:#b3402a; }
+:root[data-theme=dark] .project-progress .due.is-late { background:#4a2622; color:#ffb4a5; }
+.project-card.is-archived { opacity:.72; }
+.tag.custom-tag { background:transparent; border:1px dashed var(--line); }
+.more-menu { position:relative; }
+.more-menu > summary { list-style:none; cursor:pointer; min-height:44px; min-width:44px; display:grid; place-items:center; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-weight:700; }
+.more-menu > summary::-webkit-details-marker { display:none; }
+.more-menu-items { position:absolute; right:0; bottom:calc(100% + 6px); z-index:20; display:grid; min-width:160px; padding:6px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:var(--shadow); }
+.more-menu-items button { justify-content:flex-start; border:0; background:none; text-align:left; }
+.more-menu-items button:hover { background:var(--soft); }
+.danger-text { color:#b3402a !important; }
+:root[data-theme=dark] .danger-text { color:#ffb4a5 !important; }
+.project-facts { margin:6px 0 12px; }
+.project-facts > summary { cursor:pointer; font-size:13px; color:var(--muted); }
+.trash-list { display:grid; gap:8px; margin-top:12px; }
+.trash-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:center; padding:10px 12px; border:1px solid var(--line); border-radius:12px; }
+.trash-row small { display:block; color:var(--muted); font-size:12px; }
+.is-following { border-color:var(--accent) !important; color:var(--accent) !important; }
+/* 試玩回饋 page (需求 90) */
+.feedback-main { max-width:640px; margin:0 auto; padding:28px 20px 60px; }
+.feedback-form { display:grid; gap:14px; }
+.feedback-form label { display:grid; gap:6px; font-size:14px; }
+.feedback-form textarea, .feedback-form input:not([type=radio]):not([type=checkbox]) { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); font:inherit; }
+.rating-field { display:flex; flex-wrap:wrap; gap:14px; border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+.rating-field label { display:flex; align-items:center; gap:6px; }
+.feedback-form .check-row { display:flex; align-items:center; gap:8px; }
+.trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }

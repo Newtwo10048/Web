@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="js/theme-boot.js"></script>
+  <title>使用說明與常見問題 — PLAYGROUND</title>
+  <meta name="description" content="PLAYGROUND 遊戲設計工作室的使用說明與常見問題。">
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/account.css">
+  <script defer src="js/theme.js"></script>
+</head>
+<body class="feedback-page help-page">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-start"><a class="brand" href="studio.html#my-projects"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a><span class="header-section">使用說明</span></div>
+    <div class="header-actions"><button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button></div>
+  </header>
+  <!-- 需求 10: how to use the site, and the questions people ask. -->
+  <main id="main" class="help-main">
+    <h1>使用說明與常見問題</h1>
+    <p class="section-description">PLAYGROUND 是給卡牌、桌遊和小型電子遊戲設計者用的工作室：把點子、設計文件、任務、卡牌和試玩回饋放在同一個專案裡。</p>
+    <nav class="help-toc" aria-label="目錄"><a href="#start">開始使用</a><a href="#project">專案工作區</a><a href="#tools">畫布與卡牌</a><a href="#playtest">試玩</a><a href="#team">分享給老師</a><a href="#data">資料與隱私</a><a href="#keys">快捷鍵</a></nav>
+
+    <section id="start"><h2>開始使用</h2>
+      <details open><summary>要怎麼開始？</summary><p>登入後到「我的專案」按「＋ 建立專案」。不知道怎麼寫的話，按「用範例專案『星砂航線』開始」，會建立一個寫好的範例，可以照著改或直接刪掉。</p></details>
+      <details><summary>示範登入和 Google 登入有什麼不同？</summary><p>示範登入不用帳號，但登出後資料會全部刪除。想保留的話，在「帳號與隱私」或登出視窗按「轉成正式帳號」，用 Google 登入後，示範身分做的東西會整個移到你的 Google 帳號。</p></details>
+      <details><summary>手機可以用嗎？</summary><p>可以。手機上建議用「快速記點子」（我的專案上方）：一個輸入框，直接存進專案；沒有網路時會先留在手機，連上網再自動存。在瀏覽器選「加到主畫面」，就像 App 一樣打開。</p></details>
+    </section>
+
+    <section id="project"><h2>專案工作區</h2>
+      <details><summary>GDD 可以怎麼寫？</summary><p>「想法與 GDD」有內建章節，也可以新增、刪除、排序章節，支援 Markdown（標題、清單、粗體、表格）。每章可以標「草稿／完成」，名詞表會提醒不一致的用詞。「版本紀錄」可以回到之前的版本；可以匯出 Word、列印成 PDF，或產生規則書版型。</p></details>
+      <details><summary>看板有哪些功能？</summary><p>任務可以寫描述、檢查清單、標籤、優先順序、負責人、預估與實際時間、先後關係和重複。可以自訂欄位與數量上限，切換月曆和時間軸，封存已完成的任務。也可以從 Trello 的 JSON 或 CSV 匯入任務。</p></details>
+      <details><summary>「今天」是什麼？</summary><p>打開專案的第一頁：告訴你專案在哪個階段、下一步最該做什麼（一個主要按鈕），以及接下來的任務、還沒處理的試玩決定和玩家回饋。不知道要做什麼時，按主要按鈕就對了。</p></details>
+      <details><summary>階段和版本怎麼用？</summary><p>階段有探索、原型迭代和發佈。在「今天」確認原型可遊玩，再記錄試玩、整理修改任務、驗證修改效果。「完成這一版」會保存當時的 GDD、卡牌、屬性、卡圖及牌組。版本與進度中可比較兩個版本、下載歷史版本，或查看開發歷程。正式發佈時可以標記版本及記錄已知問題。</p></details>
+      <details><summary>階段可以改名嗎？</summary><p>可以。在「版本與進度」可以把三個階段改成你習慣的說法（電子遊戲預設是「開發迭代」「上線」）。這裡也有里程碑倒數、每週完成數和每個階段的天數，發佈後可以寫回顧。</p></details>
+    </section>
+
+    <section id="tools"><h2>靈感畫布與卡牌</h2>
+      <details><summary>畫布和開發日誌怎麼插入圖片？</summary><p>畫布先選取節點，再按「＋ 圖片」選取素材，或使用「拍照／上傳」。開發日誌可以「從素材庫插入圖片」或「上傳並插入圖片」，按「預覽」查看效果。兩者共用專案的「專案資料、封面與素材」。圖片最多 5 MB。日誌、專案及圖片都允許公開時，訪客才看得到日誌內的圖片；圖片在素材庫勾選「展示」即可公開。</p></details>
+      <details><summary>畫布怎麼操作？</summary><p>雙擊空白處新增節點，從節點右邊的圓點拖到另一個節點就能連線，點連線可以加文字或刪除。拖曳空白處移動畫面，Ctrl＋滾輪縮放；Shift＋拖曳可以框選，再對齊或批次設分類。Ctrl+Z／Ctrl+Y 復原、重做，「儲存快照」可以留下版本。也能完全用鍵盤：Tab 到節點、方向鍵移動、L 拉線。</p></details>
+      <details><summary>卡牌可以一次做很多張嗎？</summary><p>可以。「表格」檢視一列一張卡，Tab 換欄、Enter 新增；也可以匯入 CSV（從 Google 試算表或 Excel 另存）。勾選多張卡可以批次改費用、類型或加關鍵字，修改原因會記在每張卡的修改紀錄裡。</p></details>
+      <details><summary>怎麼印出來試玩？</summary><p>在卡牌頁「更多 → 列印（print-and-play）」，或牌組裡的「列印這副牌」：A4 一頁 9 張、有裁切線和背面。列印時選「實際大小」。牌組也能匯出卡表 CSV，給 Screentop、Tabletop Simulator 的卡表工具使用。</p></details>
+    </section>
+
+    <section id="playtest"><h2>試玩</h2>
+      <details><summary>試玩紀錄可以記什麼？</summary><p>日期、人數、時長、回合數、牌組、分數、測試者、觀察和決定。決定的每一行都能轉成任務，並連結要調整的卡牌、填寫問題嚴重程度、頻率及重現步驟。下一次試玩可選擇已完成的修改任務，記錄問題是否解決及驗證說明。現場模式有計時器與回合計數器，也可以分析座位勝率。</p></details>
+      <details><summary>測試者不登入也能填回饋嗎？</summary><p>可以。把試玩頁的回饋表連結傳給他們。你可以挑選要公開在展示頁的回饋。「盲測包」會打包規則書、卡表和回饋表連結，不含你的筆記。</p></details>
+    </section>
+
+    <section id="team"><h2>分享給老師</h2>
+      <details class="collab-only"><summary>怎麼邀請隊友？</summary><p>在工作區的「團隊與分享」產生邀請連結（可以編輯或只能看），傳給隊友，對方登入後按「加入」。在任務留言輸入「@名字」可以通知對方；任務負責人寫隊友的顯示名稱，會出現在他的「指派給我的任務」。</p></details>
+      <details><summary>想給老師或發行商看，但不想公開？</summary><p>用「唯讀分享連結」：對方不用登入，只能看 GDD、任務、卡牌和里程碑，不會出現在展示頁，隨時可以停用或換新連結。</p></details>
+      <details class="collab-only"><summary>兩個人同時編輯會怎樣？</summary><p>左側欄會顯示誰也在這個專案、在哪一頁。同一份資料被別人先存了，會提示你重新載入，不會悄悄覆蓋。</p></details>
+    </section>
+
+    <section id="data"><h2>資料與隱私</h2>
+      <details><summary>可以把資料帶走嗎？</summary><p>工作區右上角「匯出專案」可以下載 ZIP、Markdown 或 JSON；「帳號與隱私」可以下載你所有的資料，也可以刪除帳號。</p></details>
+      <details><summary>Email 通知會用到我的信箱嗎？</summary><p>只有在「偏好設定」打開任何一種 Email 通知時，才會保存你這次 Google 登入的信箱；全部關掉就會刪除。示範身分沒有信箱，只有站內的 🔔 通知。</p></details>
+    </section>
+
+    <section id="keys"><h2>快捷鍵</h2>
+      <table class="shortcut-table"><tbody>
+        <tr><th><kbd>Ctrl</kbd> + <kbd>K</kbd></th><td>搜尋全部</td></tr>
+        <tr><th><kbd>/</kbd></th><td>搜尋</td></tr>
+        <tr><th><kbd>N</kbd></th><td>新增（專案、任務或作品）</td></tr>
+        <tr><th><kbd>?</kbd></th><td>顯示快捷鍵</td></tr>
+      </tbody></table>
+    </section>
+  </main>
+</body>
+</html>

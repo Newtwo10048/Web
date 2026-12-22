@@ -26,11 +26,13 @@ export async function collectMyData() {
   const { items: works = [] } = await authJson('api/works');
   const mine = works.filter(work => work.is_owner);
   const strip = ({ is_owner: _owner, ...work }) => work;
-  let showcase = null;
-  try {
-    const data = await authJson('api/showcases/me');
-    showcase = { public_id: data.public_id, name: data.name, bio: data.bio };
-  } catch { /* no showcase yet: nothing to add */ }
+  const showcase = null;  // 【停用】展示頁：原本是 let
+  // 【停用】展示頁
+  // try {
+  //   const data = await authJson('api/showcases/me');
+  //   showcase = { public_id: data.public_id, name: data.name, bio: data.bio };
+  // } catch { /* no showcase yet: nothing to add */ }
+  // 【停用結束】展示頁
   return {
     format: 'playground-export',
     version: 1,

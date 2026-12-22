@@ -11,7 +11,9 @@
   only after the owner publishes something.
 """
 from functools import partial
+from media_refs import log_images
 from pathlib import Path
+import json
 import re
 import secrets
 import sqlite3
@@ -22,10 +24,15 @@ from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from auth_api import NO_STORE, AuthService, FixedWindowRateLimiter
+from community_api import ensure_ref, feedback_summary, public_feedback
 from db import now_iso, open_database
 from project_models import no_control_characters
+from project_store import info_of
 
 PUBLIC_ID = re.compile(r'[a-z0-9-]{4,32}')
+# 需求 116: a showcase can also have a chosen address, showcase.html?u=@handle.
+HANDLE = re.compile(r'[a-z0-9_-]{3,20}')
+RESERVED_HANDLES = {'me', 'admin', 'api', 'playground', 'studio', 'showcase', 'night-library', 'pixel-town'}
 # Fixed showcases for the demo rows seeded by project_api.py and work_api.py. Their owners cannot sign in.
 SEED_SHOWCASES = {
     'playground': ('seed', 'PLAYGROUND 示範工作室',
@@ -47,9 +54,23 @@ SHOWCASE_TABLE = '''
 '''
 
 
+def valid_handle(value: str) -> str:
+    value = value.lower().lstrip('@')
+    if value and (not HANDLE.fullmatch(value) or value in RESERVED_HANDLES):
+        raise ValueError('handle must be 3-20 letters, digits, _ or -')
+    return value
+
+
 class ShowcaseUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
-    bio: Annotated[str, Field(max_length=160), AfterValidator(no_control_characters)]
+    bio: Annotated[str, Field(max_length=160), AfterValidator(no_control_characters)] | None = None
+    handle: Annotated[str, Field(max_length=21), AfterValidator(valid_handle)] | None = None
+
+
+def add_handle_column(db):
+    if 'handle' not in {row[1] for row in db.execute('PRAGMA table_info(showcases)')}:
+        db.execute('ALTER TABLE showcases ADD COLUMN handle TEXT')
+    db.execute('CREATE UNIQUE INDEX IF NOT EXISTS showcases_by_handle ON showcases(handle) WHERE handle IS NOT NULL')
 
 
 def ensure_showcase(db, user_id):
@@ -84,18 +105,56 @@ def project_items(db, owner_key, with_ids=False):
     for row in rows:
         item = {'name': row['name'], 'genre': row['genre'], 'stage': row['stage'], 'tagline': row['tagline'],
                 'created_at': row['created_at'], 'updated_at': row['updated_at'],
-                'timeline': project_timeline(db, row)}
+                'timeline': project_timeline(db, row),
+                # Public dev-log entries (需求 112), newest first.
+                'devlogs': [dict(log) for log in db.execute('''SELECT title, text, stage, created_at
+                    FROM project_devlogs WHERE project_id = ? AND is_public = 1
+                    ORDER BY created_at DESC LIMIT 20''', (row['id'],))]}
+        item.update(public_details(db, row['id']))
+        for log in item['devlogs']:
+            log['images'] = log_images(db, row['id'], log['text'], public=True)
         if with_ids:  # only the owner gets IDs, for the link back to the workspace
             item['id'] = row['id']
         items.append(item)
     return items
 
 
+def public_details(db, project_id):
+    """What a public project shows besides its name (需求 108–111): facts, cover, gallery, downloads, its
+    public cards, approved player feedback and the link to the feedback form."""
+    info = info_of(db, project_id)
+    files = db.execute('''SELECT id, name, mime, size, note FROM project_files WHERE project_id = ? AND is_public = 1
+        ORDER BY created_at, id''', (project_id,)).fetchall()
+    url = lambda file_id: f'api/public-files/{file_id}'
+    cards = []
+    for card in db.execute('''SELECT w.name, c.card_type, c.cost, c.symbol, c.effect, c.attrs_json FROM works w
+            JOIN work_cards c ON c.work_id = w.id WHERE w.project_id = ? AND w.is_public = 1
+            ORDER BY w.created_at, w.id LIMIT 60''', (project_id,)):
+        cards.append({'name': card['name'], 'type': card['card_type'], 'cost': card['cost'], 'symbol': card['symbol'],
+                      'effect': card['effect'], 'attributes': json.loads(card['attrs_json'] or '[]')})
+    return {
+        'tags': info['tags'], 'players_min': info['players_min'], 'players_max': info['players_max'],
+        'play_minutes': info['play_minutes'], 'age_min': info['age_min'], 'platform': info['platform'],
+        'cover': url(info['cover_file_id']) if info['cover_file_id'] else None,
+        'gallery': [{'url': url(f['id']), 'name': f['name'], 'note': f['note']} for f in files if f['mime'].startswith('image/')],
+        'downloads': [{'url': url(f['id']), 'name': f['name'], 'size': f['size'], 'note': f['note']}
+                      for f in files if not f['mime'].startswith('image/')],
+        'cards': cards,
+        'feedback': public_feedback(db, project_id),
+        'feedback_stats': {key: value for key, value in feedback_summary(db, project_id).items() if key in ('count', 'average')},
+        'feedback_ref': ensure_ref(db, project_id),
+    }
+
+
 def work_items(db, owner_key):
     works = {'decks': [], 'cards': [], 'canvases': []}
-    for row in db.execute('''SELECT id, kind, name, game, updated_at FROM works
-            WHERE owner_key = ? AND is_public = 1 ORDER BY updated_at DESC, id''', (owner_key,)).fetchall():
-        base = {'name': row['name'], 'game': row['game'], 'updated_at': row['updated_at']}
+    # The project a work belongs to is named only when that project is public too.
+    for row in db.execute('''SELECT w.id, w.kind, w.name, w.game, w.updated_at,
+                CASE WHEN v.is_public = 1 THEN p.name END AS project
+            FROM works w LEFT JOIN projects p ON p.id = w.project_id AND p.owner_key = w.owner_key
+            LEFT JOIN project_publications v ON v.project_id = p.id
+            WHERE w.owner_key = ? AND w.is_public = 1 ORDER BY w.updated_at DESC, w.id''', (owner_key,)).fetchall():
+        base = {'name': row['name'], 'game': row['game'], 'project': row['project'], 'updated_at': row['updated_at']}
         if row['kind'] == 'card':
             card = db.execute('SELECT cost, card_type, symbol FROM work_cards WHERE work_id = ?', (row['id'],)).fetchone()
             if card:
@@ -123,8 +182,8 @@ def payload(db, owner, viewer_key):
     projects, works, stats = contents(db, owner, with_ids=is_owner)
     if not is_owner and not any(stats.values()):
         raise HTTPException(404, NOT_FOUND)
-    return {'public_id': owner['public_id'], 'name': owner['name'], 'bio': owner['bio'], 'listed': owner['listed'],
-            'is_owner': is_owner, 'stats': stats, 'projects': projects, 'works': works}
+    return {'public_id': owner['public_id'], 'handle': owner.get('handle'), 'name': owner['name'], 'bio': owner['bio'],
+            'listed': owner['listed'], 'is_owner': is_owner, 'stats': stats, 'projects': projects, 'works': works}
 
 
 def seed_owner(public_id):
@@ -133,10 +192,10 @@ def seed_owner(public_id):
 
 
 def account_owners(db, where, parameters=()):
-    rows = db.execute(f'''SELECT s.user_id, s.public_id, s.bio, u.display_name, u.provider
+    rows = db.execute(f'''SELECT s.user_id, s.public_id, s.handle, s.bio, u.display_name, u.provider
         FROM showcases s JOIN users u ON u.id = s.user_id {where}''', parameters).fetchall()
-    return [{'public_id': row['public_id'], 'owner_key': AuthService.owner_key(row['user_id']), 'name': row['display_name'],
-             'bio': row['bio'], 'listed': row['provider'] != 'demo'} for row in rows]
+    return [{'public_id': row['public_id'], 'handle': row['handle'], 'owner_key': AuthService.owner_key(row['user_id']),
+             'name': row['display_name'], 'bio': row['bio'], 'listed': row['provider'] != 'demo'} for row in rows]
 
 
 def provision_publishers(db):
@@ -155,7 +214,7 @@ def provision_publishers(db):
 def find_owner(db, public_id):
     if public_id in SEED_SHOWCASES:
         return seed_owner(public_id)
-    found = account_owners(db, 'WHERE s.public_id = ?', (public_id,))
+    found = account_owners(db, 'WHERE s.public_id = ? OR s.handle = ?', (public_id, public_id.lower().lstrip('@')))
     if not found:
         raise HTTPException(404, NOT_FOUND)
     return found[0]
@@ -165,71 +224,89 @@ def explore_item(owner, projects, works, stats):
     stamps = [item['updated_at'] for item in projects] + [
         item['updated_at'] for group in works.values() for item in group]
     featured = projects[0] if projects else None
-    return {'public_id': owner['public_id'], 'name': owner['name'], 'bio': owner['bio'], 'stats': stats,
+    return {'public_id': owner['public_id'], 'handle': owner.get('handle'), 'name': owner['name'], 'bio': owner['bio'],
+            'stats': stats, 'genres': sorted({item['genre'] for item in projects}),
+            'project_names': [item['name'] for item in projects][:10],
             'featured': {key: featured[key] for key in ('name', 'genre', 'stage', 'tagline')}
             if featured else None, 'updated_at': max(stamps)}
 
 
-def add_public_routes(router, database, auth):
-    @router.get('')
-    def explore():
-        """Listed showcases with at least one public item, most recently active first."""
-        items = []
-        with database() as db:
-            provision_publishers(db)
-            owners = [seed_owner(public_id) for public_id in SEED_SHOWCASES]
-            owners += account_owners(db, "WHERE u.provider <> 'demo'")
-            for owner in owners:
-                projects, works, stats = contents(db, owner)
-                if not any(stats.values()):
-                    continue
-                items.append(explore_item(owner, projects, works, stats))
-        items.sort(key=lambda item: item['updated_at'], reverse=True)
-        return {'items': items}
+# 【停用】展示頁（公開讀取）：後端 API 停用（呼叫會得到 404／405）。恢復：選取這段按 Ctrl+/，再重啟伺服器。
+# def add_public_routes(router, database, auth):
+#     @router.get('')
+#     def explore():
+#         """Listed showcases with at least one public item, most recently active first."""
+#         items = []
+#         with database() as db:
+#             provision_publishers(db)
+#             owners = [seed_owner(public_id) for public_id in SEED_SHOWCASES]
+#             owners += account_owners(db, "WHERE u.provider <> 'demo'")
+#             for owner in owners:
+#                 projects, works, stats = contents(db, owner)
+#                 if not any(stats.values()):
+#                     continue
+#                 items.append(explore_item(owner, projects, works, stats))
+#         items.sort(key=lambda item: item['updated_at'], reverse=True)
+#         return {'items': items}
 
-    @router.get('/{public_id}')
-    def showcase(public_id: str, request: Request):
-        if not PUBLIC_ID.fullmatch(public_id):
-            raise HTTPException(404, NOT_FOUND)
-        session = auth.session_from_request(request)
-        viewer = auth.owner_key(session.user_id) if session else None
-        with database() as db:
-            owner = find_owner(db, public_id)
-            data = payload(db, owner, viewer)
-        return JSONResponse(data, headers=NO_STORE)
+#     @router.get('/{public_id}')
+#     def showcase(public_id: str, request: Request):
+#         if not PUBLIC_ID.fullmatch(public_id) and not HANDLE.fullmatch(public_id.lower().lstrip('@')):
+#             raise HTTPException(404, NOT_FOUND)
+#         session = auth.session_from_request(request)
+#         viewer = auth.owner_key(session.user_id) if session else None
+#         with database() as db:
+#             owner = find_owner(db, public_id)
+#             data = payload(db, owner, viewer)
+#         return JSONResponse(data, headers=NO_STORE)
+# 【停用結束】展示頁（公開讀取）
 
 
-def add_own_routes(router, database, auth):
-    rate_limiter = FixedWindowRateLimiter()
+# 【停用】展示頁（我的展示頁）：後端 API 停用（呼叫會得到 404／405）。恢復：選取這段按 Ctrl+/，再重啟伺服器。
+# def add_own_routes(router, database, auth):
+#     rate_limiter = FixedWindowRateLimiter()
 
-    @router.get('/me')
-    def my_showcase(request: Request):
-        session = auth.require_session(request)  # 401 without login
-        with database() as db:
-            ensure_showcase(db, session.user_id)
-            owner = account_owners(db, 'WHERE s.user_id = ?', (session.user_id,))[0]
-            data = payload(db, owner, owner['owner_key'])
-        return JSONResponse(data, headers=NO_STORE)
+#     @router.get('/me')
+#     def my_showcase(request: Request):
+#         session = auth.require_session(request)  # 401 without login
+#         with database() as db:
+#             ensure_showcase(db, session.user_id)
+#             owner = account_owners(db, 'WHERE s.user_id = ?', (session.user_id,))[0]
+#             data = payload(db, owner, owner['owner_key'])
+#         return JSONResponse(data, headers=NO_STORE)
 
-    @router.patch('/me')
-    def update_my_showcase(body: ShowcaseUpdate, request: Request):
-        session = auth.require_session(request, csrf=True)  # 401 without login, 403 without CSRF token
-        key = auth.owner_key(session.user_id)
-        rate_limiter.enforce(request, f'showcase-write:{key}', limit=30)
-        with database() as db:
-            ensure_showcase(db, session.user_id)
-            db.execute('UPDATE showcases SET bio = ?, updated_at = ? WHERE user_id = ?',
-                       (body.bio, now_iso(), session.user_id))
-            owner = account_owners(db, 'WHERE s.user_id = ?', (session.user_id,))[0]
-            data = payload(db, owner, key)
-        return JSONResponse(data, headers=NO_STORE)
+#     @router.patch('/me')
+#     def update_my_showcase(body: ShowcaseUpdate, request: Request):
+#         session = auth.require_session(request, csrf=True)  # 401 without login, 403 without CSRF token
+#         key = auth.owner_key(session.user_id)
+#         rate_limiter.enforce(request, f'showcase-write:{key}', limit=30)
+#         with database() as db:
+#             ensure_showcase(db, session.user_id)
+#             changes = body.model_dump(exclude_unset=True)
+#             if 'handle' in changes:
+#                 handle = changes['handle'] or None
+#                 taken = handle and db.execute('SELECT 1 FROM showcases WHERE (handle = ? OR public_id = ?) AND user_id <> ?',
+#                                               (handle, handle, session.user_id)).fetchone()
+#                 if taken:
+#                     raise HTTPException(409, '這個網址已經有人用了，換一個試試。')
+#                 db.execute('UPDATE showcases SET handle = ?, updated_at = ? WHERE user_id = ?', (handle, now_iso(), session.user_id))
+#             if changes.get('bio') is not None:
+#                 db.execute('UPDATE showcases SET bio = ?, updated_at = ? WHERE user_id = ?',
+#                            (changes['bio'], now_iso(), session.user_id))
+#             owner = account_owners(db, 'WHERE s.user_id = ?', (session.user_id,))[0]
+#             data = payload(db, owner, key)
+#         return JSONResponse(data, headers=NO_STORE)
+# 【停用結束】展示頁（我的展示頁）
 
 
 def create_showcase_router(database_path: Path, auth) -> APIRouter:
     database = partial(open_database, Path(database_path))
     with database() as db:
         db.executescript(SHOWCASE_TABLE)
+        add_handle_column(db)
     router = APIRouter(prefix='/api/showcases', tags=['Designer showcases'])
-    add_own_routes(router, database, auth)  # /me must be registered before /{public_id}
-    add_public_routes(router, database, auth)
+    # 【停用】展示頁：不註冊下面兩組路由
+    # add_own_routes(router, database, auth)  # /me must be registered before /{public_id}
+    # add_public_routes(router, database, auth)
+    # 【停用結束】展示頁
     return router

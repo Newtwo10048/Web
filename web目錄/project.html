@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/studio.css">
   <link rel="stylesheet" href="css/account.css">
   <link rel="stylesheet" href="css/project.css">
+  <link rel="stylesheet" href="css/mvp.css">
   <script type="module" src="js/project-detail.js"></script>
   <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
@@ -31,39 +32,69 @@
   <!-- Left sidebar: the studio-wide links (總功能) first, then this project's sections, stages and tools. -->
   <aside class="studio-sidebar" id="sidebar" aria-label="專案導覽" data-resizable-from="960">
     <p class="nav-caption" id="nav-global">總功能</p>
-    <nav class="studio-nav" aria-labelledby="nav-global">
-      <a href="studio.html#my-projects"><span aria-hidden="true">▣</span> 我的專案</a>
-      <a href="showcase.html?u=me"><span aria-hidden="true">◎</span> 我的展示頁</a>
-      <a href="studio.html#overview"><span aria-hidden="true">▤</span> 專案總覽</a>
-    </nav>
+    <nav class="studio-nav site-nav" data-site-nav="project" aria-labelledby="nav-global"></nav>
     <div id="project-nav" class="project-nav" hidden>
       <hr class="nav-divider">
       <p class="nav-caption" id="nav-project">這個專案</p>
-      <nav id="workspace-nav" class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-project">
-        <button type="button" role="tab" id="tab-ideas" aria-controls="panel-ideas" aria-selected="true" data-panel="ideas"><span aria-hidden="true">✦</span> 想法與 GDD</button>
+      <!-- 【停用】側欄三階段（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!-- Three phases (js/phases.js): the current one is marked; another is one click away. -->
+      <!--
+      <nav id="stage-nav" class="phase-nav" aria-label="階段"></nav>
+      -->
+      <!-- 【停用結束】側欄三階段 -->
+      <nav class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-project">
+        <button type="button" role="tab" id="tab-today" aria-controls="panel-today" aria-selected="true" data-panel="today"><span aria-hidden="true">◉</span> 總覽</button>
+      </nav>
+      <p class="nav-caption nav-subcaption" id="nav-design">設計</p>
+      <nav id="workspace-nav" class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-design">
+        <button type="button" role="tab" id="tab-ideas" aria-controls="panel-ideas" aria-selected="false" data-panel="ideas" tabindex="-1"><span aria-hidden="true">✦</span> 想法與 GDD</button>
+        <!-- 【停用】素材庫（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <button type="button" role="tab" id="tab-assets" aria-controls="panel-assets" aria-selected="false" data-panel="assets" tabindex="-1"><span aria-hidden="true">▧</span> 素材庫</button>
+        -->
+        <!-- 【停用結束】素材庫 -->
+        <!-- 【停用】靈感畫布（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!-- The design tools open inside the workspace, already showing this project's works. -->
+        <!--
+        <button type="button" role="tab" id="tab-canvas" aria-controls="panel-canvas" aria-selected="false" data-panel="canvas" tabindex="-1"><span aria-hidden="true">⌘</span> 靈感畫布</button>
+        -->
+        <!-- 【停用結束】靈感畫布 -->
+        <button type="button" role="tab" id="tab-decks" aria-controls="panel-decks" aria-selected="false" data-panel="decks" tabindex="-1"><span aria-hidden="true">▱</span> 卡牌與牌組</button>
+      </nav>
+      <p class="nav-caption nav-subcaption" id="nav-test">測試</p>
+      <nav class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-test">
+        <button type="button" role="tab" id="tab-playtests" aria-controls="panel-playtests" aria-selected="false" data-panel="playtests" tabindex="-1"><span aria-hidden="true">◷</span> 試玩與回饋 <small id="playtest-count">0</small></button>
+      </nav>
+      <p class="nav-caption nav-subcaption" id="nav-manage">管理</p>
+      <nav class="studio-nav" role="tablist" aria-orientation="vertical" aria-labelledby="nav-manage">
         <button type="button" role="tab" id="tab-kanban" aria-controls="panel-kanban" aria-selected="false" data-panel="kanban" tabindex="-1"><span aria-hidden="true">▦</span> 看板 <small id="task-count">0</small></button>
-        <button type="button" role="tab" id="tab-playtests" aria-controls="panel-playtests" aria-selected="false" data-panel="playtests" tabindex="-1"><span aria-hidden="true">◷</span> 試玩紀錄 <small id="playtest-count">0</small></button>
-        <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" data-panel="source" tabindex="-1"><span aria-hidden="true">⌘</span> 版本控制</button>
+        <button type="button" role="tab" id="tab-progress" aria-controls="panel-progress" aria-selected="false" data-panel="progress" tabindex="-1"><span aria-hidden="true">◔</span> 版本</button>
+        <!-- 【停用】開發日誌、唯讀分享、版本控制（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <button type="button" role="tab" id="tab-devlog" aria-controls="panel-devlog" aria-selected="false" data-panel="devlog" tabindex="-1"><span aria-hidden="true">✎</span> 開發日誌 <small id="devlog-count">0</small></button>
+        <button type="button" role="tab" id="tab-team" aria-controls="panel-team" aria-selected="false" data-panel="team" tabindex="-1"><span aria-hidden="true">🔗</span> 唯讀分享</button>
+        <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" data-panel="source" tabindex="-1"><span aria-hidden="true">⌥</span> 版本控制</button>
+        -->
+        <!-- 【停用結束】開發日誌、唯讀分享、版本控制 -->
       </nav>
-      <p class="nav-caption nav-subcaption" id="nav-stage">階段</p>
-      <nav id="stage-nav" class="studio-nav stage-nav" aria-labelledby="nav-stage"></nav>
-      <p class="nav-caption nav-subcaption" id="nav-tools">設計工具</p>
-      <nav class="studio-nav" aria-labelledby="nav-tools">
-        <a id="tool-canvas" href="./#canvas"><span aria-hidden="true">⌘</span> 靈感畫布</a>
-        <a id="tool-decks" href="./#decks"><span aria-hidden="true">▱</span> 卡牌與牌組</a>
-      </nav>
+      <p id="next-milestone" class="next-milestone" hidden></p>
+      <!-- 【停用】團隊：誰在線上（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
+      <p id="presence" class="presence collab-only" hidden aria-live="polite"></p>
+      -->
+      <!-- 【停用結束】團隊：誰在線上 -->
     </div>
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
   <main id="main" class="project-main">
-    <p class="breadcrumb"><a href="studio.html#my-projects">我的專案</a><span aria-hidden="true"> / </span><b id="project-name">專案工作區</b></p>
     <section class="project-heading">
-      <div>
-        <h1 id="workspace-title">正在載入專案…</h1>
-        <p id="project-meta" class="section-description"></p>
-      </div>
+      <p class="breadcrumb"><a href="studio.html#my-projects">我的專案</a><span aria-hidden="true"> / </span><b id="project-name">專案工作區</b> <span id="project-meta" class="project-meta"></span></p>
+      <h1 id="workspace-title" class="visually-hidden">正在載入專案…</h1>
+      <small id="workspace-save-state" class="form-hint" role="status" aria-live="polite" hidden></small>
+      <!-- 【停用】匯出專案（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
       <!-- 需求 117: the whole project (GDD, tasks, playtests, cards, decks, canvases, attachments). -->
+      <!--
       <details class="export-menu" id="export-menu" hidden>
         <summary>↓ 匯出專案</summary>
         <div class="export-options">
@@ -72,36 +103,173 @@
           <a id="export-json" download>JSON 資料</a>
         </div>
       </details>
+      -->
+      <!-- 【停用結束】匯出專案 -->
     </section>
 
     <p id="workspace-status" class="notice" role="status" aria-live="polite">正在確認登入狀態…</p>
+    <!-- 【停用】切換階段的提醒（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
     <!-- After a stage switch: what the stage usually involves, and the tasks still open (filled by project-detail.js). -->
+    <!--
     <section id="stage-reminder" class="stage-reminder" aria-labelledby="stage-reminder-title" hidden></section>
+    -->
+    <!-- 【停用結束】切換階段的提醒 -->
     <div id="workspace-content" hidden>
-      <section id="panel-ideas" class="workspace-panel" role="tabpanel" aria-labelledby="tab-ideas">
-        <form id="ideas-form" class="workspace-form">
-          <label class="field-wide">初步想法<textarea name="idea" rows="4" maxlength="2000" placeholder="這個遊戲最想帶給玩家什麼體驗？"></textarea><small>最多 2,000 字</small></label>
-          <div class="form-divider"><span>GAME DESIGN DOCUMENT</span><span>GDD</span></div>
-          <label>一句話概念<textarea name="premise" rows="3" maxlength="2000" placeholder="用一句話描述遊戲的核心概念。"></textarea></label>
-          <label>世界觀與故事<textarea name="world" rows="5" maxlength="4000" placeholder="世界背景、角色、衝突與故事脈絡。"></textarea></label>
-          <label>核心玩法<textarea name="gameplay" rows="5" maxlength="4000" placeholder="玩家做什麼？遊戲如何開始、進行與結束？"></textarea></label>
-          <label>規則與系統<textarea name="mechanics" rows="5" maxlength="4000" placeholder="主要規則、資源、成長與勝敗條件。"></textarea></label>
-          <label>目標玩家<textarea name="audience" rows="3" maxlength="1000" placeholder="目標族群、遊玩情境與平台。"></textarea></label>
+      <!-- 「今天」: where the project is, the one next step, and what is waiting (filled by project-detail.js). -->
+      <section id="panel-today" class="workspace-panel today-panel" role="tabpanel" aria-labelledby="tab-today">
+        <section id="sample-guide" class="today-card" hidden aria-label="範例專案導覽">
+          <h3>跟著星砂航線完成一次迭代</h3>
+          <ol>
+            <li>先查看 <button type="button" class="link-button" data-today-action="gdd">GDD</button> 的核心玩法和規則。</li>
+            <li>查看 <button type="button" class="link-button" data-today-action="playtests">試玩結果</button>，把尚待處理的決定轉成任務。</li>
+            <li>在 <button type="button" class="link-button" data-today-action="kanban">看板</button> 選一件任務，再到 <button type="button" class="link-button" data-today-action="decks">卡牌與牌組</button> 調整設計。</li>
+            <li>再次記錄試玩，完成任務，使用「完成這一版」保存修改結果。</li>
+          </ol>
+          <button type="button" class="secondary" id="close-sample-guide">結束導覽</button>
+        </section>
+        <!-- 【停用】總覽的「下一步」卡片（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <div class="today-hero">
+          <p class="today-where"><span id="today-phase"></span> <span id="today-version" class="today-version"></span></p>
+          <ol id="loop-steps" class="loop-steps" aria-label="這一版的進度" hidden>
+            <li data-step="make"><b>做</b><small>做出這一版</small></li>
+            <li data-step="test"><b>測</b><small>試玩、記回饋</small></li>
+            <li data-step="change"><b>改</b><small>照回饋修改</small></li>
+          </ol>
+          <h2 id="today-title" class="today-title">正在載入…</h2>
+          <p id="today-hint" class="today-hint"></p>
+          <div id="today-actions" class="today-actions"></div>
+        </div>
+        -->
+        <!-- 【停用結束】總覽的「下一步」卡片 -->
+        <div class="today-grid">
+          <section class="today-card" aria-labelledby="today-tasks-title">
+            <h3 id="today-tasks-title">接下來的任務</h3>
+            <ul id="today-tasks" class="today-list"></ul>
+          </section>
+          <section class="today-card" aria-labelledby="today-feedback-title">
+            <h3 id="today-feedback-title">還沒處理的回饋</h3>
+            <ul id="today-feedback" class="today-list"></ul>
+          </section>
+          <section class="today-card" aria-labelledby="today-counts-title">
+            <h3 id="today-counts-title">這一版到目前</h3>
+            <dl id="today-counts" class="today-counts"></dl>
+            <p id="today-milestone" class="today-milestone" hidden></p>
+          </section>
+        </div>
+      </section>
+
+      <section id="panel-ideas" class="workspace-panel" role="tabpanel" aria-labelledby="tab-ideas" hidden>
+        <!-- 需求 12、13、15: the project's summary, facts and cover. -->
+        <details id="project-info" class="project-info">
+          <summary>專案資料與封面</summary>
+          <form id="info-form" class="workspace-form info-form">
+            <!-- 【停用】簡介（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+            <!--
+            <label class="field-wide">簡介（只有你看得到）<textarea name="summary" rows="2" maxlength="300"></textarea></label>
+            -->
+            <!-- 【停用結束】簡介 -->
+            <label class="field-wide">標籤（用逗號分開，最多 5 個）<input name="tags" maxlength="80" placeholder="例如：合作、派對遊戲"></label>
+            <label>人數<input name="players" maxlength="8" placeholder="例如：1~4" autocomplete="off"></label>
+            <input type="hidden" name="players_min"><input type="hidden" name="players_max">
+            <label>遊戲時長（分鐘）<input name="play_minutes" type="number" min="1" max="1440" inputmode="numeric"></label>
+            <!-- 【停用】建議年齡（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+            <!--
+            <label>建議年齡（幾歲以上）<input name="age_min" type="number" min="0" max="99" inputmode="numeric"></label>
+            -->
+            <!-- 【停用結束】建議年齡 -->
+            <label>平台<input name="platform" maxlength="40" placeholder="例如：實體桌遊、PC"></label>
+            <!-- 【停用】目標完成日（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+            <!--
+            <label>目標完成日<input name="target_date" type="date"></label>
+            -->
+            <!-- 【停用結束】目標完成日 -->
+            <p id="info-error" class="form-problem field-wide" role="alert" hidden></p>
+            <div class="form-buttons field-wide"><button type="submit" class="primary">儲存專案資料</button></div>
+          </form>
+        </details>
+        <!-- 需求 35–44: the GDD as sections you can add, reorder, hide, mark done, preview as Markdown and export. -->
+        <div class="gdd-toolbar">
+          <span id="gdd-summary" class="gdd-summary" role="status"></span>
+          <button type="button" class="secondary" id="add-section">＋ 新增章節</button>
+          <!-- 【停用】規則書章節、GDD 版本紀錄、下載 Word、列印、規則書模式（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!--
+          <button type="button" class="secondary" id="add-rulebook">＋ 規則書章節</button>
+          <button type="button" class="secondary" id="open-revisions">版本紀錄</button>
+          <a class="button-link" id="export-word" download>下載 Word</a>
+          <a class="button-link" id="print-gdd" target="_blank" rel="noopener">列印／存成 PDF</a>
+          <a class="button-link" id="print-rulebook" target="_blank" rel="noopener">規則書模式</a>
+          -->
+          <!-- 【停用結束】規則書章節、GDD 版本紀錄、下載 Word、列印、規則書模式 -->
+        </div>
+        <form id="ideas-form" class="workspace-form gdd-form">
+          <div id="gdd-sections" class="gdd-sections"></div>
+          <details id="glossary" class="glossary">
+            <summary>名詞表 <small id="glossary-count"></small></summary>
+            <p class="form-hint">統一遊戲術語：寫下名詞、說明，以及不要用的說法（例如「建材」不要寫成「材料」）；章節裡用到不要的說法時會提醒你。</p>
+            <div id="glossary-rows" class="glossary-rows"></div>
+            <button type="button" class="secondary" id="add-term">＋ 新增名詞</button>
+          </details>
         </form>
       </section>
+
+      <!-- 【停用】素材庫（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
+      <section id="panel-assets" class="workspace-panel" role="tabpanel" aria-labelledby="tab-assets" hidden>
+        <div class="asset-library">
+          <div class="asset-head">
+            <div><p class="eyebrow">PROJECT ASSETS</p><h2>素材庫 <small id="asset-count"></small></h2></div>
+            <label class="upload-button">＋ 上傳素材<input type="file" id="asset-upload" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,audio/mpeg,audio/ogg,audio/wav,.woff,.woff2,.ttf,.otf"></label>
+          </div>
+          <p class="form-hint">圖片、PDF、音效（MP3、OGG、WAV）或字型，每個最多 5 MB。勾「展示」的圖片和 PDF 會在專案公開時出現在展示頁；圖片可以設成封面。<span id="storage-usage"></span></p>
+          <div id="asset-list" class="asset-list"></div>
+        </div>
+      </section>
+      -->
+      <!-- 【停用結束】素材庫 -->
 
       <section id="panel-kanban" class="workspace-panel" role="tabpanel" aria-labelledby="tab-kanban" hidden>
         <form id="task-form" class="task-form">
           <label class="visually-hidden" for="task-title">新增待辦事項</label>
           <input id="task-title" name="title" required maxlength="120" placeholder="例如：完成第一版戰鬥流程">
+          <!-- 【停用】任務階段（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!--
           <label>所屬階段<select id="task-stage" name="stage"></select></label>
+          -->
+          <!-- 【停用結束】任務階段 -->
           <label>到期日<input id="task-due-date" name="due_date" type="date"></label>
           <button type="submit" class="primary">＋ 新增待辦</button>
         </form>
+        <!-- 需求 54–57: search and filters, board / calendar / timeline, archive the finished, own columns. -->
+        <div id="board-toolbar" class="board-toolbar">
+          <input id="filter-query" type="search" placeholder="搜尋任務…" aria-label="搜尋任務">
+          <!-- 【停用】看板依階段、標籤篩選（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!--
+          <select id="filter-stage" aria-label="依階段"><option value="">所有階段</option><option value="current">只看目前階段</option><option value="idea">探索</option><option value="prototype">原型迭代</option><option value="production">發佈</option></select>
+          <select id="filter-label" aria-label="依標籤"><option value="">所有標籤</option></select>
+          -->
+          <!-- 【停用結束】看板依階段、標籤篩選 -->
+          <select id="filter-priority" aria-label="依優先順序"><option value="">所有優先順序</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
+          <label class="check-field"><input type="checkbox" id="filter-archived"> 顯示封存 <span id="archived-tasks"></span></label>
+          <span class="board-views" role="group" aria-label="檢視方式">
+            <button type="button" class="secondary" data-board-view="board" aria-pressed="true">看板</button>
+            <button type="button" class="secondary" data-board-view="calendar" aria-pressed="false">月曆</button>
+            <button type="button" class="secondary" data-board-view="timeline" aria-pressed="false">時間軸</button>
+          </span>
+          <button type="button" class="secondary" id="archive-done">封存已完成</button>
+          <!-- 【停用】匯入任務、欄位設定、任務數量（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!--
+          <button type="button" class="secondary" id="import-tasks">匯入任務</button>
+          <button type="button" class="secondary" id="edit-columns">欄位設定</button>
+          <span id="board-summary" class="board-summary" role="status"></span>
+          -->
+          <!-- 【停用結束】匯入任務、欄位設定、任務數量 -->
+        </div>
         <div id="kanban-board" class="kanban-board"></div>
       </section>
 
       <section id="panel-playtests" class="workspace-panel" role="tabpanel" aria-labelledby="tab-playtests" hidden>
+        <div class="playtest-main">
         <details class="playtest-new" id="playtest-new">
           <summary>＋ 新增試玩紀錄</summary>
           <form id="playtest-form" class="workspace-form playtest-form">
@@ -109,9 +277,18 @@
             <label>人數<input name="players" type="number" min="1" max="20" inputmode="numeric" placeholder="例如：3"></label>
             <label>時長（分鐘）<input name="minutes" type="number" min="1" max="1440" inputmode="numeric" placeholder="例如：45"></label>
             <label>版本（規則或牌組）<input name="version" maxlength="80" placeholder="例如：規則 v0.3、起始牌組 B"></label>
+            <label>使用的牌組<select name="deck_id" id="playtest-deck"><option value="">（沒有指定）</option></select></label>
+            <label>回合數<input name="rounds" type="number" min="1" max="999" inputmode="numeric" placeholder="例如：8"></label>
+            <fieldset class="field-wide score-fieldset"><legend>每個座位的分數（看出先手是否太有利）</legend><div id="score-rows"></div><button type="button" class="link-button" id="add-seat">＋ 加一個座位</button></fieldset>
+            <!-- 【停用】測試者（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+            <!--
+            <fieldset class="field-wide tester-fieldset" hidden><legend>這場的測試者</legend><div id="playtest-testers" class="tester-checks"></div></fieldset>
+            -->
+            <!-- 【停用結束】測試者 -->
             <label class="field-wide">結果<input name="result" maxlength="200" placeholder="例如：合作勝利；第 3 位玩家落後很多"></label>
             <label class="field-wide">觀察<textarea name="notes" rows="4" maxlength="2000" placeholder="哪裡卡住、玩家的反應、規則被問了什麼…"></textarea></label>
             <label class="field-wide">決定<textarea name="decisions" rows="3" maxlength="2000" placeholder="一行寫一件要改的事，之後可以一鍵轉成任務。"></textarea></label>
+            <fieldset class="field-wide tester-fieldset"><legend>驗證前次試玩修改</legend><div id="playtest-followups"></div><button type="button" class="secondary" id="add-followup">＋ 驗證一項修改任務</button></fieldset>
             <p id="playtest-error" class="form-problem" role="alert" hidden></p>
             <div class="form-buttons field-wide">
               <button type="submit" class="primary" id="playtest-submit">儲存試玩紀錄</button>
@@ -119,10 +296,205 @@
             </div>
           </form>
         </details>
+        <!-- 【停用】現場模式、盲測包（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!-- 現場模式、盲測包與測試者名單 were taken off the page (the code stays, unused). -->
+        <!--
+        <div class="playtest-tools" hidden>
+          <button type="button" class="secondary" id="open-live">◷ 現場模式（計時、回合）</button>
+          <a class="secondary button-link" id="blind-pack" download>↓ 盲測包（規則書、卡表、回饋表）</a>
+        </div>
+        <section id="live-mode" class="live-mode" hidden aria-labelledby="live-title">
+          <h3 id="live-title">現場模式</h3>
+          <div class="live-grid">
+            <div class="live-clock"><span id="live-time" aria-live="off">00:00</span><div><button type="button" class="primary" id="live-start">開始</button><button type="button" class="secondary" id="live-reset">歸零</button></div></div>
+            <div class="live-rounds"><span>第 <strong id="live-round">1</strong> 回合</span><div><button type="button" class="secondary" id="live-prev" aria-label="上一回合">−</button><button type="button" class="primary" id="live-next">下一回合 ＋</button></div><small id="live-turn-time"></small></div>
+          </div>
+          <div class="form-buttons"><button type="button" class="primary" id="live-save">把時間和回合數填進新紀錄</button><button type="button" class="link-button" id="live-close">關閉</button></div>
+        </section>
+        -->
+        <!-- 【停用結束】現場模式、盲測包 -->
+        <div id="balance-box" class="balance-box"></div>
+        <!-- 【停用】測試者名單（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <details class="tester-box" id="tester-box" hidden>
+          <summary>測試者名單 <small id="tester-count"></small></summary>
+          <p class="form-hint">記下誰測過哪一版。備註只有你看得到，聯絡方式請自行斟酌要不要記在這裡。</p>
+          <form id="tester-form" class="tester-form"><input name="name" required maxlength="40" placeholder="名字或暱稱" aria-label="測試者名字"><input name="note" maxlength="200" placeholder="備註（選填）" aria-label="備註"><button type="submit" class="secondary">加入</button></form>
+          <ul id="tester-list" class="tester-list"></ul>
+        </details>
+        -->
+        <!-- 【停用結束】測試者名單 -->
         <div id="playtest-list" class="playtest-list"></div>
+        </div>
+        <!-- 需求 90、91、111: answers from players through the feedback link, a summary, and moderation. -->
+        <section class="feedback-box" aria-labelledby="feedback-heading">
+          <h3 id="feedback-heading">玩家回饋 <small id="feedback-count"></small></h3>
+          <p class="form-hint">把這個連結給測試者，不用登入就能填。</p>
+          <div class="feedback-link-row">
+            <input id="feedback-link" readonly aria-label="回饋表連結">
+            <button type="button" class="secondary" id="copy-feedback-link">複製連結</button>
+            <!-- 【停用】換一個回饋連結（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+            <!--
+            <button type="button" class="secondary" id="renew-feedback-link">換一個連結</button>
+            -->
+            <!-- 【停用結束】換一個回饋連結 -->
+          </div>
+          <!-- 【停用】改用 Google 表單（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!-- Option: collect answers in the designer's own Google Form; the link above then opens it. -->
+          <!--
+          <form id="google-form" class="google-form">
+            <label for="google-form-url">改用 Google 表單收回饋（選填）</label>
+            <div class="feedback-link-row">
+              <input id="google-form-url" type="url" maxlength="500" placeholder="https://docs.google.com/forms/…" pattern="https://(docs\.google\.com/forms/|forms\.gle/).+">
+              <button type="submit" class="secondary">儲存</button>
+            </div>
+            <p class="form-hint" id="google-form-hint">貼上 Google 表單的分享網址後，上面的連結會打開你的表單；回覆請到 Google 表單查看。留空就用本站的回饋表。</p>
+          </form>
+          -->
+          <!-- 【停用結束】改用 Google 表單 -->
+          <div id="feedback-summary" class="feedback-summary"></div>
+          <div id="feedback-list" class="feedback-list"></div>
+        </section>
+      </section>
+
+      <!-- 【停用】開發日誌、靈感畫布（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
+      <section id="panel-devlog" class="workspace-panel" role="tabpanel" aria-labelledby="tab-devlog" hidden>
+        <form id="devlog-form" class="workspace-form devlog-form">
+          <label class="field-wide">標題<input name="title" required maxlength="80" placeholder="例如：進入原型階段，先做 12 張卡"></label>
+          <label class="field-wide">內容<textarea name="text" rows="5" maxlength="4000" placeholder="這段時間做了什麼、學到什麼、下一步是什麼。"></textarea></label>
+          <div class="field-wide"><button type="button" class="secondary" id="log-pick-image">從素材庫插入圖片</button> <label class="upload-button">上傳並插入圖片<input type="file" id="log-upload-image" accept="image/png,image/jpeg,image/gif,image/webp"></label><button type="button" class="secondary" id="log-preview-toggle">預覽</button><p class="form-hint">公開日誌的圖片也需要在素材庫勾選「展示」。</p><div id="log-image-picker"></div><div id="log-preview" class="devlog-text" hidden></div></div>
+          <label class="check-field"><input type="checkbox" name="is_public"> 公開（專案公開時，會出現在你的展示頁）</label>
+          <p id="devlog-error" class="form-problem" role="alert" hidden></p>
+          <div class="form-buttons field-wide">
+            <button type="submit" class="primary" id="devlog-submit">發佈日誌</button>
+            <button type="button" class="secondary" id="devlog-cancel" hidden>取消編輯</button>
+          </div>
+        </form>
+        <div id="devlog-list" class="devlog-list"></div>
+      </section>
+
+      <section id="panel-canvas" class="workspace-panel tool-panel" role="tabpanel" aria-labelledby="tab-canvas" hidden></section>
+      -->
+      <!-- 【停用結束】開發日誌、靈感畫布 -->
+      <section id="panel-decks" class="workspace-panel tool-panel" role="tabpanel" aria-labelledby="tab-decks" hidden></section>
+
+      <!-- 需求 66–70: milestones, statistics, the project's own stage names and rounds, the retrospective. -->
+      <section id="panel-progress" class="workspace-panel progress-panel" role="tabpanel" aria-labelledby="tab-progress" hidden>
+        <!-- Versions (version_api.py): one turn of 做 → 測 → 改 each, with a snapshot of the GDD, cards and decks. -->
+        <section class="progress-block" aria-labelledby="versions-title">
+          <h2 id="versions-title">版本</h2>
+          <!-- 【停用】版本說明文字（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!--
+          <p class="panel-note">每做完一輪「做 → 測 → 改」就完成一版：會留下當時的 GDD、卡牌和牌組，以及這一版做了什麼。</p>
+          -->
+          <!-- 【停用結束】版本說明文字 -->
+          <div id="version-current" class="version-current"></div>
+          <ol id="version-list" class="version-list"></ol>
+        </section>
+        <!-- 【停用】開發歷程、統計、里程碑、階段名稱、回顧（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <section class="progress-block" aria-labelledby="development-history-title">
+          <h2 id="development-history-title">開發歷程</h2>
+          <p class="form-hint">最近 200 筆開發紀錄</p>
+          <label>篩選紀錄<select id="development-history-filter" data-view-ok><option value="">全部</option><option value="gdd">GDD</option><option value="task">任務</option><option value="playtest">試玩</option><option value="card">卡牌</option><option value="canvas">畫布</option><option value="deck">牌組</option><option value="version">版本</option><option value="devlog">開發日誌</option></select></label>
+          <button type="button" class="secondary" id="refresh-development-history" data-view-ok>重新載入</button>
+          <ol id="development-history" class="version-list" aria-live="polite"></ol>
+        </section>
+        <section class="progress-block" aria-labelledby="stats-title">
+          <h2 id="stats-title">統計</h2>
+          <div id="progress-totals" class="progress-totals"></div>
+          <div class="progress-charts">
+            <figure><figcaption>每週完成的任務（最近 8 週）</figcaption><div id="chart-weeks" class="bar-chart"></div></figure>
+            <figure><figcaption>每個階段花的天數</figcaption><div id="chart-days" class="bar-chart is-horizontal"></div></figure>
+          </div>
+        </section>
+        <section class="progress-block" aria-labelledby="milestones-title">
+          <h2 id="milestones-title">里程碑</h2>
+          <p class="panel-note">Alpha、Beta、展會、作業截止日……最近的一個會顯示在左側欄。</p>
+          <ul id="milestone-list" class="milestone-list"></ul>
+          <form id="milestone-form" class="milestone-form">
+            <label>名稱<input name="name" required maxlength="40" placeholder="例如：Beta 展"></label>
+            <label>日期<input name="due_date" type="date" required></label>
+            <button type="submit" class="primary">＋ 加入里程碑</button>
+          </form>
+        </section>
+        <section class="progress-block" aria-labelledby="stages-title">
+          <h2 id="stages-title">階段名稱</h2>
+          <p class="panel-note">三個階段的名稱會依遊戲類型預設，也可以改成這個專案習慣的說法。</p>
+          <form id="stage-names-form" class="stage-names-form">
+            <div id="stage-name-fields" class="stage-name-fields"></div>
+            <button type="submit" class="secondary">儲存階段名稱</button>
+          </form>
+        </section>
+        <section class="progress-block" aria-labelledby="retro-title" id="retro-block">
+          <h2 id="retro-title" tabindex="-1">回顧</h2>
+          <p class="panel-note">發佈後寫一次：做得好的、要改進的，以及發佈說明。</p>
+          <form id="retro-form" class="workspace-form">
+            <label class="field-wide">做得好的<textarea name="good" rows="3" maxlength="2000"></textarea></label>
+            <label class="field-wide">要改進的<textarea name="improve" rows="3" maxlength="2000"></textarea></label>
+            <label class="field-wide">發佈說明<textarea name="notes" rows="3" maxlength="2000" placeholder="這一版有什麼、玩家要知道什麼"></textarea></label>
+            <label class="check-field"><input type="checkbox" name="publish"> 同時把發佈說明發成一篇公開的開發日誌</label>
+            <div class="form-buttons field-wide"><button type="submit" class="primary">儲存回顧</button><small id="retro-saved"></small></div>
+          </form>
+        </section>
+        -->
+        <!-- 【停用結束】開發歷程、統計、里程碑、階段名稱、回顧 -->
+      </section>
+
+<!-- 【停用】團隊、唯讀分享、檔案與連結、版本控制（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!-- 需求 102–107: teammates, invite links, a read-only link, and who changed what. -->
+<!--
+      <section id="panel-team" class="workspace-panel team-panel" role="tabpanel" aria-labelledby="tab-team" hidden>
+-->
+        <!-- Personal use: members, invites and the activity log are hidden (collab-only); the read-only link stays. -->
+<!--
+        <section class="progress-block collab-only" aria-labelledby="people-title">
+          <h2 id="people-title">成員</h2>
+          <ul id="team-list" class="team-list"></ul>
+          <div id="invite-box" class="invite-box" hidden>
+            <h3>邀請隊友</h3>
+            <p class="form-hint">把連結傳給隊友，對方登入後按「加入」就能一起做。連結 7 天內有效。</p>
+            <div class="invite-row"><label>權限<select id="invite-role"><option value="editor">可以編輯</option><option value="viewer">只能看</option></select></label><button type="button" class="primary" id="make-invite">產生邀請連結</button></div>
+            <div class="feedback-link-row" id="invite-result" hidden><input id="invite-link" readonly aria-label="邀請連結"><button type="button" class="secondary" id="copy-invite">複製連結</button></div>
+            <p id="invite-count" class="form-hint"></p>
+            <button type="button" class="link-button danger" id="revoke-invites" hidden>撤銷所有還沒用的邀請連結</button>
+          </div>
+          <button type="button" class="link-button danger" id="leave-project" hidden>離開這個專案</button>
+        </section>
+        <section class="progress-block" id="share-box" aria-labelledby="share-title" hidden>
+          <h2 id="share-title">唯讀分享連結</h2>
+          <p class="form-hint">給老師或發行商看：不用登入，只能看 GDD、任務、卡牌與里程碑，不會出現在展示頁。隨時可以停用。</p>
+          <div class="feedback-link-row" id="share-row" hidden><input id="share-link" readonly aria-label="唯讀分享連結"><button type="button" class="secondary" id="copy-share-link">複製連結</button><button type="button" class="secondary" id="stop-share">停用</button></div>
+          <button type="button" class="primary" id="make-share">產生唯讀連結</button>
+        </section>
+        <section class="progress-block collab-only" aria-labelledby="activity-title">
+          <h2 id="activity-title">活動紀錄</h2>
+          <ol id="activity-list" class="team-activity"></ol>
+        </section>
       </section>
 
       <section id="panel-source" class="workspace-panel" role="tabpanel" aria-labelledby="tab-source" hidden>
+-->
+        <!-- 需求 99: the project's outside links in one place. -->
+<!--
+        <section class="links-box" aria-labelledby="links-title">
+          <h2 id="links-title">外部連結</h2>
+          <p class="form-hint">Google Drive、Figma、Notion、Discord……把散在各處的資料夾和頻道收在這裡。</p>
+          <ul id="link-list" class="link-list"></ul>
+          <form id="link-form" class="link-form"><input name="label" required maxlength="40" placeholder="名稱，例如：美術資料夾" aria-label="連結名稱"><input name="url" type="url" required maxlength="500" placeholder="https://…" aria-label="網址"><button type="submit" class="secondary">＋ 加入連結</button></form>
+        </section>
+-->
+        <!-- 需求 98: which cards have art and which still need it. -->
+<!--
+        <section class="art-box" id="art-box" aria-labelledby="art-title" hidden>
+          <h2 id="art-title">卡面美術進度</h2>
+          <p id="art-summary" class="form-hint"></p>
+          <div class="art-progress"><span id="art-bar"></span></div>
+          <ul id="art-missing" class="art-missing"></ul>
+        </section>
+        <details class="git-box" id="git-box">
+          <summary>Git 版本控制</summary>
         <div class="source-grid">
           <form id="source-form" class="workspace-form source-form">
             <label>Repository URL<input name="repository_url" type="url" maxlength="300" placeholder="https://github.com/account/repository"></label>
@@ -148,10 +520,76 @@ git push origin main</code></pre>
           <p class="form-hint">圖像、音效、模型等大型素材建議使用 Git LFS 管理。</p>
           <button id="copy-commands" type="button">複製指令</button>
         </article>
+        </details>
       </section>
+-->
+<!-- 【停用結束】團隊、唯讀分享、檔案與連結、版本控制 -->
     </div>
   </main>
   <footer class="site-footer"><span>PLAYGROUND © 2026 · 專案工作區</span><span>IDEA. ORGANIZE. BUILD.</span></footer>
   <div id="toast" role="status" aria-live="polite"></div>
+  <!-- 需求 39: earlier versions of the GDD. -->
+  <!-- 「完成這一版」: a summary of the version, notes, the next version's name, and an optional devlog entry. -->
+  <dialog id="finish-dialog" class="column-dialog finish-dialog" aria-labelledby="finish-title">
+    <form id="finish-form" method="dialog">
+      <h2 id="finish-title">完成這一版</h2>
+      <p class="form-hint">會留下現在的 GDD、卡牌和牌組，記下這一版做了什麼，然後開始下一版。之後在「版本」都看得到。</p>
+      <div id="finish-summary" class="finish-summary"></div>
+      <label>這一版的重點（選填）<textarea name="notes" rows="3" maxlength="2000" placeholder="例如：第一次能完整玩完一局；隕石延後兩回合"></textarea></label>
+      <label>下一版的名稱<input name="next_name" maxlength="16" required></label>
+      <!-- 【停用】完成版本：開發日誌、正式發佈、已知問題（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
+      <label class="check-field"><input type="checkbox" name="devlog"> 同時寫成一篇開發日誌</label>
+      <label class="check-field"><input type="checkbox" name="is_release"> 標記為正式發佈版本</label>
+      <label>已知問題（選填）<textarea name="known_issues" rows="2" maxlength="2000"></textarea></label>
+      <label class="check-field"><input type="checkbox" name="public"> 開發日誌公開在展示頁（專案也要公開）</label>
+      -->
+      <!-- 【停用結束】完成版本：開發日誌、正式發佈、已知問題 -->
+      <p id="finish-error" class="form-problem" role="alert" hidden></p>
+      <div class="form-buttons"><button type="submit" class="primary" id="finish-submit">完成這一版</button><button type="button" class="secondary" data-close="finish-dialog">取消</button></div>
+    </form>
+  </dialog>
+  <!-- A finished version: its summary and the GDD, cards and decks as they were. -->
+  <dialog id="version-dialog" class="column-dialog" aria-labelledby="version-title">
+    <h2 id="version-title">版本</h2>
+    <div id="version-comparison" class="version-block"></div>
+    <div id="version-detail" class="version-detail"></div>
+    <div class="form-buttons"><button type="button" class="secondary" data-close="version-dialog">關閉</button></div>
+  </dialog>
+  <!-- 【停用】GDD 版本紀錄、匯入任務、看板欄位設定（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+  <!--
+  <dialog id="revision-dialog" class="column-dialog" aria-labelledby="revision-title">
+    <h2 id="revision-title">版本紀錄</h2>
+    <p class="form-hint">每 10 分鐘最多留一個版本，保留最近 50 個。還原後會自動儲存成最新版本。</p>
+    <div id="revision-list" class="revision-list"></div>
+    <pre id="revision-preview" class="revision-preview" hidden></pre>
+    <div class="form-buttons"><button type="button" class="primary" id="restore-revision" hidden>還原這個版本</button><button type="button" class="secondary" data-close="revision-dialog">關閉</button></div>
+  </dialog>
+  -->
+  <!-- 需求 121: tasks from Trello, Notion or a CSV file. -->
+  <!--
+  <dialog id="import-dialog" class="column-dialog" aria-labelledby="import-title">
+    <h2 id="import-title">匯入任務</h2>
+    <p class="form-hint">支援 Trello 看板匯出的 JSON（選單 → 列印、匯出與分享 → 匯出為 JSON）、Notion 資料庫匯出的 CSV，或自己整理的 CSV（欄位：標題、狀態、到期日、描述、標籤）。任務會放進目前的階段。</p>
+    <input type="file" id="import-file" accept=".json,.csv,application/json,text/csv" aria-label="選擇要匯入的檔案">
+    <p id="import-summary" role="status"></p>
+    <ul id="import-preview" class="import-preview"></ul>
+    <div class="form-buttons"><button type="button" class="primary" id="import-confirm" disabled>匯入</button><button type="button" class="secondary" data-close="import-dialog">取消</button></div>
+  </dialog>
+  -->
+  <!-- 需求 55: the board's columns. -->
+  <!--
+  <dialog id="column-dialog" class="column-dialog" aria-labelledby="column-title">
+    <form id="column-form" method="dialog">
+      <h2 id="column-title">看板欄位</h2>
+      <p class="form-hint">每個欄位都要選「算待辦／進行中／已完成」；上限是提醒用，超過時會提示。</p>
+      <div id="column-rows" class="column-rows"></div>
+      <button type="button" class="secondary" id="add-column">＋ 新增欄位</button>
+      <p id="column-error" class="form-problem" role="alert" hidden></p>
+      <div class="form-buttons"><button type="submit" class="primary">儲存欄位</button><button type="button" class="secondary" data-close="column-dialog">取消</button></div>
+    </form>
+  </dialog>
+  -->
+  <!-- 【停用結束】GDD 版本紀錄、匯入任務、看板欄位設定 -->
 </body>
 </html>

@@ -1,0 +1,22 @@
+/* Print view (需求 40、41): plain, readable pages; the bar at the top is not printed. */
+body { margin:0; background:#eceef3; color:#1d1f27; font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif; font-size:11pt; line-height:1.7; }
+.print-bar { position:sticky; top:0; display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:10px 18px; background:#fff; border-bottom:1px solid #d9dbe3; font-size:14px; }
+.print-bar button { padding:8px 14px; border:0; border-radius:8px; background:#7761c8; color:#fff; font:inherit; cursor:pointer; }
+.print-bar a { margin-left:auto; color:#5a46ad; }
+.document { max-width:180mm; margin:20px auto; padding:18mm 16mm; background:#fff; box-shadow:0 6px 30px #0002; }
+h1 { font-size:24pt; margin:0 0 4pt; }
+.subtitle { color:#666; margin:0 0 18pt; }
+h2 { font-size:15pt; margin:18pt 0 6pt; padding-bottom:3pt; border-bottom:1px solid #ccc; break-after:avoid; }
+h3, h4, h5 { break-after:avoid; }
+p { margin:0 0 6pt; }
+.bullet { padding-left:1em; text-indent:-1em; }
+table { width:100%; border-collapse:collapse; font-size:10pt; break-inside:auto; }
+th, td { border:1px solid #bbb; padding:4pt 6pt; text-align:left; vertical-align:top; }
+tr { break-inside:avoid; }
+section { break-inside:auto; }
+@media print {
+  body { background:#fff; }
+  .no-print { display:none !important; }
+  .document { margin:0; padding:0; max-width:none; box-shadow:none; }
+  @page { size:A4; margin:18mm 16mm; }
+}

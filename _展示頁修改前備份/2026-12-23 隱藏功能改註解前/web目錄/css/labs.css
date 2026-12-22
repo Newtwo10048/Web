@@ -1,0 +1,85 @@
+/* Sign-in and account components (studio.html). */
+
+.lab-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
+.lab-card { min-width:0; padding:22px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.lab-card > h3:first-child, .lab-card > div > h3:first-child { margin-bottom:14px; }
+#auth-panel .lab-grid { max-width:620px; grid-template-columns:minmax(0,1fr); }
+.stack-form { display:grid; gap:14px; }
+.stack-form label { font-size:13px; }
+.button-row { display:flex; align-items:center; gap:10px; margin:14px 0 4px; }
+.button-row.wrap { flex-wrap:wrap; }
+.button-row button { font-size:13px; }
+.button-link { display:inline-flex; align-items:center; min-height:44px; padding:0 15px; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-size:13px; }
+.text-button { min-height:40px; margin-top:16px; padding:0; border:0; background:none; color:var(--accent); font-size:13px; font-weight:600; }
+.text-button::after { content:' ▾'; }
+.text-button[aria-expanded=true]::after { content:' ▴'; }
+.danger { border-color:#b42318; color:#b42318; background:var(--surface); font-weight:700; }
+.danger:hover:not(:disabled) { background:#b42318; color:#fff; }
+.danger-title { margin-top:26px; color:#b42318; }
+:root[data-theme=dark] .danger, :root[data-theme=dark] .danger-title { color:#ff9b8f; border-color:#ff9b8f; }
+
+/* Login card */
+.google-button { display:flex; align-items:center; justify-content:center; gap:10px; min-height:48px; padding:0 16px; border:1px solid var(--line); border-radius:11px; background:var(--surface); font-weight:700; }
+.google-button[href]:hover { border-color:var(--accent); color:inherit; }
+.google-button[aria-disabled=true] { opacity:.55; cursor:not-allowed; }
+.google-mark { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0); color:#fff; font-size:13px; font-weight:800; }
+#google-hint { margin-top:8px; }
+.divider { display:flex; align-items:center; gap:12px; margin:20px 0 16px; color:var(--muted); font-size:12px; }
+.divider::before, .divider::after { content:''; flex:1; height:1px; background:var(--line); }
+.status-pill { display:inline-flex; align-items:center; gap:6px; margin-bottom:8px; padding:2px 10px; border-radius:999px; background:var(--ok-soft); color:var(--ok); font-size:12px; font-weight:700; }
+.status-pill::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 14px; margin:12px 0 16px; font-size:13px; }
+.facts dt { color:var(--muted); }
+.facts dd { margin:0; overflow-wrap:anywhere; }
+.privacy-notice { margin-top:8px; padding:14px; border-radius:12px; background:var(--bg); font-size:13px; }
+.privacy-notice p { margin-bottom:8px; }
+.privacy-notice p:last-child { margin-bottom:0; }
+
+/* Account (PDPA) */
+.data-table { width:100%; border-collapse:collapse; font-size:13px; }
+.data-table th, .data-table td { padding:10px 12px; text-align:left; vertical-align:top; border-bottom:1px solid var(--line); }
+.data-table thead th { color:var(--muted); font-weight:600; }
+.data-table tbody th { white-space:nowrap; }
+.lab-card .table-scroll table { min-width:440px; }
+.notice-list { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; margin:0; font-size:14px; }
+.notice-list dt { margin-top:10px; font-weight:700; }
+.notice-list dd { margin:0; color:var(--muted); }
+.storage-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin:20px 0; }
+.storage-item { min-width:0; padding:16px; border:1px solid var(--line); border-radius:12px; }
+.storage-item p { min-height:3.2em; color:var(--muted); font-size:13px; }
+.storage-item output { display:block; min-height:1.6em; overflow-wrap:anywhere; font-weight:700; }
+.status { min-height:1.6em; color:var(--accent); font-weight:600; }
+.security-facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 16px; margin:20px 0; }
+.security-facts dt { font-weight:700; }
+.security-facts dd { margin:0; }
+.devtools-steps { padding-left:22px; }
+.devtools-steps li + li { margin-top:8px; }
+@media (min-width: 1100px) {
+  .lab-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lab-card.wide { grid-column:1 / -1; }
+  .notice-list { grid-template-columns:max-content minmax(0,1fr); column-gap:20px; }
+  .notice-list dt { margin-top:0; }
+  .security-facts { grid-template-columns:max-content minmax(0,1fr); }
+}
+@media (max-width: 540px) {
+  .security-facts { grid-template-columns:1fr; gap:2px; }
+  .security-facts dd { margin-bottom:10px; }
+}
+
+/* Course practice, folded under 「課程練習」 so the login and account pages lead with the real thing. */
+.course-labs { grid-column: 1 / -1; min-width: 0; margin-top: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.lab-grid > .course-labs { margin-top: 0; }
+#auth-panel .course-labs { max-width: 620px; }
+.course-labs > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 48px; padding: 14px 20px; cursor: pointer; list-style: none; border-radius: 16px; }
+.course-labs > summary::-webkit-details-marker { display: none; }
+.course-labs > summary::before { content: '▸'; flex: none; color: var(--muted); transition: transform .15s; }
+.course-labs[open] > summary::before { transform: rotate(90deg); }
+.course-labs > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.course-labs-title { font-weight: 700; }
+.course-labs > summary small { flex: 1 1 16rem; color: var(--muted); font-size: 12px; }
+.course-labs > .lab-grid { padding: 0 14px 14px; }
+.course-labs .lab-card { background: var(--bg); }
+
+/* 下載我的資料 on the account page. */
+.download-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 16px; }
+.download-row .form-hint { flex: 1 1 14rem; }

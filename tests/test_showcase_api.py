@@ -52,6 +52,7 @@ class ShowcaseAPITest(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             return db.execute(sql, parameters).fetchone()[0]
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_seed_showcases_are_listed_with_public_fields_only(self):
         items = self.client.get('/api/showcases').json()['items']
         self.assertEqual([item['public_id'] for item in items], ['playground', 'night-library', 'pixel-town'])
@@ -64,7 +65,9 @@ class ShowcaseAPITest(unittest.TestCase):
         data = board.json()
         self.assertEqual((data['name'], data['is_owner'], data['listed']), ('夜讀桌遊社', False, True))
         library = next(project for project in data['projects'] if project['name'] == '午夜圖書館')
-        self.assertEqual(set(library), {'name', 'genre', 'stage', 'tagline', 'created_at', 'updated_at', 'timeline'})
+        self.assertEqual(set(library), {'name', 'genre', 'stage', 'tagline', 'created_at', 'updated_at', 'timeline', 'devlogs',
+                                        'tags', 'players_min', 'players_max', 'play_minutes', 'age_min', 'platform', 'cover',
+                                        'gallery', 'downloads', 'cards', 'feedback', 'feedback_stats', 'feedback_ref'})
         self.assertEqual([step['stage'] for step in library['timeline']], ['idea', 'prototype', 'playtest'])
         for private in ('summary', 'owner_key', 'reason', 'seed-board', '"id"', 'user_id'):
             self.assertNotIn(private, board.text)
@@ -75,6 +78,7 @@ class ShowcaseAPITest(unittest.TestCase):
             with self.subTest(public_id=bad):
                 self.assertEqual(self.client.get(f'/api/showcases/{bad}').status_code, 404)
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_projects_are_private_until_published_and_demo_showcases_are_unlisted(self):
         self.assertEqual(self.client.get('/api/showcases/me').status_code, 401)
         csrf = self.login()
@@ -107,6 +111,7 @@ class ShowcaseAPITest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/auth/logout', headers=csrf).status_code, 200)
         self.assertEqual(self.scalar('SELECT COUNT(*) FROM showcases'), 0)  # the demo identity's showcase ends too
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_google_designer_is_listed_after_publishing_and_removed_with_the_account(self):
         client, csrf = self.google_client('公開同學')
         project = client.post('/api/projects', headers=csrf, json={

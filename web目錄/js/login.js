@@ -74,7 +74,9 @@ function readLoginResult() {
   if (params.has('login') || params.has('login_error')) {
     const reason = params.get('login_error');
     if (reason) { message(LOGIN_ERRORS[reason] || '登入失敗，請再試一次。', true); storedNext(); }
-    else { message('已使用 Google 帳號登入。'); page.notify('已使用 Google 帳號登入。'); queueMicrotask(afterLogin); }
+    else if (params.get('login') === 'claimed') {
+      message('已轉成 Google 帳號，示範身分做的東西都留下來了。'); page.notify('已轉成正式帳號，資料都保留了。'); queueMicrotask(afterLogin);
+    } else { message('已使用 Google 帳號登入。'); page.notify('已使用 Google 帳號登入。'); queueMicrotask(afterLogin); }
     params.delete('login');
     params.delete('login_error');
     const query = params.toString();
@@ -118,7 +120,22 @@ function renderSession(state) {
     ['Session 到期', formatTime(user.session_expires_at)]
   ];
   if (user.provider !== 'google') facts.push(['登出後', '這個示範身分和它建立的專案、作品都會刪除']);
+  renderClaim(user);
   $('#session-facts').replaceChildren(...facts.flatMap(([term, value]) => [element('dt', '', term), element('dd', '', value)]));
+}
+
+// 需求 4: a demo identity can become a Google account and keep what it made.
+function renderClaim(user) {
+  const claim = $('#claim-box');
+  if (!claim) return;
+  claim.hidden = user.provider === 'google';
+  if (claim.hidden) return;
+  void loadConfig().then(settings => {
+    const enabled = !!settings?.google_enabled;
+    $('#claim-link').toggleAttribute('aria-disabled', !enabled);
+    if (enabled) $('#claim-link').href = 'api/auth/google/login?claim=1'; else $('#claim-link').removeAttribute('href');
+    $('#claim-hint').textContent = enabled ? '如果這個 Google 帳號已經有自己的展示頁，會保留原本的展示頁設定。' : '這個伺服器還沒有設定 Google 登入，所以暫時無法轉換。';
+  });
 }
 
 async function submitLogin(event) {

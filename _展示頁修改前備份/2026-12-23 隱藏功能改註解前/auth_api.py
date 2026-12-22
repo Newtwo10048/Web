@@ -1,0 +1,688 @@
+"""Login (Google OAuth 2.0 + OpenID Connect and demonstration login) and server-side sessions.
+
+Design notes
+- Login state lives in a server-side session. The browser only holds a random session ID in an
+  HttpOnly cookie; SQLite stores the SHA-256 of that ID, so a leaked database has no usable cookie.
+- Cookie names use a host-specific application prefix. Domain is never set (host-only) and
+  Path follows the public app path, so other student apps on the same host do not receive it.
+- Requests that change data must send X-CSRF-Token and pass an Origin check.
+- Google secrets come only from environment variables / .env, never from browser code.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+import base64
+import hashlib
+import hmac
+import json
+from math import ceil
+import os
+from pathlib import Path
+import re
+import secrets
+from threading import Lock
+from time import monotonic
+from typing import Callable
+from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from course_api import EMAIL_PATTERN
+from access import CURRENT_USER
+from db import open_database
+
+STUDENT_NO = 's112321008'
+APP_ID = 'playground'
+SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
+NO_STORE = {'Cache-Control': 'no-store'}
+GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
+GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
+GOOGLE_ISSUERS = {'https://accounts.google.com', 'accounts.google.com'}
+OAUTH_STATE_SECONDS = 600
+# OAuth/redirect pages resolve relative to /<prefix>/api/auth/google/*, keeping the reverse-proxy prefix.
+LOGIN_PAGE = '../../../studio.html'
+
+
+def load_env_file(path):
+    """Read KEY=VALUE lines from .env without extra packages. Existing environment variables win."""
+    try:
+        lines = Path(path).read_text(encoding='utf-8-sig').splitlines()
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = (part.strip() for part in line.split('=', 1))
+        if key.startswith('export '):
+            key = key[7:].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+            value = value[1:-1]
+        if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key):
+            os.environ.setdefault(key, value)
+
+
+def _flag(value, default):
+    if value is None or not str(value).strip():
+        return default
+    return str(value).strip().lower() not in {'0', 'false', 'no', 'off'}
+
+
+def _cookie_path(value):
+    path = value.strip() or '/'
+    if not path.startswith('/'):
+        path = '/' + path
+    if not path.endswith('/'):
+        path += '/'
+    return path if re.fullmatch(r'[A-Za-z0-9/_.~-]+', path) else '/'
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    public_url: str = ''
+    cookie_path: str = '/'
+    cookie_secure: bool = True
+    session_seconds: int = 8 * 60 * 60
+    google_client_id: str = ''
+    google_client_secret: str = field(default='', repr=False)
+    demo_login: bool = True
+    cookie_prefix: str = f'{STUDENT_NO}_{APP_ID}'
+
+    @property
+    def session_cookie(self):
+        return f'{self.cookie_prefix}_session'
+
+    @property
+    def oauth_cookie(self):
+        return f'{self.cookie_prefix}_oauth'
+
+    @property
+    def claim_cookie(self):
+        return f'{self.cookie_prefix}_claim'
+
+    @property
+    def oauth_cookie_path(self):
+        # Least privilege: the state-binding cookie is only sent to /api/auth/google/*.
+        return f'{self.cookie_path}api/auth/google/'
+
+    @property
+    def google_enabled(self):
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def public_origin(self):
+        if not self.public_url:
+            return ''
+        parts = urlsplit(self.public_url)
+        return f'{parts.scheme}://{parts.netloc}'
+
+    @classmethod
+    def from_env(cls, env=None):
+        env = os.environ if env is None else env
+        public_url = env.get('PLAYGROUND_PUBLIC_URL', '').strip()
+        if public_url and not public_url.endswith('/'):
+            public_url += '/'
+        if public_url and urlsplit(public_url).scheme not in {'http', 'https'}:
+            public_url = ''
+        path = env.get('PLAYGROUND_COOKIE_PATH', '') or (urlsplit(public_url).path if public_url else '/')
+        return cls(
+            public_url=public_url,
+            cookie_path=_cookie_path(path),
+            cookie_secure=_flag(env.get('PLAYGROUND_COOKIE_SECURE'), True),
+            google_client_id=env.get('GOOGLE_CLIENT_ID', '').strip(),
+            google_client_secret=env.get('GOOGLE_CLIENT_SECRET', '').strip(),
+            demo_login=_flag(env.get('PLAYGROUND_DEMO_LOGIN'), True),
+        )
+
+
+class ApiProblem(Exception):
+    """An HTTP error with a stable `code`, so the frontend can tell 401 login / 403 CSRF apart."""
+
+    def __init__(self, status, detail, code, headers=None):
+        super().__init__(detail)
+        self.status, self.detail, self.code, self.headers = status, detail, code, headers or {}
+
+
+class FixedWindowRateLimiter:
+    def __init__(self, window_seconds=60):
+        self.window_seconds = window_seconds
+        self._requests: dict[tuple[str, str], tuple[int, float]] = {}
+        self._next_cleanup = 0.0
+        self._lock = Lock()
+
+    def retry_after(self, request: Request, bucket: str, limit: int):
+        now = monotonic()
+        client = request.client.host if request.client else 'unknown'
+        key = (bucket, client)
+        with self._lock:
+            if now >= self._next_cleanup:
+                self._requests = {key: value for key, value in self._requests.items() if value[1] > now}
+                self._next_cleanup = now + self.window_seconds
+            count, expires_at = self._requests.get(key, (0, now + self.window_seconds))
+            if expires_at <= now:
+                count, expires_at = 0, now + self.window_seconds
+            if count >= limit:
+                return max(1, ceil(expires_at - now))
+            self._requests[key] = (count + 1, expires_at)
+        return None
+
+    def enforce(self, request: Request, bucket: str, limit: int, message='操作過於頻繁，請稍後再試。'):
+        """Count this request, or answer 429 with Retry-After once the limit is used up."""
+        retry_after = self.retry_after(request, bucket, limit)
+        if retry_after is not None:
+            raise ApiProblem(429, message, 'rate_limited', {'Retry-After': str(retry_after)})
+
+
+def register_auth_errors(app):
+    @app.exception_handler(ApiProblem)
+    async def api_problem(request, exc):
+        return JSONResponse({'detail': exc.detail, 'code': exc.code}, status_code=exc.status,
+                            headers={**NO_STORE, **exc.headers})
+
+
+class GoogleLoginError(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass
+class Session:
+    id_hash: str
+    user_id: str
+    provider: str
+    display_name: str
+    email: str | None
+    picture: str | None
+    csrf_token: str
+    created_at: str
+    expires_at: str
+    user_created_at: str
+    last_login_at: str
+
+
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject_hash TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    csrf_token TEXT NOT NULL, email TEXT, picture TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_states (
+    id_hash TEXT PRIMARY KEY, state TEXT NOT NULL, nonce TEXT NOT NULL,
+    code_verifier TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+'''
+
+
+_MISSING = object()
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def iso(moment):
+    """Fixed-width UTC timestamps, so SQLite string comparison follows time order."""
+    return moment.astimezone(timezone.utc).isoformat(timespec='microseconds')
+
+
+def same_secret(given, expected):
+    """Constant-time comparison that also accepts non-ASCII input from headers or query strings."""
+    return hmac.compare_digest(given.encode('utf-8', 'surrogatepass'), expected.encode('utf-8', 'surrogatepass'))
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+
+
+def b64url_decode(segment):
+    if not re.fullmatch(r'[A-Za-z0-9_-]*', segment):
+        raise ValueError('not base64url')
+    return base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4))
+
+
+def verify_google_id_token(id_token, client_id, nonce, now):
+    """Validate claims of an ID token received directly from Google's token endpoint.
+
+    The token came over TLS from https://oauth2.googleapis.com/token in exchange for our client
+    secret, so Google's OpenID Connect guide allows skipping the signature check here. The claims
+    (issuer, audience, expiry, nonce, verified email) are still validated server-side.
+    """
+    if not isinstance(id_token, str) or id_token.count('.') != 2:
+        raise GoogleLoginError('id_token')
+    try:
+        claims = json.loads(b64url_decode(id_token.split('.')[1]))
+    except (ValueError, UnicodeDecodeError):
+        raise GoogleLoginError('id_token')
+    if not isinstance(claims, dict):
+        raise GoogleLoginError('id_token')
+    audience = claims.get('aud')
+    audiences = audience if isinstance(audience, list) else [audience]
+    exp = claims.get('exp')
+    if claims.get('iss') not in GOOGLE_ISSUERS or client_id not in audiences:
+        raise GoogleLoginError('id_token')
+    if not isinstance(exp, (int, float)) or exp <= now:
+        raise GoogleLoginError('id_token')
+    if not same_secret(str(claims.get('nonce', '')), nonce):
+        raise GoogleLoginError('nonce')
+    if claims.get('email_verified') not in (True, 'true') or not claims.get('email') or not claims.get('sub'):
+        raise GoogleLoginError('email_unverified')
+    return claims
+
+
+def exchange_google_code(code, code_verifier, redirect_uri, settings):
+    """Server-to-server request: the client secret never reaches the browser."""
+    import httpx
+    try:
+        response = httpx.post(GOOGLE_TOKEN_URL, timeout=10, headers={'Accept': 'application/json'}, data={
+            'code': code, 'client_id': settings.google_client_id, 'client_secret': settings.google_client_secret,
+            'redirect_uri': redirect_uri, 'grant_type': 'authorization_code', 'code_verifier': code_verifier,
+        })
+        data = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise GoogleLoginError('google_unreachable')
+    if response.status_code != 200 or not isinstance(data, dict):
+        raise GoogleLoginError('google_exchange')
+    return data
+
+
+def clean_text(value, limit):
+    text = re.sub(r'[\x00-\x1f\x7f]', '', str(value or '')).strip()
+    return text[:limit]
+
+
+def safe_picture(value):
+    try:
+        url = urlsplit(str(value or ''))
+    except ValueError:
+        return None
+    host = url.hostname or ''
+    if url.scheme == 'https' and (host == 'googleusercontent.com' or host.endswith('.googleusercontent.com')):
+        return url.geturl()[:500]
+    return None
+
+
+class AuthService:
+    def __init__(self, database_path, settings, google_exchange=None, clock=None):
+        self.path = Path(database_path)
+        self.settings = settings
+        self.google_exchange = google_exchange or exchange_google_code
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.account_cleanups: list[Callable] = []
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.database() as db:
+            db.executescript(SCHEMA)
+
+    def database(self):
+        return open_database(self.path)
+
+    def now(self):
+        return self.clock()
+
+    @staticmethod
+    def owner_key(user_id):
+        """Owner key for data saved while signed in, e.g. design projects (never the raw user ID)."""
+        return digest(f'user:{user_id}')
+
+    def forget_user(self, db, user_id):
+        """Delete a user and everything other modules saved for them (their projects, ...)."""
+        owner = self.owner_key(user_id)
+        for cleanup in self.account_cleanups:
+            cleanup(db, owner)
+        db.execute('DELETE FROM users WHERE id = ?', (user_id,))  # sessions cascade
+
+    def transfer_user(self, db, old_user_id, new_user_id):
+        """需求 119: move what a demo identity made to a real account, then forget the demo identity.
+
+        Every table that keys rows by owner_key or user_id follows the account; a row the real account already has
+        (for example its own showcase profile) wins, and the demo's copy is removed with the demo user.
+        """
+        old_key, new_key = self.owner_key(old_user_id), self.owner_key(new_user_id)
+        tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        moved = 0
+        for table in tables:
+            if table in ('users', 'sessions', 'oauth_states'):
+                continue
+            columns = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
+            if 'owner_key' in columns:
+                moved += db.execute(f'UPDATE OR IGNORE "{table}" SET owner_key = ? WHERE owner_key = ?', (new_key, old_key)).rowcount
+            if 'user_id' in columns:
+                moved += db.execute(f'UPDATE OR IGNORE "{table}" SET user_id = ? WHERE user_id = ?', (new_user_id, old_user_id)).rowcount
+        self.forget_user(db, old_user_id)
+        return moved
+
+    def cleanup(self, db):
+        now = iso(self.now())
+        db.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
+        db.execute('DELETE FROM oauth_states WHERE expires_at <= ?', (now,))
+        # Demo identities are throwaway: once no session remains, remove them and what they created.
+        stale = db.execute("SELECT id FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions)")
+        for row in stale.fetchall():
+            self.forget_user(db, row['id'])
+
+    def session_cookie_values(self, request):
+        """All values sent for our session cookie name. More than one means Cookie Tossing or a Path clash."""
+        name = self.settings.session_cookie
+        values = []
+        for chunk in request.headers.get('cookie', '').split(';'):
+            key, separator, value = chunk.strip().partition('=')
+            if separator and key == name:
+                values.append(value.strip())
+        return values
+
+    def session_from_request(self, request):
+        cached = getattr(request.state, 'playground_session', _MISSING)
+        if cached is not _MISSING:
+            return cached
+        session = None
+        values = self.session_cookie_values(request)
+        # Reject ambiguous duplicates instead of guessing which cookie is genuine.
+        if len(values) == 1 and 20 <= len(values[0]) <= 128:
+            session = self.lookup(values[0])
+        request.state.playground_session = session
+        return session
+
+    def lookup(self, session_id):
+        with self.database() as db:
+            row = db.execute('''SELECT s.*, u.provider, u.display_name, u.created_at AS user_created_at,
+                u.last_login_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ?''',
+                             (digest(session_id),)).fetchone()
+            if not row:
+                return None
+            if row['expires_at'] <= iso(self.now()):
+                db.execute('DELETE FROM sessions WHERE id_hash = ?', (row['id_hash'],))
+                return None
+        return Session(row['id_hash'], row['user_id'], row['provider'], row['display_name'], row['email'],
+                       row['picture'], row['csrf_token'], row['created_at'], row['expires_at'],
+                       row['user_created_at'], row['last_login_at'])
+
+    def create_session(self, db, user_id, email=None, picture=None):
+        session_id = secrets.token_urlsafe(32)
+        now = self.now()
+        expires = now + timedelta(seconds=self.settings.session_seconds)
+        db.execute('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)', (
+            digest(session_id), user_id, secrets.token_urlsafe(32), email, picture, iso(now), iso(expires)))
+        db.execute('UPDATE users SET last_login_at = ? WHERE id = ?', (iso(now), user_id))
+        return session_id
+
+    def drop_request_sessions(self, db, request):
+        # Rotate on every login: an old (possibly planted) session ID never becomes authenticated.
+        for value in self.session_cookie_values(request):
+            db.execute('DELETE FROM sessions WHERE id_hash = ?', (digest(value),))
+
+    def set_cookie(self, response, name, value, max_age, path=None):
+        response.set_cookie(name, value, max_age=max_age, path=path or self.settings.cookie_path,
+                            secure=self.settings.cookie_secure, httponly=True, samesite='Lax')
+
+    def clear_cookie(self, response, name, path=None):
+        # Delete with the same name/Path/attributes that created it, or the browser keeps the old one.
+        response.delete_cookie(name, path=path or self.settings.cookie_path,
+                               secure=self.settings.cookie_secure, httponly=True, samesite='Lax')
+
+    def allowed_origins(self, request):
+        origins = {f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"}
+        if self.settings.public_origin:
+            origins.add(self.settings.public_origin)
+        return origins
+
+    def check_origin(self, request):
+        origin = request.headers.get('origin')
+        # Browsers send Origin with fetch/form POST, PATCH and DELETE; curl and TestClient may omit it.
+        if origin is not None and origin not in self.allowed_origins(request):
+            raise ApiProblem(403, '請求來源不符（Origin 檢查失敗）。若部署在反向代理後方，請在 .env 設定 PLAYGROUND_PUBLIC_URL。', 'origin')
+
+    def require_csrf(self, request, session):
+        self.check_origin(request)
+        token = request.headers.get('x-csrf-token', '')
+        if not token or not same_secret(token, session.csrf_token):
+            raise ApiProblem(403, 'CSRF 驗證失敗：缺少或不正確的 X-CSRF-Token，請重新整理頁面後再試。', 'csrf')
+
+    def require_session(self, request, csrf=False):
+        session = self.session_from_request(request)
+        if not session:
+            raise ApiProblem(401, '請先登入。', 'login_required')
+        if csrf:
+            self.require_csrf(request, session)
+        CURRENT_USER.set((session.user_id, session.display_name, self.owner_key(session.user_id), request.method))  # who did it (需求 105)
+        return session
+
+    def profile(self, session):
+        return {
+            'name': session.display_name, 'email': session.email, 'picture': session.picture,
+            'email_verified': session.provider == 'google', 'provider': session.provider, 'role': 'member',
+            'created_at': session.user_created_at, 'last_login_at': session.last_login_at,
+            'session_expires_at': session.expires_at, 'csrf_token': session.csrf_token,
+        }
+
+    def redirect_uri(self, request):
+        if self.settings.public_url:
+            return f'{self.settings.public_url}api/auth/google/callback'
+        return str(request.url_for('google_callback'))
+
+class DemoLogin(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator('email', mode='before')
+    @classmethod
+    def trim_email(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator('email')
+    @classmethod
+    def valid_email(cls, value):
+        if not re.fullmatch(EMAIL_PATTERN, value):
+            raise ValueError('invalid email')
+        return value
+
+    @field_validator('password')
+    @classmethod
+    def not_blank(cls, value):
+        if not value.strip():
+            raise ValueError('blank password')
+        return value
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    display_name: str = Field(min_length=1, max_length=30)
+
+    @field_validator('display_name', mode='before')
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator('display_name')
+    @classmethod
+    def printable(cls, value):
+        if re.search(r'[\x00-\x1f\x7f]', value):
+            raise ValueError('control characters')
+        return value
+
+
+def login_redirect(query):
+    return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
+
+
+def start_google_session(auth, request, claims, demo=None):
+    """Find or create the account for verified Google claims and sign it in.
+
+    With `demo` (需求 119: 「轉成正式帳號」 from a demo session in this browser), what the demo identity made moves
+    to this account. Returns the new session ID and whether that happened.
+    """
+    email = clean_text(claims['email'], 254)
+    name = clean_text(claims.get('name'), 30) or clean_text(email.split('@')[0], 30) or 'Google 使用者'
+    now = iso(auth.now())
+    with auth.database() as db:
+        subject = digest(f"google:{claims['sub']}")  # pseudonymous; still personal data under the PDPA
+        user = db.execute('SELECT id FROM users WHERE subject_hash = ?', (subject,)).fetchone()
+        user_id = user['id'] if user else uuid4().hex
+        if not user:
+            db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (user_id, 'google', subject, name, now, now))
+        claimed = bool(demo and demo.provider == 'demo' and demo.user_id != user_id)
+        if claimed:
+            auth.transfer_user(db, demo.user_id, user_id)
+        auth.drop_request_sessions(db, request)
+        auth.cleanup(db)
+        # Email and picture are kept only with this session and disappear at logout or expiry.
+        return auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture'))), claimed
+
+
+def add_session_routes(router, auth, rate_limiter):
+    settings = auth.settings
+
+    @router.get('/api/auth/config')
+    def config():
+        return {'google_enabled': settings.google_enabled, 'demo_login': settings.demo_login,
+                'session_cookie': {'name': settings.session_cookie, 'path': settings.cookie_path, 'domain': None,
+                                   'http_only': True, 'secure': settings.cookie_secure, 'same_site': 'Lax',
+                                   'max_age': settings.session_seconds}}
+
+    @router.get('/api/auth/me')
+    def me(request: Request):
+        session = auth.session_from_request(request)
+        if session:
+            return JSONResponse(auth.profile(session), headers=NO_STORE)
+        response = JSONResponse({'detail': '尚未登入。', 'code': 'login_required'}, status_code=401, headers=NO_STORE)
+        if auth.session_cookie_values(request):
+            auth.clear_cookie(response, settings.session_cookie)  # expired or unknown session ID
+        return response
+
+    @router.post('/api/auth/demo-login')
+    def demo_login(body: DemoLogin, request: Request):
+        """A simulated login that checks field formats but never stores the supplied email or password."""
+        if not settings.demo_login:
+            raise ApiProblem(404, '此伺服器未開放示範登入。', 'demo_disabled')
+        auth.check_origin(request)  # login CSRF: another site must not sign the browser in
+        rate_limiter.enforce(request, 'demo-login', limit=10)
+        now = iso(auth.now())
+        user_id = uuid4().hex
+        with auth.database() as db:
+            auth.drop_request_sessions(db, request)
+            auth.cleanup(db)
+            db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (
+                user_id, 'demo', digest(f'demo:{uuid4()}'), f'示範玩家 {secrets.token_hex(2).upper()}', now, now))
+            session_id = auth.create_session(db, user_id)
+        response = JSONResponse(auth.profile(auth.lookup(session_id)), headers=NO_STORE)
+        auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
+        return response
+
+    @router.post('/api/auth/logout')
+    def logout(request: Request):
+        session = auth.session_from_request(request)
+        if session:
+            auth.require_csrf(request, session)
+            with auth.database() as db:
+                # Server-side invalidation: a copied cookie stops working too.
+                db.execute('DELETE FROM sessions WHERE id_hash = ?', (session.id_hash,))
+                if session.provider == 'demo':
+                    auth.forget_user(db, session.user_id)  # a demo identity and its projects end with the session
+        response = JSONResponse({'logged_out': True}, headers=NO_STORE)
+        auth.clear_cookie(response, settings.session_cookie)
+        return response
+
+
+def add_google_login_route(router, auth, rate_limiter):
+    settings = auth.settings
+
+    @router.get('/api/auth/google/login')
+    def google_login(request: Request):
+        rate_limiter.enforce(request, 'google-login', limit=10)
+        if not settings.google_enabled:
+            return login_redirect('login_error=google_not_configured')
+        binding, state, nonce = (secrets.token_urlsafe(32) for _ in range(3))
+        verifier = secrets.token_urlsafe(64)
+        expires = iso(auth.now() + timedelta(seconds=OAUTH_STATE_SECONDS))
+        with auth.database() as db:
+            auth.cleanup(db)
+            db.execute('INSERT INTO oauth_states VALUES (?, ?, ?, ?, ?)', (digest(binding), state, nonce, verifier, expires))
+        query = urlencode({
+            'client_id': settings.google_client_id, 'redirect_uri': auth.redirect_uri(request),
+            'response_type': 'code', 'scope': 'openid email profile', 'state': state, 'nonce': nonce,
+            'code_challenge': b64url(hashlib.sha256(verifier.encode()).digest()),
+            'code_challenge_method': 'S256', 'prompt': 'select_account',
+        })
+        response = RedirectResponse(f'{GOOGLE_AUTH_URL}?{query}', status_code=302, headers=NO_STORE)
+        auth.set_cookie(response, settings.oauth_cookie, binding, OAUTH_STATE_SECONDS, settings.oauth_cookie_path)
+        # 需求 119: 「轉成正式帳號」 — only asked for explicitly, and only from a demo session in this browser.
+        current = auth.session_from_request(request)
+        if request.query_params.get('claim') == '1' and current and current.provider == 'demo':
+            auth.set_cookie(response, settings.claim_cookie, '1', OAUTH_STATE_SECONDS, settings.oauth_cookie_path)
+        return response
+
+
+def add_google_callback_route(router, auth):
+    settings = auth.settings
+
+    @router.get('/api/auth/google/callback', name='google_callback')
+    def google_callback(request: Request, code: str = '', state: str = '', error: str = ''):
+        def fail(reason):
+            response = login_redirect(f'login_error={reason}')
+            auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
+            auth.clear_cookie(response, settings.claim_cookie, settings.oauth_cookie_path)
+            return response
+
+        if not settings.google_enabled:
+            return fail('google_not_configured')
+        binding = request.cookies.get(settings.oauth_cookie, '')
+        row = None
+        if binding:
+            with auth.database() as db:
+                row = db.execute('SELECT * FROM oauth_states WHERE id_hash = ?', (digest(binding),)).fetchone()
+                db.execute('DELETE FROM oauth_states WHERE id_hash = ?', (digest(binding),))  # one-time use
+        if error:
+            return fail('google_denied')
+        if (not row or not code or row['expires_at'] <= iso(auth.now())
+                or not same_secret(row['state'], state)):
+            return fail('state')
+        try:
+            tokens = auth.google_exchange(code, row['code_verifier'], auth.redirect_uri(request), settings)
+            claims = verify_google_id_token(tokens.get('id_token'), settings.google_client_id, row['nonce'],
+                                            auth.now().timestamp())
+        except GoogleLoginError as problem:
+            return fail(problem.reason)
+        demo = auth.session_from_request(request) if request.cookies.get(settings.claim_cookie) == '1' else None
+        session_id, claimed = start_google_session(auth, request, claims, demo)
+        response = login_redirect('login=claimed' if claimed else 'login=google')
+        auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
+        auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
+        auth.clear_cookie(response, settings.claim_cookie, settings.oauth_cookie_path)
+        return response
+
+
+def add_account_routes(router, auth):
+    settings = auth.settings
+
+    @router.patch('/api/auth/profile')
+    def update_profile(body: ProfileUpdate, request: Request):
+        session = auth.require_session(request, csrf=True)
+        with auth.database() as db:
+            db.execute('UPDATE users SET display_name = ? WHERE id = ?', (body.display_name, session.user_id))
+        values = auth.session_cookie_values(request)
+        return JSONResponse(auth.profile(auth.lookup(values[0])), headers=NO_STORE)
+
+    @router.delete('/api/auth/account')
+    def delete_account(request: Request):
+        """PDPA Article 3/11 style deletion: account, sessions and design projects."""
+        session = auth.require_session(request, csrf=True)
+        with auth.database() as db:
+            auth.forget_user(db, session.user_id)
+        response = JSONResponse({'deleted': True}, headers=NO_STORE)
+        auth.clear_cookie(response, settings.session_cookie)
+        return response
+
+
+def create_auth_router(auth: AuthService) -> APIRouter:
+    router = APIRouter(tags=['authentication'])
+    rate_limiter = FixedWindowRateLimiter()
+    add_session_routes(router, auth, rate_limiter)
+    add_google_login_route(router, auth, rate_limiter)
+    add_google_callback_route(router, auth)
+    add_account_routes(router, auth)
+    return router

@@ -5,43 +5,25 @@ import { prepareForm, validateForm, serverErrors, clearErrors } from './form-val
 import { $, element, formatTime } from './dom.js';
 import { downloadMyData } from './export-data.js';
 
-const MEMBER_VIEWS = {
-  'my-projects': { icon: '▣', preview: '建立、編輯與刪除你的設計專案' },
-  account: { icon: '⚙', preview: '查詢、更正或刪除本站保存的個人資料' }
-};
-
 let menuGeneration = 0, profileForm = null;
 let page = null;  // { notify, currentView } from studio.js
 
-function menuButton(item) {
-  const button = element('button');
-  button.type = 'button';
-  button.dataset.view = item.cid;
-  button.dataset.preview = MEMBER_VIEWS[item.cid].preview;
-  const icon = element('span', '', MEMBER_VIEWS[item.cid].icon);
-  icon.setAttribute('aria-hidden', 'true');
-  button.append(icon, document.createTextNode(` ${item.name}`));
-  if (Number.isInteger(item.n)) button.append(element('small', '', String(item.n)));
-  if (page.currentView() === item.cid) button.setAttribute('aria-current', 'page');
-  return button;
-}
-
 async function refreshMenu() {
-  const nav = $('#member-navigation');
+  const count = $('#member-navigation [data-view="my-projects"] small');
   const generation = ++menuGeneration;
   if (authState().status !== 'signed-in') {
-    nav.replaceChildren();  // W07: empty until the visitor signs in
-    $('#member-caption').textContent = '登入後顯示';
+    count.hidden = true;
     return;
   }
-  $('#member-caption').textContent = '已登入';
   try {
     const data = await authJson('api/member/menu');
     if (generation !== menuGeneration) return;
     if (!Array.isArray(data?.items)) throw new Error('會員選單資料格式有誤。');
-    nav.replaceChildren(...data.items.filter(item => MEMBER_VIEWS[item.cid]).map(menuButton));
+    const projects = data.items.find(item => item.cid === 'my-projects');
+    count.hidden = !Number.isInteger(projects?.n);
+    count.textContent = String(projects?.n ?? '');
   } catch (error) {
-    if (generation === menuGeneration) nav.replaceChildren(element('p', 'nav-error', `會員選單載入失敗：${error.message}`));
+    if (generation === menuGeneration) count.hidden = true;
   }
 }
 
@@ -81,7 +63,43 @@ function renderAccount(state) {
   }));
   const input = $('#profile-display_name');
   if (document.activeElement !== input) input.value = user.name;
+  // 【停用】展示頁自我介紹
+  // // Only while 帳號與隱私 is open: the first read creates the showcase row, and other views never need it.
+  // if (page?.currentView() === 'account') void loadShowcaseProfile();
+  // 【停用結束】展示頁自我介紹
 }
+
+// 【停用】展示頁自我介紹：恢復時選取這段按 Ctrl+/（後端同名區塊也要恢復）
+// // 自我介紹 and the showcase address: edited here, shown on the showcase page.
+// async function loadShowcaseProfile() {
+//   try {
+//     const data = await authJson('api/showcases/me');
+//     if (document.activeElement !== $('#showcase-bio')) $('#showcase-bio').value = data.bio || '';
+//     if (document.activeElement !== $('#showcase-handle')) $('#showcase-handle').value = data.handle || '';
+//   } catch { /* the rest of the account page still works */ }
+// }
+
+// async function submitBio(event) {
+//   event.preventDefault();
+//   const form = event.target;
+//   const submit = form.querySelector('button[type=submit]');
+//   if (submit.disabled) return;
+//   $('#bio-result').textContent = '';
+//   if (!validateForm(form)) return;
+//   submit.disabled = true;
+//   try {
+//     const data = await authJson('api/showcases/me', { method: 'PATCH',
+//       body: { bio: $('#showcase-bio').value, handle: $('#showcase-handle').value.trim().toLowerCase() } });
+//     clearErrors(form);
+//     $('#showcase-handle').value = data.handle || '';
+//     $('#bio-result').textContent = data.handle ? `已儲存。展示頁網址：showcase.html?u=@${data.handle}` : '已儲存。';
+//     page.notify('自我介紹與網址已更新。');
+//   } catch (error) {
+//     serverErrors(form, error.errors);
+//     $('#bio-result').textContent = error.message;
+//   } finally { submit.disabled = false; }
+// }
+// 【停用結束】展示頁自我介紹
 
 async function submitProfile(event) {
   event.preventDefault();
@@ -134,6 +152,9 @@ export function setupMember(options) {
   profileForm = $('#profile-form');
   prepareForm(profileForm);
   profileForm.addEventListener('submit', submitProfile);
+  // 【停用】展示頁自我介紹
+  // prepareForm($('#bio-form'));
+  // $('#bio-form').addEventListener('submit', submitBio);
   $('#download-data').addEventListener('click', downloadData);
   $('#delete-account').addEventListener('click', () => {
     $('#delete-error').hidden = true;

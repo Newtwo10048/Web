@@ -131,8 +131,50 @@ def seed_demo_works(db):
             db.execute('INSERT OR IGNORE INTO work_decks VALUES (?)', (work_id,))
     db.executemany('''INSERT OR IGNORE INTO canvas_nodes (id, work_id, text, x, y, type)
         VALUES (?, 'demo-canvas-1', ?, ?, ?, ?)''', DEMO_NODES)
-    db.executemany("INSERT OR IGNORE INTO canvas_edges VALUES ('demo-canvas-1', ?, ?)", DEMO_EDGES)
+    db.executemany("INSERT OR IGNORE INTO canvas_edges (work_id, source_id, target_id) VALUES ('demo-canvas-1', ?, ?)",
+                   DEMO_EDGES)
     db.executemany('INSERT OR IGNORE INTO deck_cards VALUES (?, ?, ?)', DEMO_DECK_CARDS)
+
+
+def upgrade_canvas_tables(db):
+    """需求 24–26: node category, width, link, picture; edge labels. 需求 34: saved canvas versions."""
+    for table, column, definition in (('canvas_nodes', 'category', "TEXT NOT NULL DEFAULT ''"),
+                                      ('canvas_nodes', 'w', 'INTEGER'), ('canvas_nodes', 'link', "TEXT NOT NULL DEFAULT ''"),
+                                      ('canvas_nodes', 'image', 'TEXT'), ('canvas_edges', 'label', "TEXT NOT NULL DEFAULT ''")):
+        if column not in {row[1] for row in db.execute(f'PRAGMA table_info({table})')}:
+            db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+    db.execute('''CREATE TABLE IF NOT EXISTS canvas_snapshots (
+        id TEXT PRIMARY KEY,
+        work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        data_json TEXT NOT NULL)''')
+
+
+def upgrade_card_tables(db):
+    """需求 74、85: card picture, keywords and relations; 需求 78、82: card history and deck versions."""
+    card_columns = {row[1] for row in db.execute('PRAGMA table_info(work_cards)')}
+    for column, definition in (('image', "TEXT NOT NULL DEFAULT ''"), ('keywords_json', "TEXT NOT NULL DEFAULT '[]'"),
+                               ('relations_json', "TEXT NOT NULL DEFAULT '[]'")):
+        if column not in card_columns:
+            db.execute(f'ALTER TABLE work_cards ADD COLUMN {column} {definition}')
+    db.executescript('''
+        CREATE TABLE IF NOT EXISTS card_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            changed_at TEXT NOT NULL,
+            changes_json TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS card_history_by_card ON card_history(work_id, id);
+        CREATE TABLE IF NOT EXISTS deck_versions (
+            id TEXT PRIMARY KEY,
+            work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            cards_json TEXT NOT NULL
+        );
+    ''')
 
 
 def init_work_database(database_path):
@@ -143,6 +185,8 @@ def init_work_database(database_path):
         if 'project_id' not in work_columns:
             db.execute('ALTER TABLE works ADD COLUMN project_id TEXT')
         db.execute('CREATE INDEX IF NOT EXISTS works_by_project ON works(owner_key, project_id)')
+        upgrade_canvas_tables(db)
     migrate_card_table(database_path)
     with open_database(database_path) as db:
+        upgrade_card_tables(db)
         seed_demo_works(db)

@@ -9,13 +9,14 @@
   <link rel="stylesheet" href="css/studio.css">
   <link rel="stylesheet" href="css/account.css">
   <link rel="stylesheet" href="css/labs.css">
+  <link rel="stylesheet" href="css/mvp.css">
   <script type="module" src="js/studio.js"></script>
   <script type="module" src="js/account-menu.js"></script>
   <script defer src="js/theme.js"></script>
   <script defer src="js/browser-storage.js"></script>
   <script defer src="js/sidebar-resize.js"></script>
 </head>
-<body>
+<body class="studio-page">
   <a class="skip-link" href="#main">跳到主要內容</a>
 
   <!-- W04 page layout: full-width header, sidebar + main, full-width footer. -->
@@ -27,7 +28,11 @@
     </div>
     <div class="header-actions">
       <span class="demo-pill">示範資料</span>
+      <!-- 【停用】手機預覽（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
       <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
+      -->
+      <!-- 【停用結束】手機預覽 -->
       <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
       <div id="account-slot" class="account-slot" data-login-href="#auth" data-settings-href="#account"></div>
     </div>
@@ -35,21 +40,11 @@
 
 
   <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽" data-resizable-from="960">
-    <p class="nav-caption" id="nav-explore">探索專案 <small>不必登入</small></p>
-    <nav class="studio-nav" aria-labelledby="nav-explore">
-      <button type="button" data-view="overview" aria-current="page" data-preview="依類型統計所有公開專案，點分類看列表"><span aria-hidden="true">▤</span> 專案總覽</button>
-    </nav>
-    <nav id="category-nav" class="studio-nav sub-nav" aria-label="專案類型"></nav>
-    <nav class="studio-nav" aria-label="設計者">
-      <button type="button" data-view="designers" data-preview="瀏覽設計者的展示頁：他們自己選擇公開的專案與作品"><span aria-hidden="true">◎</span> 設計者展示頁</button>
-    </nav>
-
-    <p class="nav-caption" id="nav-member">會員功能 <small id="member-caption">登入後顯示</small></p>
-    <nav id="member-navigation" class="studio-nav" aria-labelledby="nav-member"></nav>
+    <p class="nav-caption" id="nav-global">總功能</p>
+    <nav id="member-navigation" class="studio-nav site-nav" data-site-nav="studio" aria-labelledby="nav-global"></nav>
 
     <p id="nav-preview" class="nav-preview"></p>
 
-    <a class="back-link" href="./">← 回到設計工具箱</a>
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
@@ -63,23 +58,60 @@
       <div class="section-heading"><div><p class="eyebrow">PROJECT OVERVIEW</p><h2 id="overview-title">專案總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
       <p id="overview-summary-status" role="status"></p>
       <div id="overview-cards" class="overview-cards"></div>
+      <nav id="category-nav" class="category-filters" aria-label="專案類型"></nav>
       <h3 id="overview-detail-title">全部專案</h3>
       <p id="overview-status" role="status"></p>
       <p class="form-hint">小螢幕可左右滑動下方表格，查看全部四個欄位。</p>
       <div id="overview-table" class="table-scroll" tabindex="0" role="region" aria-label="專案分類資料"></div>
     </section>
 
+    <!-- 【停用】設計者展示頁（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+    <!--
     <section id="designers-panel" aria-labelledby="designers-title" hidden>
       <div class="section-heading"><div><p class="eyebrow">EXPLORE · DESIGNERS</p><h2 id="designers-title">設計者展示頁</h2></div><button id="refresh-designers" class="secondary" type="button">↻ 重新載入</button></div>
       <p class="section-description">每位設計者自己決定公開哪些專案與作品；點進展示頁可以看到專案目前的階段與進度紀錄。示範登入的展示頁不會列在這裡。</p>
+      <div class="project-filters" role="search">
+        <label class="filter-search"><span class="visually-hidden">搜尋設計者</span><input id="designer-search" type="search" placeholder="搜尋設計者、介紹或專案名稱…" autocomplete="off"></label>
+        <label><span class="visually-hidden">類型</span><select id="designer-genre"><option value="">所有類型</option><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label>
+        <label class="check-row collab-only" id="designer-following-row" hidden><input id="designer-following" type="checkbox"> 只看我追蹤的</label>
+      </div>
       <p id="designers-status" role="status"></p>
       <div id="designer-list" class="designer-grid" aria-busy="false"></div>
     </section>
+    -->
+    <!-- 【停用結束】設計者展示頁 -->
 
     <section id="my-projects-panel" aria-labelledby="my-projects-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><a class="button-link" id="my-showcase-link" href="showcase.html?u=me">查看我的展示頁</a><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
-      <p class="section-description">專案預設不公開；按「設為公開」後，名稱、類型、進度與一句話介紹會出現在你的展示頁。簡介只有你看得到。</p>
+      <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><!-- 【停用】使用說明 <a class="button-link" href="help.html">使用說明</a> --><!-- 【停用】快速記點子 <a class="button-link" href="quick.html" title="手機上一個輸入框，直接存進專案">✎ 快速記點子</a> --><!-- 【停用】展示頁 <a class="button-link" id="my-showcase-link" href="showcase.html?u=me">查看我的展示頁</a> --><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
+      <!-- 需求 18: find a project by name or tag, stage and genre; sort; archived projects are one switch away. -->
+      <div class="project-filters" role="search">
+        <label class="filter-search"><span class="visually-hidden">搜尋專案</span><input id="project-search" type="search" placeholder="搜尋名稱、標籤或簡介…" autocomplete="off"></label>
+        <!-- 【停用】依階段篩選（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+        <!--
+        <label><span class="visually-hidden">階段</span><select id="project-filter-stage"><option value="">所有階段</option><option value="explore">探索</option><option value="iterate">迭代中</option><option value="release">發佈準備中</option><option value="done">已發佈</option></select></label>
+        -->
+        <!-- 【停用結束】依階段篩選 -->
+        <label><span class="visually-hidden">類型</span><select id="project-filter-genre"><option value="">所有類型</option><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label>
+        <label><span class="visually-hidden">排序</span><select id="project-sort"><option value="updated">最近更新</option><option value="created">最近建立</option><option value="name">名稱</option><option value="due">最近到期</option></select></label>
+        <label class="check-row"><input id="project-show-archived" type="checkbox"> 顯示封存 <span id="archived-count"></span></label>
+        <button type="button" class="secondary" id="open-trash">垃圾桶 <span id="trash-count"></span></button>
+      </div>
       <p id="my-projects-status" role="status"></p>
+      <!-- 需求 1–3: the first steps (can be closed), a sample project to learn from, and where you left off. -->
+      <section id="welcome-box" class="welcome-box" hidden aria-labelledby="welcome-title">
+        <div class="welcome-head"><h3 id="welcome-title">三步驟開始</h3><button type="button" class="link-button" id="close-welcome">不再顯示</button></div>
+        <ol id="welcome-steps" class="welcome-steps"></ol>
+        <p class="form-hint">不知道從哪裡下手？<button type="button" class="link-button" id="make-sample">用範例專案「星砂航線」開始</button>：有寫好的 GDD、任務、卡牌和一場試玩紀錄，可以照著改。</p>
+      </section>
+      <section id="resume-box" class="resume-box" hidden aria-labelledby="resume-title">
+        <h3 id="resume-title">繼續上次的專案</h3>
+        <div id="resume-body"></div>
+      </section>
+      <!-- 【停用】團隊：指派給我的任務（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
+      <section id="my-tasks" class="my-tasks collab-only" hidden aria-labelledby="my-tasks-title"><h3 id="my-tasks-title">指派給我的任務</h3><ul id="my-tasks-list"></ul><p class="form-hint">任務的「負責人」寫你的顯示名稱，就會出現在這裡。</p></section>
+      -->
+      <!-- 【停用結束】團隊：指派給我的任務 -->
       <div id="project-list" class="project-grid" aria-busy="false"></div>
     </section>
 
@@ -106,6 +138,12 @@
             <p class="status-pill">已登入</p>
             <h3 id="session-name"></h3>
             <dl id="session-facts" class="facts"></dl>
+            <!-- 需求 119: keep what the demo identity made by turning it into a Google account. -->
+            <div id="claim-box" class="claim-box" hidden>
+              <p><strong>想保留示範身分做的東西？</strong>用 Google 帳號登入，這個示範身分的專案、作品和展示頁會整個移到你的 Google 帳號。</p>
+              <a id="claim-link" class="primary button-link" href="api/auth/google/login?claim=1">轉成正式帳號（用 Google 登入）</a>
+              <p id="claim-hint" class="form-hint"></p>
+            </div>
             <div class="button-row"><button type="button" data-view="account">個人設定</button><button type="button" id="session-logout">登出</button></div>
           </div>
           <button class="text-button" type="button" data-toggle="privacy-short" aria-expanded="false" aria-controls="privacy-short">個資告知（個資法第 8 條）</button>
@@ -159,12 +197,24 @@
           </div>
         </article>
         <article class="lab-card" aria-labelledby="profile-title">
-          <h3 id="profile-title">更正顯示名稱（更正權）</h3>
+          <h3 id="profile-title">個人檔案（更正權）</h3>
           <form id="profile-form" class="stack-form">
             <label>顯示名稱<input id="profile-display_name" required maxlength="30" autocomplete="nickname"></label>
             <button class="primary" type="submit">儲存顯示名稱</button>
             <p id="profile-result" role="status"></p>
           </form>
+          <!-- 【停用】展示頁的自我介紹與網址（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+          <!-- The showcase's one public sentence and its address (edited here, shown on showcase.html). -->
+          <!--
+          <form id="bio-form" class="stack-form">
+            <label>自我介紹（最多 160 字，會公開在展示頁）<textarea id="showcase-bio" maxlength="160" rows="3" placeholder="例如：喜歡做兩人對戰的小型卡牌遊戲。請勿填寫個人聯絡資料。"></textarea></label>
+            <label>展示頁自訂網址（選填，3–20 個英文小寫、數字、_ 或 -）<span class="handle-field">showcase.html?u=@<input id="showcase-handle" maxlength="20" pattern="[a-z0-9_\-]{3,20}" autocomplete="off" placeholder="moon-studio"></span></label>
+            <button class="primary" type="submit">儲存自我介紹與網址</button>
+            <p id="bio-result" role="status"></p>
+            <p class="form-hint"><a href="showcase.html?u=me">看我的展示頁 ↗</a></p>
+          </form>
+          -->
+          <!-- 【停用結束】展示頁的自我介紹與網址 -->
           <h3 class="danger-title">刪除帳號與資料（刪除權）</h3>
           <p class="form-hint">會移除帳號、所有登入 Session、你的設計專案與展示頁，無法復原。</p>
           <button id="delete-account" class="danger" type="button">刪除我的帳號</button>
@@ -248,33 +298,68 @@
     <h2 id="project-dialog-title">建立設計專案</h2>
     <form id="project-form">
       <label>專案名稱<input id="project-name" required maxlength="60" autocomplete="off" placeholder="例如：星砂航線"></label>
-      <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><label>目前進度<select id="project-stage"><option value="idea">構想</option><option value="prototype">原型</option><option value="playtest">試玩測試</option><option value="production">製作</option><option value="done">完成</option></select></label></div>
+      <div class="form-row"><label>類型<select id="project-genre"><option value="card">卡牌遊戲</option><option value="board">桌上遊戲</option><option value="video">電子遊戲</option></select></label><!-- 【停用】階段 <label>目前階段<select id="project-stage"><option value="idea">探索</option><option value="prototype">原型迭代</option><option value="production">發佈準備中</option><option value="done">已發佈</option></select></label> --></div>
+      <!-- 【停用】簡介（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
       <label>簡介（選填，只有你看得到）<textarea id="project-summary" maxlength="300" rows="4" placeholder="核心玩法、目前卡關的地方…請勿填寫個人聯絡資料。"></textarea></label>
+      -->
+      <!-- 【停用結束】簡介 -->
+      <label>標籤（選填，用逗號分開，最多 5 個）<input id="project-tags" maxlength="80" autocomplete="off" placeholder="例如：TRPG、派對遊戲、實境解謎"></label>
+      <details class="project-facts">
+        <summary>遊戲資訊（選填）：人數、時間、平台</summary>
+        <label>人數<input id="project-players" maxlength="8" placeholder="例如：1~4" autocomplete="off"></label><input type="hidden" id="project-players_min"><input type="hidden" id="project-players_max">
+        <div class="form-row"><label>遊戲時長（分鐘）<input id="project-play_minutes" type="number" min="1" max="1440" inputmode="numeric"></label><!-- 【停用】建議年齡 <label>建議年齡（幾歲以上）<input id="project-age_min" type="number" min="0" max="99" inputmode="numeric"></label> --></div>
+        <div class="form-row"><label>平台<input id="project-platform" maxlength="40" placeholder="例如：實體桌遊、PC、Switch"></label><!-- 【停用】目標完成日 <label>目標完成日<input id="project-target_date" type="date"></label> --></div>
+      </details>
+      <label class="check-row" id="project-template-row"><input id="project-template" type="checkbox" checked> 用範本開始：依類型放入 GDD 提示和第一批任務</label>
+      <!-- 【停用】公開專案（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+      <!--
       <fieldset class="publish-fieldset">
         <legend>展示頁</legend>
         <label class="check-row"><input id="project-is_public" type="checkbox"> 公開在我的展示頁</label>
         <label>一句話介紹（公開，選填）<input id="project-tagline" maxlength="80" autocomplete="off" placeholder="例如：兩人對戰的航海卡牌遊戲"></label>
         <p class="form-hint">公開後，名稱、類型、進度、一句話介紹與階段日期會連同你的顯示名稱出現在展示頁；Google 登入的公開專案也會列入專案總覽。簡介、任務與 GDD 不會公開。</p>
       </fieldset>
+      -->
+      <!-- 【停用結束】公開專案 -->
       <p id="project-error" class="notice error" role="alert" hidden></p>
       <button class="primary full-width" type="submit">建立專案</button>
     </form>
   </dialog>
 
+  <!-- 需求 20: deleted projects wait 30 days in the trash. -->
+  <dialog id="trash-dialog" aria-labelledby="trash-title">
+    <div class="dialog-heading"><span class="eyebrow">TRASH</span><button class="close-button" type="button" data-close="trash-dialog" aria-label="關閉垃圾桶">×</button></div>
+    <h2 id="trash-title">垃圾桶</h2>
+    <p class="form-hint">刪除的專案會保留 30 天，可以連同任務、GDD、試玩紀錄、開發日誌和附件一起救回。</p>
+    <div id="trash-list" class="trash-list"></div>
+  </dialog>
+
   <dialog id="project-delete-dialog" aria-labelledby="project-delete-title">
     <h2 id="project-delete-title">刪除這個專案？</h2>
     <p id="project-delete-name"></p>
+    <p class="form-hint">想先留一份？<a id="project-delete-export" download>先下載整個專案（ZIP）</a></p>
     <p id="project-delete-error" class="notice error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" data-close="project-delete-dialog">取消</button><button type="button" class="danger" id="confirm-project-delete">確認刪除</button></div>
   </dialog>
 
+  <!-- 【停用】公開專案：一起公開作品、取消公開提醒（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
   <!-- 需求 114: publishing a project offers to publish its private canvases, cards and decks too. -->
+  <!--
   <dialog id="publish-works-dialog" aria-labelledby="publish-works-title">
     <h2 id="publish-works-title">要一起公開這個專案的作品嗎？</h2>
     <p id="publish-works-text"></p>
     <p id="publish-works-error" class="notice error" role="alert" hidden></p>
     <div class="dialog-actions"><button type="button" data-close="publish-works-dialog">先不要</button><button type="button" class="primary" id="confirm-publish-works">一起公開</button></div>
   </dialog>
+  <dialog id="private-works-dialog" aria-labelledby="private-works-title">
+    <h2 id="private-works-title">專案已取消公開</h2>
+    <p>以下作品仍設為公開，其他人仍然可以看到。</p>
+    <ul id="private-works-list"></ul>
+    <div class="dialog-actions"><a class="button-link" id="private-works-link">管理作品公開狀態</a><button type="button" data-close="private-works-dialog">關閉</button></div>
+  </dialog>
+  -->
+  <!-- 【停用結束】公開專案：一起公開作品、取消公開提醒 -->
 
   <dialog id="confirm-delete-dialog" aria-labelledby="confirm-delete-title">
     <h2 id="confirm-delete-title">刪除帳號與所有資料？</h2>

@@ -275,6 +275,36 @@ class GoogleOAuthTest(AuthTestCase):
         replay = self.callback(params)
         self.assertIn('login_error=state', replay.headers['location'])
 
+    def test_demo_identity_becomes_the_google_account_only_when_asked(self):
+        csrf = self.client.post('/s112321008/api/auth/demo-login', json=LOGIN).json()['csrf_token']
+        made = self.client.post('/s112321008/api/projects', headers={'X-CSRF-Token': csrf},
+                                json={'name': '示範專案', 'genre': 'card'})
+        self.assertEqual(made.status_code, 201, made.text)
+        response = self.client.get('/s112321008/api/auth/google/login', params={'claim': '1'}, follow_redirects=False)
+        self.assertTrue(any(c.startswith('s112321008_playground_claim=1') for c in response.headers.get_list('set-cookie')))
+        location = response.headers['location']
+        params = {key: values[0] for key, values in parse_qs(urlsplit(location).query).items()}
+        self.claims = {'iss': 'https://accounts.google.com', 'aud': self.settings.google_client_id, 'sub': '555',
+                       'email': 'student@example.com', 'email_verified': True, 'name': '測試同學',
+                       'nonce': params['nonce'], 'exp': int(time.time()) + 300}
+        done = self.callback(params)
+        self.assertIn('login=claimed', done.headers['location'])
+        me = self.client.get('/s112321008/api/auth/me').json()
+        self.assertEqual(me['provider'], 'google')
+        projects = self.client.get('/s112321008/api/member/projects').json()
+        names = [item['name'] for item in (projects.get('items') if isinstance(projects, dict) else projects)]
+        self.assertIn('示範專案', names)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM users WHERE provider = 'demo'")[0][0], 0)
+
+    def test_plain_google_login_does_not_take_demo_data(self):
+        csrf = self.client.post('/s112321008/api/auth/demo-login', json=LOGIN).json()['csrf_token']
+        self.client.post('/s112321008/api/projects', headers={'X-CSRF-Token': csrf}, json={'name': '示範專案', 'genre': 'card'})
+        params = self.start()
+        self.assertIn('login=google', self.callback(params).headers['location'])
+        projects = self.client.get('/s112321008/api/member/projects').json()
+        names = [item['name'] for item in (projects.get('items') if isinstance(projects, dict) else projects)]
+        self.assertNotIn('示範專案', names)
+
     def test_rejects_wrong_state_unverified_email_audience_nonce_and_denial(self):
         cases = [({'state': 'attacker-state'}, {}, 'state'), ({'state': '狀態'}, {}, 'state'),
                  ({}, {'email_verified': False}, 'email_unverified'),

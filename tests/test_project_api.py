@@ -67,6 +67,7 @@ class ProjectAPITest(unittest.TestCase):
                 self.assertEqual(response.json()['code'], 'rate_limited')
                 self.assertGreaterEqual(int(response.headers['Retry-After']), 1)
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_create_patch_delete_update_menu_and_overview(self):
         csrf = self.login()
         self.assertEqual(self.counts(), [6, 3, 2, 1])
@@ -106,12 +107,13 @@ class ProjectAPITest(unittest.TestCase):
                                          headers=csrf).status_code, 200)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}").status_code, 403)
         deleted = self.client.delete(f"/api/projects/{project['id']}", headers=csrf)
-        self.assertEqual(deleted.json(), {'id': project['id'], 'deleted': True})
+        self.assertEqual(deleted.json(), {'id': project['id'], 'deleted': True, 'in_trash': True, 'trash_days': 30})
         self.assertEqual(self.scalar('SELECT COUNT(*) FROM project_workspaces WHERE project_id = ?', (project['id'],)), 0)
         self.assertEqual(self.scalar('SELECT COUNT(*) FROM project_publications WHERE project_id = ?', (project['id'],)), 0)
         self.assertEqual(self.client.delete(f"/api/projects/{project['id']}", headers=csrf).status_code, 404)
         self.assertEqual(self.counts(), [6, 3, 2, 1])
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_only_the_owner_can_change_a_project_and_the_summary_stays_private(self):
         alice = self.login()
         project = self.create(alice, summary='只有我看得到的設計筆記').json()
@@ -168,6 +170,7 @@ class ProjectAPITest(unittest.TestCase):
         invalid = {**workspace, 'tasks': [{'id': 'task-2', 'title': 'bad', 'status': 'blocked'}]}
         self.assertEqual(self.client.put(path, json=invalid, headers=csrf).status_code, 422)
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_stages_switch_freely_with_history_and_stage_aware_tasks(self):
         csrf = self.login()
         project = self.create(csrf).json()
@@ -290,6 +293,7 @@ class ProjectAPITest(unittest.TestCase):
         self.assertEqual(refused.status_code, 409)
         self.assertIn(str(MAX_PROJECTS), refused.json()['detail'])
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_demo_projects_end_with_the_demo_identity(self):
         csrf = self.login()
         project = self.create(csrf, name='登出就消失', is_public=True).json()

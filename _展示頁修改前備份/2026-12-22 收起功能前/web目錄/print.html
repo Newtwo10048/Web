@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>PLAYGROUND — 列印設計文件</title>
+  <link rel="stylesheet" href="css/print.css">
+  <script type="module" src="js/print.js"></script>
+</head>
+<body>
+  <!-- 需求 40、41: the GDD (or a rule book) laid out for paper; the browser's 「列印」 can save it as PDF. -->
+  <div class="print-bar no-print">
+    <button type="button" id="print-now">列印／存成 PDF</button>
+    <label><input type="radio" name="mode" value="gdd"> 設計文件</label>
+    <label><input type="radio" name="mode" value="rulebook"> 規則書</label>
+    <label><input type="checkbox" id="with-cards" checked> 附上卡牌清單</label>
+    <a href="#" id="back-link">← 回工作區</a>
+  </div>
+  <main id="document" class="document"><p>正在載入…</p></main>
+</body>
+</html>

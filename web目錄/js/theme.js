@@ -33,3 +33,7 @@ themeButton.addEventListener('click', () => {
   applyTheme(next);
   try { localStorage.setItem(themeKey, next); } catch {}
 });
+// 另一個頁面（或內嵌的卡牌框）切換時跟著換。
+window.addEventListener('storage', event => {
+  if (event.key === themeKey && (event.newValue === 'dark' || event.newValue === 'light')) applyTheme(event.newValue);
+});

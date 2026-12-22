@@ -42,12 +42,31 @@ const { spawn } = require('node:child_process');
     page.on('pageerror', error => errors.push(error.message));
 
     await page.goto(`${base}/`);
+    // Sidebar labels get the rest of the row: an icon rule must never squeeze them to one character.
+    await page.locator('.site-nav .sidebar-item-label').first().waitFor();
+    const labelWidths = await page.locator('.site-nav .sidebar-item-label').evaluateAll(labels => labels.map(label => label.scrollWidth - label.clientWidth));
+    assert(labelWidths.every(cut => cut <= 1), `sidebar labels are not cut off (${labelWidths})`);
     await page.locator('.canvas-board .node').first().waitFor();
+    const globalItems = ['my-projects', 'my-showcase', 'canvas', 'decks', 'account'];
+    assert.deepEqual(await page.locator('[data-global-destination]').evaluateAll(items => items.map(item => item.dataset.globalDestination)), globalItems);
     assert.equal(await page.locator('#breadcrumb').innerText(), '靈感畫布');
     assert.equal(await page.locator('[data-page="forum"], .post, #sort, [data-canvas="share"]').count(), 0);
     assert.doesNotMatch(await page.locator('body').innerText(), /社群|論壇|發表文章|留言/);
+    const sidebarMetrics = await page.evaluate(() => {
+      const sidebar = document.querySelector('.sidebar');
+      const item = document.querySelector('.site-nav > a');
+      return {
+        width: sidebar.getBoundingClientRect().width,
+        configuredWidth: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w')),
+        itemHeight: item.getBoundingClientRect().height,
+      };
+    });
+    assert.equal(sidebarMetrics.width, sidebarMetrics.configuredWidth, 'toolbox sidebar follows the shared resizable width');
+    assert(sidebarMetrics.itemHeight >= 40 && sidebarMetrics.itemHeight <= 44,
+      'toolbox navigation rows stay within the shared compact height');
     await page.screenshot({ path: 'test-results/desktop.png', fullPage: true });
     check('Public design toolbox loads seeded works without removed forum features');
+    check('Toolbox sidebar follows the shared width and compact navigation sizing');
 
     await page.evaluate(() => localStorage.setItem('playground-v1', JSON.stringify({ posts: [{ id: 'old' }] })));
     await page.goto(`${base}/#forum`);
@@ -72,6 +91,7 @@ const { spawn } = require('node:child_process');
     await page.waitForFunction(() => location.search === '' && location.hash === '#canvas');
     await page.locator('#account-button').waitFor();
     await page.locator('#memberNavigation [data-page="decks"]').waitFor();
+    assert.deepEqual(await page.locator('[data-global-destination]').evaluateAll(items => items.map(item => item.dataset.globalDestination)), globalItems, 'toolbox navigation remains present after login');
     check('A visitor\'s 新建畫布 goes through the shared login and back to the open form');
 
     const suffix = Date.now();
@@ -91,14 +111,17 @@ const { spawn } = require('node:child_process');
     assert(projectId);
     await page.goto(`${base}/?project=${projectId}#canvas`);
     await page.locator('#dashboardCards .project-pick[aria-pressed="true"]').filter({ hasText: projectName }).waitFor();
-    assert.match(await page.locator('#scopeLabel').innerText(), new RegExp(`目前顯示：${projectName}`));
+    // The chosen project card says what is shown; no repeated 「目前顯示」 line, categories or public-example switch.
+    assert(await page.locator('#scopeLabel').isHidden());
+    assert(await page.locator('#rootNavigation').isHidden());
+    assert(await page.locator('#publicToggle').isHidden());
     await page.locator('#create-button').click();
     await page.locator('#board-form').waitFor();
     assert.equal(await page.locator('#board-form [name="project_id"]').inputValue(), projectId, 'new works start in the project being viewed');
     await page.locator('#board-form [name="name"]').fill(canvasName);
     await page.locator('#board-form button').click();
-    await page.locator('#board-name').waitFor();
-    await page.waitForFunction(name => document.querySelector('#board-name')?.value === name, canvasName);
+    await page.locator('.board-tab button.selected').filter({ hasText: canvasName }).waitFor();
+    assert.equal(await page.locator('#board-name, .canvas-title').count(), 0, 'the name shows once, in its tab');
     const canvasSaveFor = text => response => {
       const request = response.request();
       if (!response.url().includes('/canvas') || request.method() !== 'PUT') return false;
@@ -120,9 +143,15 @@ const { spawn } = require('node:child_process');
     // Deleting a node can be undone from the message at the bottom.
     const removable = await page.locator('.canvas-board .node').last().getAttribute('data-node-id');
     await page.locator('.canvas-board .node').last().locator('header').click();
+    // Like Canva, the selection bar floats inside the board frame, right above or below the chosen node.
+    const barBox = await page.locator('.canvas-frame > #node-bar').boundingBox();
+    const chosenBox = await page.locator('.canvas-board .node').last().boundingBox();
+    assert(Math.abs(barBox.y - (chosenBox.y + chosenBox.height)) < 24 || Math.abs(barBox.y + barBox.height - chosenBox.y) < 24,
+      'the selection bar sits next to the selected node');
+    assert(await page.locator('.canvas-toolbar [data-canvas="snapshot"]').isHidden(), 'rarer board actions wait in 「⋯ 更多」');
     const removed = page.waitForResponse(response => response.url().includes('/canvas') && response.request().method() === 'PUT'
       && !response.request().postDataJSON().nodes.some(node => node.id === removable));
-    await page.locator('[data-canvas="remove"]').click();
+    await page.locator('#node-bar [data-node-act="delete"]').click();
     await removed;
     const restoredNode = page.waitForResponse(response => response.url().includes('/canvas') && response.request().method() === 'PUT'
       && response.request().postDataJSON().nodes.some(node => node.id === removable));
@@ -134,7 +163,7 @@ const { spawn } = require('node:child_process');
     const savedCanvas = await nodeSave;
     assert((await savedCanvas.json()).nodes.some(node => node.text === noteText));
     await page.reload();
-    await page.waitForFunction(name => document.querySelector('#board-name')?.value === name, canvasName);
+    await page.locator('.board-tab button.selected').filter({ hasText: canvasName }).waitFor();
     const savedAfterReload = await page.evaluate(async ({ name, text }) => {
       const { items } = await fetch('api/works').then(response => response.json());
       const board = items.find(item => item.kind === 'canvas' && item.name === name);
@@ -153,6 +182,7 @@ const { spawn } = require('node:child_process');
     await page.locator('#card-form [name="type"]').fill('遺物');  // any type, not only the suggested ones
     await page.locator('#card-form [name="cost"]').fill('5');
     await page.locator('#card-form [name="effect"]').fill('抽兩張牌，\n然後棄一張。');
+    await page.locator('#card-form .cf-more > summary').click();
     await page.locator('#card-form [data-add-attribute="攻擊"]').click();
     await page.locator('#attr-rows .attr-row').last().locator('[name="attr-value"]').fill('3');
     await page.locator('#card-form [data-add-attribute=""]').click();

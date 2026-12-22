@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from course_api import EMAIL_PATTERN
+from access import CURRENT_USER
 from db import open_database
 
 STUDENT_NO = 's112321008'
@@ -96,6 +97,10 @@ class AuthSettings:
     @property
     def oauth_cookie(self):
         return f'{self.cookie_prefix}_oauth'
+
+    @property
+    def claim_cookie(self):
+        return f'{self.cookie_prefix}_claim'
 
     @property
     def oauth_cookie_path(self):
@@ -331,6 +336,26 @@ class AuthService:
             cleanup(db, owner)
         db.execute('DELETE FROM users WHERE id = ?', (user_id,))  # sessions cascade
 
+    def transfer_user(self, db, old_user_id, new_user_id):
+        """需求 119: move what a demo identity made to a real account, then forget the demo identity.
+
+        Every table that keys rows by owner_key or user_id follows the account; a row the real account already has
+        (for example its own showcase profile) wins, and the demo's copy is removed with the demo user.
+        """
+        old_key, new_key = self.owner_key(old_user_id), self.owner_key(new_user_id)
+        tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        moved = 0
+        for table in tables:
+            if table in ('users', 'sessions', 'oauth_states'):
+                continue
+            columns = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
+            if 'owner_key' in columns:
+                moved += db.execute(f'UPDATE OR IGNORE "{table}" SET owner_key = ? WHERE owner_key = ?', (new_key, old_key)).rowcount
+            if 'user_id' in columns:
+                moved += db.execute(f'UPDATE OR IGNORE "{table}" SET user_id = ? WHERE user_id = ?', (new_user_id, old_user_id)).rowcount
+        self.forget_user(db, old_user_id)
+        return moved
+
     def cleanup(self, db):
         now = iso(self.now())
         db.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
@@ -423,6 +448,7 @@ class AuthService:
             raise ApiProblem(401, '請先登入。', 'login_required')
         if csrf:
             self.require_csrf(request, session)
+        CURRENT_USER.set((session.user_id, session.display_name, self.owner_key(session.user_id), request.method))  # who did it (需求 105)
         return session
 
     def profile(self, session):
@@ -484,8 +510,12 @@ def login_redirect(query):
     return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
 
 
-def start_google_session(auth, request, claims):
-    """Find or create the account for verified Google claims and sign it in."""
+def start_google_session(auth, request, claims, demo=None):
+    """Find or create the account for verified Google claims and sign it in.
+
+    With `demo` (需求 119: 「轉成正式帳號」 from a demo session in this browser), what the demo identity made moves
+    to this account. Returns the new session ID and whether that happened.
+    """
     email = clean_text(claims['email'], 254)
     name = clean_text(claims.get('name'), 30) or clean_text(email.split('@')[0], 30) or 'Google 使用者'
     now = iso(auth.now())
@@ -495,10 +525,13 @@ def start_google_session(auth, request, claims):
         user_id = user['id'] if user else uuid4().hex
         if not user:
             db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (user_id, 'google', subject, name, now, now))
+        claimed = bool(demo and demo.provider == 'demo' and demo.user_id != user_id)
+        if claimed:
+            auth.transfer_user(db, demo.user_id, user_id)
         auth.drop_request_sessions(db, request)
         auth.cleanup(db)
         # Email and picture are kept only with this session and disappear at logout or expiry.
-        return auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture')))
+        return auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture'))), claimed
 
 
 def add_session_routes(router, auth, rate_limiter):
@@ -577,6 +610,10 @@ def add_google_login_route(router, auth, rate_limiter):
         })
         response = RedirectResponse(f'{GOOGLE_AUTH_URL}?{query}', status_code=302, headers=NO_STORE)
         auth.set_cookie(response, settings.oauth_cookie, binding, OAUTH_STATE_SECONDS, settings.oauth_cookie_path)
+        # 需求 119: 「轉成正式帳號」 — only asked for explicitly, and only from a demo session in this browser.
+        current = auth.session_from_request(request)
+        if request.query_params.get('claim') == '1' and current and current.provider == 'demo':
+            auth.set_cookie(response, settings.claim_cookie, '1', OAUTH_STATE_SECONDS, settings.oauth_cookie_path)
         return response
 
 
@@ -588,6 +625,7 @@ def add_google_callback_route(router, auth):
         def fail(reason):
             response = login_redirect(f'login_error={reason}')
             auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
+            auth.clear_cookie(response, settings.claim_cookie, settings.oauth_cookie_path)
             return response
 
         if not settings.google_enabled:
@@ -609,10 +647,12 @@ def add_google_callback_route(router, auth):
                                             auth.now().timestamp())
         except GoogleLoginError as problem:
             return fail(problem.reason)
-        session_id = start_google_session(auth, request, claims)
-        response = login_redirect('login=google')
+        demo = auth.session_from_request(request) if request.cookies.get(settings.claim_cookie) == '1' else None
+        session_id, claimed = start_google_session(auth, request, claims, demo)
+        response = login_redirect('login=claimed' if claimed else 'login=google')
         auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
         auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
+        auth.clear_cookie(response, settings.claim_cookie, settings.oauth_cookie_path)
         return response
 
 

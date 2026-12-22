@@ -11,7 +11,10 @@
   <link rel="stylesheet" href="css/w04.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/account.css">
+  <link rel="stylesheet" href="css/mvp.css">
 
+  <script src="js/site-nav.js" defer></script>
+  <script src="js/card-face.js" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/theme.js" defer></script>
   <script src="js/sidebar-resize.js" defer></script>
@@ -24,35 +27,27 @@
 
   <!-- ===== Header ===== -->
   <header class="topbar site-header">
-    <a class="brand" href="#canvas"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a>
-    <div class="breadcrumb">工具箱 <span>/</span> <b id="breadcrumb">靈感畫布</b></div>
+    <a class="brand" href="#decks"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a>
+    <div class="breadcrumb">工具箱 <span>/</span> <b id="breadcrumb">卡牌與牌組</b></div>
     <label class="search">
       <span>⌕</span>
-      <input id="search" placeholder="搜尋畫布、卡牌與牌組…" aria-label="搜尋內容">
+      <input id="search" placeholder="搜尋卡牌與牌組…" aria-label="搜尋內容">
       <kbd>/</kbd>
     </label>
     <span class="prototype">PROTOTYPE</span>
+    <!-- 【停用】手機預覽（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+    <!--
     <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
+    -->
+    <!-- 【停用結束】手機預覽 -->
     <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切換色彩模式">☾ 深色模式</button>
     <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
   </header>
 
   <!-- ===== Sidebar ===== -->
   <aside class="sidebar" aria-label="網站導覽" data-resizable-from="900">
-    <section class="root-navigation" aria-labelledby="rootNavigationHeading">
-      <h2 class="nav-label root-navigation-heading" id="rootNavigationHeading">Navigation</h2>
-      <p class="root-navigation-status" id="rootNavigationStatus" role="status">正在載入公開分類…</p>
-      <nav class="root-navigation-list" id="rootNavigation" aria-label="公開專案分類"></nav>
-    </section>
-
-    <section class="member-navigation" id="memberNavigation" aria-labelledby="memberNavigationHeading" hidden>
-      <h2 class="nav-label member-navigation-heading" id="memberNavigationHeading">設計工具</h2>
-      <nav class="member-navigation-list" aria-label="會員設計工具">
-        <button data-page="canvas" class="nav-item active"><span>⌘</span> 靈感畫布 <small>01</small></button>
-        <button data-page="decks" class="nav-item"><span>▱</span> 卡牌與牌組 <small>02</small></button>
-        <a class="nav-item" href="studio.html"><span>✎</span> 設計工作室 <small>↗</small></a>
-      </nav>
-    </section>
+    <p class="nav-caption" id="nav-global">總功能</p>
+    <nav class="site-nav" id="memberNavigation" data-site-nav="toolbox" aria-labelledby="nav-global"></nav>
   </aside>
 
   <!-- ===== Main ===== -->
@@ -75,15 +70,18 @@
       <div class="quick-grid dashboard-cards" id="dashboardCards" aria-busy="true">
         <p class="dashboard-status" id="dashboardStatus" role="status">正在載入…</p>
       </div>
+      <!-- The public categories already live in the studio (專案總覽); not repeated here. -->
+      <section class="root-navigation toolbox-categories" aria-labelledby="rootNavigationHeading" hidden>
+        <h2 class="visually-hidden" id="rootNavigationHeading">公開專案分類</h2>
+        <p class="root-navigation-status" id="rootNavigationStatus" role="status"></p>
+        <nav class="root-navigation-list" id="rootNavigation" aria-label="公開專案分類"></nav>
+      </section>
     </section>
 
     <section class="main-content">
       <div class="section-heading">
-        <div>
-          <span class="eyebrow muted" id="section-en">IDEA BOARD</span>
-          <h2 id="section-title">靈感畫布 <span>把遊戲想法，連成一個世界</span></h2>
-        </div>
-        <button class="outline" id="create-button">＋ 新建畫布</button>
+        <h2 id="section-title" class="visually-hidden">卡牌與牌組</h2>
+        <button class="outline" id="create-button">＋ 新建牌組</button>
       </div>
       <div class="filter-bar">
         <p class="scope-label" id="scopeLabel" role="status"></p>

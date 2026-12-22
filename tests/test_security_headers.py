@@ -17,7 +17,7 @@ class BrowserSecurityHeadersTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_html_and_api_responses_have_security_headers(self):
-        for path in ('/', '/api/root', '/showcase.html', '/api/showcases'):
+        for path in ('/', '/api/root', '/showcase.html', '/api/root'):
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 200)

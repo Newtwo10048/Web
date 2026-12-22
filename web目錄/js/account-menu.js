@@ -3,6 +3,8 @@
 import { authState, onAuthChange, refreshAuth, logout, safeAvatar, providerLabel } from './auth.js';
 import { element } from './dom.js';
 import { downloadMyData } from './export-data.js';
+import './preferences.js';
+import './search.js';
 
 const slot = document.querySelector('#account-slot');
 let dialog;
@@ -73,7 +75,12 @@ function demoWarning() {
   });
   const row = element('div', 'logout-download');
   row.append(download, result);
-  return [warning, row];
+  // 需求 119: or keep everything by turning the demo identity into a Google account.
+  const claim = element('a', 'secondary button-link', '改成轉成正式帳號（保留資料）');
+  claim.href = 'api/auth/google/login?claim=1';
+  const claimRow = element('p', 'form-hint');
+  claimRow.append(claim, document.createTextNode(' 用 Google 登入，這些東西會移到你的 Google 帳號，不會刪除。'));
+  return [warning, row, claimRow];
 }
 
 export function askLogout() {
@@ -151,16 +158,18 @@ function render(state) {
       : element('small', 'account-demo-note', '示範身分：登出後資料會刪除'));
   const studio = element('a', 'menu-item', '我的工作室');
   studio.href = 'studio.html#my-projects';
-  const showcase = element('a', 'menu-item', '我的展示頁');
-  showcase.href = 'showcase.html?u=me';
+  // 【停用】展示頁入口
+  // const showcase = element('a', 'menu-item', '我的展示頁');
+  // showcase.href = 'showcase.html?u=me';
+  // 【停用結束】展示頁入口
   const settings = element('a', 'menu-item', '個人設定');
   settings.href = slot.dataset.settingsHref || 'studio.html#account';
-  [studio, showcase, settings].forEach(link => link.addEventListener('click', () => setMenu(false)));
+  [studio, /* 【停用】 showcase, */ settings].forEach(link => link.addEventListener('click', () => setMenu(false)));
   const out = element('button', 'menu-item', '登出');
   out.type = 'button';
   out.id = 'logout-button';
   out.addEventListener('click', () => { setMenu(false); askLogout(); });
-  menu.append(info, studio, showcase, settings, out);
+  menu.append(info, studio, /* 【停用】 showcase, */ settings, out);
   slot.replaceChildren(button, menu);
 }
 

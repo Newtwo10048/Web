@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta name="robots" content="noindex">
+  <script src="js/theme-boot.js"></script>
+  <title>PLAYGROUND — 試玩回饋</title>
+  <link rel="stylesheet" href="css/studio.css">
+  <link rel="stylesheet" href="css/account.css">
+  <script type="module" src="js/feedback.js"></script>
+  <script defer src="js/theme.js"></script>
+</head>
+<body class="feedback-page">
+  <a class="skip-link" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-start">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
+      <span class="header-section">試玩回饋</span>
+    </div>
+    <div class="header-actions"><button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button></div>
+  </header>
+  <!-- 需求 90、111: players answer without logging in and without a name; only what they write is kept. -->
+  <main id="main" class="feedback-main">
+    <p id="feedback-status" class="notice" role="status">正在載入回饋表…</p>
+    <form id="feedback-form" class="feedback-form" hidden>
+      <h1 id="feedback-title">試玩回饋</h1>
+      <p class="section-description">謝謝你試玩！不用登入，回饋是匿名的：設計者只會看到你寫的內容，可能會挑幾則放在展示頁。請不要寫電話、Email 等個人資料。</p>
+      <label>你的回饋<textarea name="message" rows="7" maxlength="1000" required placeholder="喜歡的地方、哪裡卡住或看不懂、想對設計者說的話…"></textarea></label>
+      <label class="trap" aria-hidden="true">網站<input name="website" tabindex="-1" autocomplete="off"></label>
+      <p id="feedback-error" class="notice error" role="alert" hidden></p>
+      <button class="primary" type="submit">送出回饋</button>
+    </form>
+  </main>
+</body>
+</html>

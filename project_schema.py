@@ -2,9 +2,10 @@
 import json
 from uuid import uuid4
 
+from access import ensure_member_tables
 from db import now_iso, open_database
 from project_models import TaskInput
-from project_store import remove_files
+from project_store import purge_trash, remove_files
 
 # Demo rows so the W07 overview has data before anyone signs in. Owner 'seed' cannot sign in.
 SEEDS = [
@@ -117,6 +118,68 @@ DETAIL_TABLES = '''
         updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS project_playtests_by_project ON project_playtests(project_id, played_on);
+    -- Development log (需求 112): devlog_api.py. Public entries of public projects show on the showcase.
+    CREATE TABLE IF NOT EXISTS project_devlogs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        stage TEXT NOT NULL CHECK (stage IN ('idea', 'prototype', 'playtest', 'production', 'done')),
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+        text TEXT NOT NULL DEFAULT '' CHECK (length(text) <= 4000),
+        is_public INTEGER NOT NULL DEFAULT 0 CHECK (is_public IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS project_devlogs_by_project ON project_devlogs(project_id, created_at);
+    -- Project facts (需求 11–13、17): tags, players, time, age, platform, target date, archive, cover.
+    CREATE TABLE IF NOT EXISTS project_info (
+        project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        players_min INTEGER CHECK (players_min BETWEEN 1 AND 99),
+        players_max INTEGER CHECK (players_max BETWEEN 1 AND 99),
+        play_minutes INTEGER CHECK (play_minutes BETWEEN 1 AND 1440),
+        age_min INTEGER CHECK (age_min BETWEEN 0 AND 99),
+        platform TEXT NOT NULL DEFAULT '' CHECK (length(platform) <= 40),
+        target_date TEXT,
+        archived_at TEXT,
+        cover_file_id TEXT,
+        columns_json TEXT
+    );
+    -- 需求 39: earlier versions of the GDD / ideas page.
+    CREATE TABLE IF NOT EXISTS workspace_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        saved_at TEXT NOT NULL,
+        data_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS workspace_revisions_by_project ON workspace_revisions(project_id, id);
+    -- 需求 60: comments on tasks and what happened to them.
+    CREATE TABLE IF NOT EXISTS task_comments (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 1000),
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS task_comments_by_task ON task_comments(project_id, task_id, created_at);
+    CREATE TABLE IF NOT EXISTS task_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS task_events_by_task ON task_events(project_id, task_id, id);
+    -- Deleted projects wait here for 30 days (需求 20): a snapshot of every row, files kept on disk.
+    CREATE TABLE IF NOT EXISTS project_trash (
+        id TEXT PRIMARY KEY,
+        owner_key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        deleted_at TEXT NOT NULL,
+        data_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS project_trash_by_owner ON project_trash(owner_key, deleted_at);
 '''
 
 
@@ -147,9 +210,60 @@ def add_production_stage(db):
 def add_task_columns(db):
     task_columns = {row[1] for row in db.execute('PRAGMA table_info(project_tasks)')}
     for column, definition in (('description', "TEXT NOT NULL DEFAULT ''"), ('links_json', "TEXT NOT NULL DEFAULT '[]'"),
-                               ('playtest_id', 'TEXT')):
+                               ('playtest_id', 'TEXT'),
+                               ('playtest_decision', "TEXT NOT NULL DEFAULT ''"),
+                               ('issue_severity', "TEXT NOT NULL DEFAULT ''"),
+                               ('issue_frequency', "TEXT NOT NULL DEFAULT ''"),
+                               ('issue_reproduction', "TEXT NOT NULL DEFAULT ''"),
+                               # 需求 46、49–59: checklist, labels, priority, assignee, time, column, archive,
+                               # dependencies, repetition, order in the column, references.
+                               ('checklist_json', "TEXT NOT NULL DEFAULT '[]'"), ('labels_json', "TEXT NOT NULL DEFAULT '[]'"),
+                               ('priority', "TEXT NOT NULL DEFAULT ''"), ('assignee', "TEXT NOT NULL DEFAULT ''"),
+                               ('estimate_minutes', 'INTEGER'), ('spent_minutes', 'INTEGER'),
+                               ('column_id', "TEXT NOT NULL DEFAULT ''"), ('archived_at', 'TEXT'),
+                               ('blocked_by_json', "TEXT NOT NULL DEFAULT '[]'"), ('recurrence', "TEXT NOT NULL DEFAULT ''"),
+                               ('position', 'REAL'), ('refs_json', "TEXT NOT NULL DEFAULT '[]'")):
         if column not in task_columns:
             db.execute(f'ALTER TABLE project_tasks ADD COLUMN {column} {definition}')
+    if 'playtest_decision' not in task_columns:
+        rows = db.execute('''SELECT t.project_id, t.id, t.title, p.decisions FROM project_tasks t
+            JOIN project_playtests p ON p.project_id = t.project_id AND p.id = t.playtest_id''').fetchall()
+        for row in rows:
+            matches = [line.strip() for line in row['decisions'].splitlines() if line.strip()[:120] == row['title']]
+            if len(matches) == 1:
+                db.execute('UPDATE project_tasks SET playtest_decision = ? WHERE project_id = ? AND id = ?', (matches[0], row['project_id'], row['id']))
+
+
+def add_file_columns(db):
+    """需求 108、110: an asset can be shown on the public showcase, with a short note."""
+    file_columns = {row[1] for row in db.execute('PRAGMA table_info(project_files)')}
+    for column, definition in (('is_public', 'INTEGER NOT NULL DEFAULT 0'), ('note', "TEXT NOT NULL DEFAULT ''")):
+        if column not in file_columns:
+            db.execute(f'ALTER TABLE project_files ADD COLUMN {column} {definition}')
+
+
+def add_team_tables(db):
+    """需求 102–107: teammates, invite links, read-only share links, who is online, @mentions; who did what."""
+    ensure_member_tables(db)
+    db.execute('''CREATE TABLE IF NOT EXISTS project_mentions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL,
+        member_key TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        seen_at TEXT)''')
+    for table, column in (('task_events', 'actor'), ('task_comments', 'author_key')):
+        if column not in {row[1] for row in db.execute(f'PRAGMA table_info({table})')}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+
+
+def remove_orphan_task_notes(db):
+    # Comments and history of tasks that were deleted (and not brought back with 「復原」).
+    for table in ('task_comments', 'task_events'):
+        db.execute(f'''DELETE FROM {table} WHERE NOT EXISTS
+            (SELECT 1 FROM project_tasks t WHERE t.project_id = {table}.project_id AND t.id = {table}.task_id)''')
 
 
 def remove_orphan_files(db, uploads):
@@ -216,6 +330,10 @@ def init_project_database(database_path, uploads):
         add_production_stage(db)
         db.executescript(DETAIL_TABLES)
         add_task_columns(db)
+        add_file_columns(db)
+        add_team_tables(db)
         remove_orphan_files(db, uploads)
+        purge_trash(db, uploads)   # projects deleted more than 30 days ago (需求 20)
+        remove_orphan_task_notes(db)
         migrate_workspaces(db)
         seed_demo_projects(db)

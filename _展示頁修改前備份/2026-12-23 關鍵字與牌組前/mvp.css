@@ -1,0 +1,91 @@
+/* MVP 範圍：想法 → 做卡牌 → 試玩 → 轉成任務 → 完成一版。
+   下面的功能只是「收起入口」，程式、API 和資料都還在。
+   要恢復某一項：刪掉它那一行，存檔後重新整理網頁。
+   每一行結尾都要保留 { display: none !important; } */
+
+/* 專案工作區的分頁 */
+#tab-assets { display: none !important; }  /* 素材庫 */
+#tab-canvas { display: none !important; }  /* 靈感畫布 */
+#tab-devlog { display: none !important; }  /* 開發日誌 */
+#tab-team { display: none !important; }  /* 唯讀分享 */
+#tab-source { display: none !important; }  /* 版本控制／檔案與連結 */
+
+/* 其他地方通往上面功能的按鈕 */
+[data-today-action="canvas"] { display: none !important; }  /* 「今天」的靈感畫布按鈕 */
+[data-today-action="devlog"], [data-reminder="devlog"] { display: none !important; }  /* 寫開發日誌 */
+#finish-form label:has([name="devlog"]), #finish-form label:has([name="public"]) { display: none !important; }  /* 完成版本時的日誌選項 */
+[data-global-destination="canvas"] { display: none !important; }  /* 側欄的靈感畫布 */
+
+/* 展示頁的入口（側欄、帳號選單、我的專案、帳號頁） */
+[data-global-destination="my-showcase"], a[href="showcase.html?u=me"], #bio-form { display: none !important; }
+
+/* 輔助功能 */
+#export-menu { display: none !important; }  /* 匯出專案 */
+.preview-link { display: none !important; }  /* 手機預覽 */
+a[href="help.html"] { display: none !important; }  /* 使用說明 */
+a[href="quick.html"] { display: none !important; }  /* 快速記點子 */
+
+/* 看板任務：「編輯任務」只留 名稱、階段、到期日、描述、儲存（試玩問題的三個欄位也保留） */
+.task-edit-fields .checklist-editor { display: none !important; }  /* 檢查清單 */
+.task-edit-fields label:has([data-task-labels]) { display: none !important; }  /* 標籤 */
+.task-edit-fields label:has([data-task-priority]) { display: none !important; }  /* 優先順序 */
+.task-edit-fields label:has([data-task-recurrence]) { display: none !important; }  /* 重複 */
+.task-edit-fields label:has([data-task-estimate]), .task-edit-fields label:has([data-task-spent]) { display: none !important; }  /* 預估、已花時間 */
+.task-edit-fields .blockers-editor { display: none !important; }  /* 要先完成的任務 */
+.task-edit-fields .refs-editor, .ref-chip { display: none !important; }  /* 引用（含卡片上的引用標籤） */
+.task-edit-fields .task-links-editor { display: none !important; }  /* 參考網址 */
+.task-edit-fields .task-files-editor { display: none !important; }  /* 附件 */
+.task-edit-fields .task-activity { display: none !important; }  /* 留言與紀錄 */
+[data-archive-task] { display: none !important; }  /* 封存按鈕 */
+
+/* 不區分階段：探索／原型迭代／發佈只收起畫面，資料仍照常記錄 */
+#stage-nav, #today-phase, #stage-reminder { display: none !important; }  /* 側欄階段、總覽上的階段名、切換提醒 */
+[data-today-action="release"] { display: none !important; }  /* 進入發佈 */
+label:has(#project-stage), #project-filter-stage, .tag[class*="stage-"] { display: none !important; }  /* 建立專案、清單篩選、專案卡片 */
+label:has(#task-stage), label:has([data-task-stage]), #filter-stage, .task-meta-row .task-meta { display: none !important; }  /* 看板任務 */
+.progress-block:has(> #stage-names-form), figure:has(#chart-days) { display: none !important; }  /* 階段名稱設定、各階段天數 */
+
+/* 我的專案：拿掉多餘文字 */
+body[data-current-view="my-projects"] #demo-notice { display: none !important; }  /* 示範資料說明（總覽頁仍保留） */
+#my-projects-panel .section-heading .eyebrow { display: none !important; }
+#my-projects-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* 大標題只留給螢幕閱讀器 */
+#my-projects-panel .section-heading .button-row { margin-left: auto; }
+
+/* 不設定公開／不公開 */
+.tag.visibility, [data-toggle-public] { display: none !important; }
+.publish-fieldset { display: none !important; }
+
+/* 總覽：拿掉上方的「下一步」大卡片（完成版本改到「版本與進度」按） */
+.today-hero { display: none !important; }
+
+/* 版面調整（不是收起）：試玩與回饋改成單欄 */
+#panel-playtests:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) !important; max-width: 920px; }
+
+/* 卡牌表單：先不用卡牌關係與公開設定 */
+#card-form .attr-fieldset:has(#relation-rows), #card-form label:has(select[name="is_public"]), #pick-card-image { display: none !important; }
+
+/* 版本分頁：只留目前版本、完成按鈕和過去版本 */
+section:has(> #development-history-title), section:has(> #stats-title), section:has(> #milestones-title), #retro-block,
+#finish-form label:has([name="is_release"]), #finish-form label:has([name="known_issues"]) { display: none !important; }
+
+/* 專案資料：先不填簡介、建議年齡、目標完成日 */
+#info-form label:has([name="summary"]), #info-form label:has([name="age_min"]), #info-form label:has([name="target_date"]),
+#project-form label:has(#project-summary), #project-form label:has(#project-age_min), #project-form label:has(#project-target_date),
+.project-summary.is-empty { display: none !important; }
+
+/* GDD：預設四章（一句話概念、核心玩法、規則與系統、目標玩家）；「初步想法」「世界觀與故事」有寫過內容才顯示 */
+.gdd-section:is([data-key="idea"], [data-key="world"]):has(textarea:placeholder-shown):not(:focus-within),
+[data-section-status], [data-section-up], [data-section-down], [data-section-image],
+#add-rulebook, #open-revisions, #print-rulebook { display: none !important; }
+
+/* GDD：收起「→ 選取的文字轉成任務」 */
+.gdd-task { display: none !important; }
+
+/* 版本內容視窗：收起「下載此版本（JSON）」 */
+#version-detail a[download] { display: none !important; }
+
+/* 試玩與回饋：只留回饋連結和複製按鈕 */
+#renew-feedback-link, #google-form, #feedback-summary > .empty-note { display: none !important; }
+
+/* 看板：收起匯入任務、欄位設定、「待辦事項已儲存」橫幅 */
+#import-tasks, #edit-columns, #workspace-status[data-message="待辦事項已儲存。"] { display: none !important; }

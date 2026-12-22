@@ -36,6 +36,7 @@ class WorkAPITest(unittest.TestCase):
             'kind': 'canvas', 'name': '私人畫布', 'game': 'A', **values
         })
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_owner_private_and_public_canvas_visibility(self):
         alice = self.login()
         created = self.create(alice)
@@ -51,8 +52,9 @@ class WorkAPITest(unittest.TestCase):
         self.assertEqual(self.client.put(f'/api/works/{work_id}/canvas', json=canvas).status_code, 403)
         saved = self.client.put(f'/api/works/{work_id}/canvas', headers=alice, json=canvas)
         self.assertEqual(saved.status_code, 200, saved.text)
-        self.assertEqual(saved.json()['nodes'], canvas['nodes'])
-        self.assertEqual(saved.json()['edges'], canvas['edges'])
+        defaults = {'category': '', 'w': None, 'link': '', 'image': None}
+        self.assertEqual(saved.json()['nodes'], [{**node, **defaults} for node in canvas['nodes']])
+        self.assertEqual(saved.json()['edges'], [[*edge, ''] for edge in canvas['edges']])
         self.assertEqual(self.client.put(f'/api/works/{work_id}/canvas', headers=alice, json=canvas).status_code, 409)
 
         with TestClient(self.app, base_url='https://testserver') as anonymous:
@@ -70,7 +72,7 @@ class WorkAPITest(unittest.TestCase):
             visible = visitor.get(f'/api/works/{work_id}')
             self.assertEqual(visible.status_code, 200)
             self.assertFalse(visible.json()['is_owner'])
-            self.assertEqual(visible.json()['nodes'], canvas['nodes'])
+            self.assertEqual(visible.json()['nodes'], [{**node, **defaults} for node in canvas['nodes']])
 
         with closing(sqlite3.connect(self.db)) as db:
             db.execute('PRAGMA foreign_keys = ON')
@@ -127,6 +129,7 @@ class WorkAPITest(unittest.TestCase):
         })
         self.assertEqual(mismatch.status_code, 422)
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_private_work_data_is_removed_when_account_is_deleted(self):
         csrf = self.login()
         created = self.create(csrf)

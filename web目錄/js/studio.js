@@ -1,9 +1,11 @@
 import { onAuthChange } from './auth.js';
 import { setupCourse } from './course-progress.js';
-import { setupDesigners } from './designers.js';
+// 【停用】設計者展示頁
+// import { setupDesigners } from './designers.js';
 import { setupLoginView } from './login.js';
 import { setupMember } from './member.js';
 import { setupProjects } from './projects.js';
+import './site-nav.js';
 
 const $ = selector => document.querySelector(selector);
 let view = 'overview', toastTimer;
@@ -11,7 +13,8 @@ let view = 'overview', toastTimer;
 // One entry per view: which panel it shows and the breadcrumb label.
 const VIEWS = {
   overview: { panel: '#overview-panel', label: '專案總覽' },
-  designers: { panel: '#designers-panel', label: '設計者展示頁' },
+  // 【停用】設計者展示頁
+  // designers: { panel: '#designers-panel', label: '設計者展示頁' },
   'my-projects': { panel: '#my-projects-panel', label: '我的專案' },
   auth: { panel: '#auth-panel', label: '登入' },
   account: { panel: '#account-panel', label: '帳號與隱私' },
@@ -31,7 +34,7 @@ function setSidebar(open, restoreFocus = false) {
   $('#sidebar-backdrop').hidden = !open;
   $('#menu-toggle').setAttribute('aria-expanded', String(open));
   $('#menu-toggle').setAttribute('aria-label', open ? '關閉導覽' : '開啟導覽');
-  if (open) $('#sidebar [data-view]').focus();
+  if (open) ($('#sidebar [data-view][aria-current="page"]') || $('#sidebar [data-view]')).focus();
   else if (restoreFocus) $('#menu-toggle').focus();
 }
 
@@ -76,7 +79,10 @@ document.addEventListener('click', event => {
   else if (target.hasAttribute('data-create-project')) projects.openForm();
   else if (target.dataset.editProject) projects.openForm(target.dataset.editProject);
   else if (target.dataset.deleteProject) projects.askDelete(target.dataset.deleteProject);
-  else if (target.dataset.togglePublic) projects.togglePublic(target.dataset.togglePublic);
+  // 【停用】公開專案
+  // else if (target.dataset.togglePublic) projects.togglePublic(target.dataset.togglePublic);
+  else if (target.dataset.duplicateProject) projects.duplicate(target.dataset.duplicateProject);
+  else if (target.dataset.archiveProject) projects.archive(target.dataset.archiveProject);
   else if (target.dataset.close && !busy()) document.getElementById(target.dataset.close).close();
 });
 $('#menu-toggle').addEventListener('click', () => setSidebar($('#menu-toggle').getAttribute('aria-expanded') !== 'true', true));
@@ -104,7 +110,7 @@ window.addEventListener('hashchange', () => {
 
 const refreshCourse = setupCourse(setView);
 const loginView = setupLoginView({ notify, showView: setView });
-const designers = setupDesigners();
+// const designers = setupDesigners();  // 【停用】設計者展示頁
 const member = setupMember({ notify, currentView: () => view });
 const projects = setupProjects({
   notify, showView: setView, currentView: () => view,
@@ -112,7 +118,7 @@ const projects = setupProjects({
   onChange: () => { member.refreshMenu(); refreshCourse(); }
 });
 viewHooks.auth = loginView.show;
-viewHooks.designers = designers.show;
+// viewHooks.designers = designers.show;  // 【停用】設計者展示頁
 viewHooks.account = member.showAccount;
 viewHooks['my-projects'] = projects.show;
 

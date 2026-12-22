@@ -127,11 +127,13 @@ const { spawn } = require('node:child_process');
     assert.match(await page.locator('#login-message').innerText(), /state/);
     assert.equal(new URL(page.url()).search, '');
 
-    await page.goto(`${base}/preview.html`);
-    const previewOptions = await page.locator('#preview-page').innerText();
-    assert.doesNotMatch(previewOptions, /W08|W09|W10|Cookie/);
-    assert.match(previewOptions, /展示頁：我的展示頁/);
-    await page.waitForFunction(() => /專案工作區/.test(document.querySelector('#workspace-pages').textContent));
+    // 【停用】手機預覽
+    // await page.goto(`${base}/preview.html`);
+    // const previewOptions = await page.locator('#preview-page').innerText();
+    // assert.doesNotMatch(previewOptions, /W08|W09|W10|Cookie/);
+    // assert.match(previewOptions, /展示頁：我的展示頁/);
+    // await page.waitForFunction(() => /專案工作區/.test(document.querySelector('#workspace-pages').textContent));
+    // 【停用結束】手機預覽
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const view of ['overview', 'auth', 'account', 'my-projects']) {

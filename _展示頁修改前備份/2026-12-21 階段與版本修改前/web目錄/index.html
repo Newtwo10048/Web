@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f6f7f9">
+  <script src="js/theme-boot.js"></script>
+  <title>PLAYGROUND — 遊戲設計工具箱</title>
+
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/w04.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/account.css">
+
+  <script src="js/app.js" defer></script>
+  <script src="js/theme.js" defer></script>
+  <script src="js/sidebar-resize.js" defer></script>
+  <script type="module" src="js/account-menu.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要內容</a>
+
+  <!-- W04 page layout: full-width header (login on the right), sidebar + main, full-width footer. -->
+
+  <!-- ===== Header ===== -->
+  <header class="topbar site-header">
+    <a class="brand" href="#canvas"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a>
+    <div class="breadcrumb">工具箱 <span>/</span> <b id="breadcrumb">靈感畫布</b></div>
+    <label class="search">
+      <span>⌕</span>
+      <input id="search" placeholder="搜尋畫布、卡牌與牌組…" aria-label="搜尋內容">
+      <kbd>/</kbd>
+    </label>
+    <span class="prototype">PROTOTYPE</span>
+    <a class="preview-link" href="preview.html" target="_blank" rel="noopener" aria-label="手機版預覽（在新分頁開啟）"><span aria-hidden="true">▯</span><span class="preview-label">手機預覽</span></a>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切換色彩模式">☾ 深色模式</button>
+    <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
+  </header>
+
+  <!-- ===== Sidebar ===== -->
+  <aside class="sidebar" aria-label="網站導覽" data-resizable-from="900">
+    <section class="root-navigation" aria-labelledby="rootNavigationHeading">
+      <h2 class="nav-label root-navigation-heading" id="rootNavigationHeading">Navigation</h2>
+      <p class="root-navigation-status" id="rootNavigationStatus" role="status">正在載入公開分類…</p>
+      <nav class="root-navigation-list" id="rootNavigation" aria-label="公開專案分類"></nav>
+    </section>
+
+    <section class="member-navigation" id="memberNavigation" aria-labelledby="memberNavigationHeading" hidden>
+      <h2 class="nav-label member-navigation-heading" id="memberNavigationHeading">設計工具</h2>
+      <nav class="member-navigation-list" aria-label="會員設計工具">
+        <button data-page="canvas" class="nav-item active"><span>⌘</span> 靈感畫布 <small>01</small></button>
+        <button data-page="decks" class="nav-item"><span>▱</span> 卡牌與牌組 <small>02</small></button>
+        <a class="nav-item" href="studio.html"><span>✎</span> 設計工作室 <small>↗</small></a>
+      </nav>
+    </section>
+  </aside>
+
+  <!-- ===== Main ===== -->
+  <main id="main">
+    <h1 class="visually-hidden">PLAYGROUND 遊戲設計工具箱</h1>
+    <section class="root-detail" id="rootDetail" aria-live="polite" hidden>
+      <div class="root-detail-heading">
+        <h2 id="rootDetailTitle">公開專案</h2>
+        <p id="rootDetailStatus"></p>
+      </div>
+      <div id="rootDetailContent"></div>
+    </section>
+
+    <!-- Members: their projects (a card picks one); visitors: the public project categories. -->
+    <section class="overview-block" aria-labelledby="overviewTitle">
+      <div class="overview-heading">
+        <h2 id="overviewTitle">公開專案分類</h2>
+        <a id="manageProjects" class="overview-link" href="studio.html#my-projects" hidden>管理專案 ↗</a>
+      </div>
+      <div class="quick-grid dashboard-cards" id="dashboardCards" aria-busy="true">
+        <p class="dashboard-status" id="dashboardStatus" role="status">正在載入…</p>
+      </div>
+    </section>
+
+    <section class="main-content">
+      <div class="section-heading">
+        <div>
+          <span class="eyebrow muted" id="section-en">IDEA BOARD</span>
+          <h2 id="section-title">靈感畫布 <span>把遊戲想法，連成一個世界</span></h2>
+        </div>
+        <button class="outline" id="create-button">＋ 新建畫布</button>
+      </div>
+      <div class="filter-bar">
+        <p class="scope-label" id="scopeLabel" role="status"></p>
+        <label class="public-toggle" id="publicToggle" hidden><input type="checkbox" id="show-public"> 也顯示別人的公開範例<span id="publicCount"></span></label>
+      </div>
+      <div id="content"></div>
+    </section>
+  </main>
+
+  <!-- ===== Footer ===== -->
+  <footer class="page-footer site-footer">PLAYGROUND © 2026 · 輔助遊戲設計的工具箱。<span>SKETCH. BUILD. PLAYTEST.</span></footer>
+
+  <!-- ===== Modal & Toast ===== -->
+  <dialog id="modal">
+    <div class="modal-heading">
+      <h2 id="modal-title"></h2>
+      <button id="close-modal" class="icon-button" aria-label="關閉">×</button>
+    </div>
+    <div id="modal-body"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

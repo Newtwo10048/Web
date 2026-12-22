@@ -10,50 +10,79 @@
   <link rel="stylesheet" href="css/account.css">
   <link rel="stylesheet" href="css/labs.css">
   <link rel="stylesheet" href="css/showcase.css">
+  <link rel="stylesheet" href="css/mvp.css">
   <!-- showcase.js runs first: it points the header 「登入」 link back to this page. -->
+  <!-- 【停用】設計者展示頁（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+  <!--
   <script type="module" src="js/showcase.js"></script>
+  -->
+  <!-- 【停用結束】設計者展示頁 -->
+  <!-- 【停用】設計者展示頁（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+  <!--
   <script type="module" src="js/account-menu.js"></script>
+  -->
+  <!-- 【停用結束】設計者展示頁 -->
+  <!-- 【停用】設計者展示頁（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+  <!--
   <script defer src="js/theme.js"></script>
+  -->
+  <!-- 【停用結束】設計者展示頁 -->
+  <!-- 【停用】設計者展示頁（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+  <!--
+  <script defer src="js/sidebar-resize.js"></script>
+  -->
+  <!-- 【停用結束】設計者展示頁 -->
 </head>
 <body class="showcase-page">
+  <main id="main" style="max-width:32rem;margin:15vh auto;padding:0 1.5rem;font-family:sans-serif">
+    <h1>「設計者展示頁」目前停用</h1>
+    <p><a href="studio.html#my-projects">回到我的專案</a></p>
+  </main>
+<!-- 【停用】設計者展示頁（整頁）（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
+<!--
   <a class="skip-link" href="#main">跳到主要內容</a>
   <header class="site-header">
     <div class="header-start">
+      <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
       <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">pg</span><span class="brand-name">PLAYGROUND</span></a>
       <span class="header-section">設計者展示頁</span>
     </div>
     <div class="header-actions">
-      <a class="back-link" href="studio.html#designers">← 設計者列表</a>
+      <a class="back-link collab-only" href="studio.html#designers">← 設計者列表</a>
       <button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button>
       <div id="account-slot" class="account-slot" data-login-href="studio.html#auth" data-settings-href="studio.html#account"></div>
     </div>
   </header>
 
+  <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽" data-resizable-from="960">
+    <p class="nav-caption" id="nav-global">總功能</p>
+    <nav class="studio-nav site-nav" data-site-nav="showcase" aria-labelledby="nav-global"></nav>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
+
   <main id="main" class="showcase-main">
     <p class="breadcrumb"><a href="studio.html#designers">設計者展示頁</a><span aria-hidden="true"> / </span><b id="showcase-crumb">展示頁</b></p>
     <p id="showcase-status" class="notice" role="status" aria-live="polite">正在載入展示頁…</p>
+    <div id="showcase-banner" class="showcase-banner" hidden></div>
 
     <section id="showcase-profile" class="showcase-profile" aria-labelledby="showcase-name" hidden>
       <span id="showcase-avatar" class="showcase-avatar" aria-hidden="true"></span>
       <div class="showcase-identity">
-        <p class="eyebrow">DESIGNER SHOWCASE</p>
         <h1 id="showcase-name"></h1>
         <p id="showcase-stats" class="showcase-stats"></p>
         <p id="designer-bio" class="showcase-bio"></p>
-      </div>
-      <div id="owner-actions" class="owner-actions" hidden>
-        <a class="project-workspace-link" href="studio.html#my-projects">回工作室</a>
-        <button id="edit-bio" class="secondary" type="button">編輯自我介紹</button>
-        <a class="button-link" href="studio.html#account">更改顯示名稱</a>
+        <div class="profile-actions">
+-->
+          <!-- 自我介紹、網址與顯示名稱 are edited in 帳號與隱私 (studio.html#account). -->
+<!--
+          <div id="owner-actions" class="owner-actions" hidden>
+            <a class="project-workspace-link" href="studio.html#my-projects">回工作室</a>
+          </div>
+        </div>
       </div>
     </section>
     <p id="owner-notice" class="notice owner-notice" hidden></p>
 
-    <form id="bio-form" class="bio-form" hidden>
-      <label>自我介紹（最多 160 字，會公開在展示頁）<textarea id="showcase-bio" maxlength="160" rows="3" placeholder="例如：喜歡做兩人對戰的小型卡牌遊戲。請勿填寫個人聯絡資料。"></textarea></label>
-      <p id="bio-error" class="notice error" role="alert" hidden></p>
-      <div class="button-row"><button class="primary" type="submit">儲存自我介紹</button><button id="cancel-bio" type="button">取消</button></div>
-    </form>
 
     <div id="showcase-tabs" class="showcase-tabs" role="tablist" aria-label="展示頁內容" hidden>
       <button id="tab-overview" type="button" role="tab" aria-controls="panel-overview" aria-selected="true">總覽</button>
@@ -67,5 +96,7 @@
 
   <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>展示頁只顯示設計者自己公開的專案與作品</span></footer>
   <div id="toast" role="status" aria-live="polite"></div>
+-->
+<!-- 【停用結束】設計者展示頁（整頁） -->
 </body>
 </html>
