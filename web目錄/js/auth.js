@@ -1,12 +1,16 @@
+// 【說明】前端的登入狀態：記住「現在是誰」，並提供登入、登出、送請求的函式。
+// import { … } from：從 api.js 拿需要的函式。
 // The page's view of the login session.
 // The session ID itself stays in an HttpOnly cookie that JavaScript cannot read; the browser
 // attaches it to same-origin requests, and api/auth/me tells the page who is signed in.
 import { ApiError, fetchJson, setCsrfToken, csrfHeaders } from './api.js';
 
+// state 記住目前狀態：unknown（還不知道）、signed-in（已登入）、anonymous（訪客）。
 let state = { status: 'unknown', user: null };
 let pending = null;
 const listeners = new Set();
 
+// 【說明】登入狀態改變時：更新 state、記住 CSRF Token、通知所有正在等的畫面。
 function emit(next) {
   state = next;
   setCsrfToken(next.user?.csrf_token || '');
@@ -17,14 +21,18 @@ export function authState() {
   return state;
 }
 
+// 【說明】別的檔案用它登記：「登入狀態改變時，請執行我這個函式」。
 export function onAuthChange(listener) {
   listeners.add(listener);
   if (state.status !== 'unknown') listener(state);
   return () => listeners.delete(listener);
 }
 
+// 【說明】問後端「我是誰」（GET api/auth/me）。
 export function refreshAuth() {
+  // 已經在問了就共用同一個結果，不重複送請求。
   if (pending) return pending;
+  // (async () => { … })()：建立一個非同步函式，並且馬上執行。
   pending = (async () => {
     try {
       const user = await fetchJson('api/auth/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
@@ -40,7 +48,12 @@ export function refreshAuth() {
 }
 
 // Same-origin JSON request for auth/member APIs. Writes carry an X-CSRF-Token.
+// 【說明】需要登入的請求都用這個。它在 fetchJson 外面多加了 CSRF Token。
+// ({ method = 'GET', body, … } = {}) 是解構：從傳入的物件取出這幾個值，沒給就用預設值。
 export async function authJson(path, { method = 'GET', body, headers = {}, retry = true } = {}) {
+  // credentials: 'same-origin'：請求送到自己的網站時，帶上 Cookie。
+  // ...(條件 ? {} : 物件)：條件式地把內容展開進來。GET 不加 Token，其他都加。
+  // JSON.stringify：把 JS 物件轉成 JSON 文字，才能送出去。
   const options = {
     method, credentials: 'same-origin',
     headers: { Accept: 'application/json', ...(method === 'GET' ? {} : csrfHeaders()),
@@ -50,6 +63,7 @@ export async function authJson(path, { method = 'GET', body, headers = {}, retry
   try {
     return await fetchJson(path, options);
   } catch (error) {
+    // Token 過期時，重新取得 Token，再試一次（只試一次）。
     if (retry && error.code === 'csrf') {
       await refreshAuth();
       return authJson(path, { method, body, headers, retry: false });
@@ -59,6 +73,7 @@ export async function authJson(path, { method = 'GET', body, headers = {}, retry
   }
 }
 
+// 【說明】示範登入：送出帳密，再確認瀏覽器有沒有存到 Cookie。
 export async function demoLogin(email, password) {
   await fetchJson('api/auth/demo-login', {
     method: 'POST', credentials: 'same-origin',
@@ -73,6 +88,7 @@ export async function demoLogin(email, password) {
   return confirmed.user;
 }
 
+// 【說明】登出：後端刪除登入紀錄，前端把狀態改回訪客。
 export async function logout() {
   await authJson('api/auth/logout', { method: 'POST' });
   emit({ status: 'anonymous', user: null });
@@ -96,6 +112,7 @@ export function safeAvatar(value) {
   } catch { return ''; }
 }
 
+// 箭頭函式：user => … 等於 function (user) { return … }，只有一行時可以省略大括號和 return。
 export const providerLabel = user => user?.provider === 'google' ? 'Google 登入' : '示範登入';
 
 // After signing in, a page can ask to come back: studio.html?next=showcase.html%3Fu%3Dabc#auth.

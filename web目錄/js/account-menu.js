@@ -4,7 +4,8 @@ import { authState, onAuthChange, refreshAuth, logout, safeAvatar, providerLabel
 import { element } from './dom.js';
 import { downloadMyData } from './export-data.js';
 import './preferences.js';
-import './search.js';
+// 【停用】全站搜尋（含 Ctrl+K、/、N、? 快捷鍵）：恢復時取消下一行註解
+// import './search.js';
 
 const slot = document.querySelector('#account-slot');
 let dialog;

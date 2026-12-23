@@ -79,17 +79,21 @@ def _cookie_path(value):
     return path if re.fullmatch(r'[A-Za-z0-9/_.~-]+', path) else '/'
 
 
+# 【說明】登入相關的設定值。@dataclass 會自動產生 __init__，適合只用來裝資料的 class。
+# frozen=True 表示建立後不能修改。
 @dataclass(frozen=True)
 class AuthSettings:
     public_url: str = ''
     cookie_path: str = '/'
     cookie_secure: bool = True
+    # 登入有效時間：8 小時（換算成秒）。
     session_seconds: int = 8 * 60 * 60
     google_client_id: str = ''
     google_client_secret: str = field(default='', repr=False)
     demo_login: bool = True
     cookie_prefix: str = f'{STUDENT_NO}_{APP_ID}'
 
+    # @property：讓方法可以當成變數使用，寫 settings.session_cookie，不用加括號。
     @property
     def session_cookie(self):
         return f'{self.cookie_prefix}_session'
@@ -118,6 +122,7 @@ class AuthSettings:
         parts = urlsplit(self.public_url)
         return f'{parts.scheme}://{parts.netloc}'
 
+    # @classmethod：不用先建立物件就能呼叫，寫法是 AuthSettings.from_env()。這裡用來從 .env 讀設定。
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
@@ -145,6 +150,8 @@ class ApiProblem(Exception):
         self.status, self.detail, self.code, self.headers = status, detail, code, headers or {}
 
 
+# 【說明】限制請求次數：同一個來源，一分鐘內超過 limit 次就回 429。
+# 次數記在記憶體裡，所以伺服器重啟就會歸零。
 class FixedWindowRateLimiter:
     def __init__(self, window_seconds=60):
         self.window_seconds = window_seconds
@@ -307,6 +314,7 @@ def safe_picture(value):
     return None
 
 
+# 【說明】登入的核心：建立 Session、讀 Cookie、檢查 CSRF。其他檔案的 API 都會用到它。
 class AuthService:
     def __init__(self, database_path, settings, google_exchange=None, clock=None):
         self.path = Path(database_path)
@@ -324,6 +332,7 @@ class AuthService:
     def now(self):
         return self.clock()
 
+    # @staticmethod：放在 class 裡的普通函式，不需要 self。
     @staticmethod
     def owner_key(user_id):
         """Owner key for data saved while signed in, e.g. design projects (never the raw user ID)."""
@@ -365,6 +374,7 @@ class AuthService:
         for row in stale.fetchall():
             self.forget_user(db, row['id'])
 
+    # 從請求的 Cookie 標頭，找出我們網站的 Session Cookie。
     def session_cookie_values(self, request):
         """All values sent for our session cookie name. More than one means Cookie Tossing or a Path clash."""
         name = self.settings.session_cookie
@@ -375,6 +385,7 @@ class AuthService:
                 values.append(value.strip())
         return values
 
+    # 【說明】這個請求是誰送的？用 Cookie 裡的 Session ID 去查資料庫；沒登入就回傳 None。
     def session_from_request(self, request):
         cached = getattr(request.state, 'playground_session', _MISSING)
         if cached is not _MISSING:
@@ -387,6 +398,7 @@ class AuthService:
         request.state.playground_session = session
         return session
 
+    # 拿 Session ID 的雜湊去查 sessions 表，JOIN 是同時把 users 表的名稱一起查出來。
     def lookup(self, session_id):
         with self.database() as db:
             row = db.execute('''SELECT s.*, u.provider, u.display_name, u.created_at AS user_created_at,
@@ -394,6 +406,7 @@ class AuthService:
                              (digest(session_id),)).fetchone()
             if not row:
                 return None
+            # 過期就刪掉，當作沒登入。
             if row['expires_at'] <= iso(self.now()):
                 db.execute('DELETE FROM sessions WHERE id_hash = ?', (row['id_hash'],))
                 return None
@@ -401,6 +414,8 @@ class AuthService:
                        row['picture'], row['csrf_token'], row['created_at'], row['expires_at'],
                        row['user_created_at'], row['last_login_at'])
 
+    # 【說明】登入成功時呼叫。產生隨機的 Session ID，資料庫只存它的雜湊（digest），
+    # 就算資料庫外洩，別人也不能直接拿來登入。
     def create_session(self, db, user_id, email=None, picture=None):
         session_id = secrets.token_urlsafe(32)
         now = self.now()
@@ -415,6 +430,8 @@ class AuthService:
         for value in self.session_cookie_values(request):
             db.execute('DELETE FROM sessions WHERE id_hash = ?', (digest(value),))
 
+    # 【說明】把 Cookie 交給瀏覽器。
+    #   httponly：JavaScript 讀不到　secure：只在 HTTPS 傳送　samesite='Lax'：別的網站送 POST 時不會帶上
     def set_cookie(self, response, name, value, max_age, path=None):
         response.set_cookie(name, value, max_age=max_age, path=path or self.settings.cookie_path,
                             secure=self.settings.cookie_secure, httponly=True, samesite='Lax')
@@ -430,18 +447,23 @@ class AuthService:
             origins.add(self.settings.public_origin)
         return origins
 
+    # 檢查請求是從哪個網站送來的，不是我們自己的網站就回 403。
     def check_origin(self, request):
         origin = request.headers.get('origin')
         # Browsers send Origin with fetch/form POST, PATCH and DELETE; curl and TestClient may omit it.
         if origin is not None and origin not in self.allowed_origins(request):
             raise ApiProblem(403, '請求來源不符（Origin 檢查失敗）。若部署在反向代理後方，請在 .env 設定 PLAYGROUND_PUBLIC_URL。', 'origin')
 
+    # 【說明】防止 CSRF：前端要在標頭帶上 X-CSRF-Token，而且要和這次登入的 Token 一樣。
     def require_csrf(self, request, session):
         self.check_origin(request)
         token = request.headers.get('x-csrf-token', '')
         if not token or not same_secret(token, session.csrf_token):
             raise ApiProblem(403, 'CSRF 驗證失敗：缺少或不正確的 X-CSRF-Token，請重新整理頁面後再試。', 'csrf')
 
+    # 【說明】需要登入的 API 都會先經過這裡。
+    #   沒登入 → 401　Token 不對 → 403　都通過 → 回傳 session，裡面有 user_id
+    # csrf=False 是預設值：讀取資料不檢查 Token，寫入時才傳 csrf=True。
     def require_session(self, request, csrf=False):
         session = self.session_from_request(request)
         if not session:
@@ -451,6 +473,7 @@ class AuthService:
         CURRENT_USER.set((session.user_id, session.display_name, self.owner_key(session.user_id), request.method))  # who did it (需求 105)
         return session
 
+    # 回傳給前端的使用者資料。csrf_token 也從這裡給前端，前端只存在記憶體。
     def profile(self, session):
         return {
             'name': session.display_name, 'email': session.email, 'picture': session.picture,
@@ -464,11 +487,13 @@ class AuthService:
             return f'{self.settings.public_url}api/auth/google/callback'
         return str(request.url_for('google_callback'))
 
+# 【說明】示範登入可以送的欄位和格式。
 class DemoLogin(BaseModel):
     model_config = ConfigDict(extra='forbid')
     email: str = Field(max_length=254)
     password: str = Field(min_length=8, max_length=128)
 
+    # 檢查單一欄位。mode='before' 是在型別檢查之前先執行，這裡用來去掉前後空白。
     @field_validator('email', mode='before')
     @classmethod
     def trim_email(cls, value):
@@ -534,6 +559,7 @@ def start_google_session(auth, request, claims, demo=None):
         return auth.create_session(db, user_id, email=email, picture=safe_picture(claims.get('picture'))), claimed
 
 
+# 【說明】登入設定、我是誰、示範登入、登出。
 def add_session_routes(router, auth, rate_limiter):
     settings = auth.settings
 
@@ -544,6 +570,7 @@ def add_session_routes(router, auth, rate_limiter):
                                    'http_only': True, 'secure': settings.cookie_secure, 'same_site': 'Lax',
                                    'max_age': settings.session_seconds}}
 
+    # 【說明】每個頁面一打開都會問這個：「我是誰？」沒登入回 401，這是正常的。
     @router.get('/api/auth/me')
     def me(request: Request):
         session = auth.session_from_request(request)
@@ -554,6 +581,7 @@ def add_session_routes(router, auth, rate_limiter):
             auth.clear_cookie(response, settings.session_cookie)  # expired or unknown session ID
         return response
 
+    # 【說明】示範登入：不核對帳密，只檢查格式，然後建立一個隨機身分。
     @router.post('/api/auth/demo-login')
     def demo_login(body: DemoLogin, request: Request):
         """A simulated login that checks field formats but never stores the supplied email or password."""
@@ -566,13 +594,16 @@ def add_session_routes(router, auth, rate_limiter):
         with auth.database() as db:
             auth.drop_request_sessions(db, request)
             auth.cleanup(db)
+            # 新增使用者，再建立登入紀錄。
             db.execute('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)', (
                 user_id, 'demo', digest(f'demo:{uuid4()}'), f'示範玩家 {secrets.token_hex(2).upper()}', now, now))
             session_id = auth.create_session(db, user_id)
         response = JSONResponse(auth.profile(auth.lookup(session_id)), headers=NO_STORE)
+        # 把 Session ID 放進 Cookie，之後瀏覽器每次請求都會自動帶上。
         auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
         return response
 
+    # 【說明】登出：刪除資料庫的登入紀錄，並清掉瀏覽器的 Cookie。
     @router.post('/api/auth/logout')
     def logout(request: Request):
         session = auth.session_from_request(request)
@@ -588,6 +619,7 @@ def add_session_routes(router, auth, rate_limiter):
         return response
 
 
+# 【說明】Google 登入第 1 步：產生隨機的 state 和 nonce，再把瀏覽器轉到 Google 的登入頁。
 def add_google_login_route(router, auth, rate_limiter):
     settings = auth.settings
 
@@ -596,6 +628,7 @@ def add_google_login_route(router, auth, rate_limiter):
         rate_limiter.enforce(request, 'google-login', limit=10)
         if not settings.google_enabled:
             return login_redirect('login_error=google_not_configured')
+        # 一次產生三個隨機字串，分別放進三個變數。
         binding, state, nonce = (secrets.token_urlsafe(32) for _ in range(3))
         verifier = secrets.token_urlsafe(64)
         expires = iso(auth.now() + timedelta(seconds=OAUTH_STATE_SECONDS))
@@ -617,6 +650,7 @@ def add_google_login_route(router, auth, rate_limiter):
         return response
 
 
+# 【說明】Google 登入第 2 步：使用者在 Google 登入後，會帶著 code 和 state 回到這裡。
 def add_google_callback_route(router, auth):
     settings = auth.settings
 
@@ -638,9 +672,11 @@ def add_google_callback_route(router, auth):
                 db.execute('DELETE FROM oauth_states WHERE id_hash = ?', (digest(binding),))  # one-time use
         if error:
             return fail('google_denied')
+        # state 要和第 1 步存的一樣，不然可能是偽造的登入。
         if (not row or not code or row['expires_at'] <= iso(auth.now())
                 or not same_secret(row['state'], state)):
             return fail('state')
+        # 後端拿 code 和 Client Secret 向 Google 換身分資料，Client Secret 不會出現在前端。
         try:
             tokens = auth.google_exchange(code, row['code_verifier'], auth.redirect_uri(request), settings)
             claims = verify_google_id_token(tokens.get('id_token'), settings.google_client_id, row['nonce'],
@@ -667,6 +703,7 @@ def add_account_routes(router, auth):
         values = auth.session_cookie_values(request)
         return JSONResponse(auth.profile(auth.lookup(values[0])), headers=NO_STORE)
 
+    # 【說明】刪除帳號：連同專案、卡牌、登入紀錄一起刪除。
     @router.delete('/api/auth/account')
     def delete_account(request: Request):
         """PDPA Article 3/11 style deletion: account, sessions and design projects."""
@@ -678,6 +715,7 @@ def add_account_routes(router, auth):
         return response
 
 
+# 【說明】組裝：把上面各組 API 裝到同一個 router，交給 server.py。
 def create_auth_router(auth: AuthService) -> APIRouter:
     router = APIRouter(tags=['authentication'])
     rate_limiter = FixedWindowRateLimiter()

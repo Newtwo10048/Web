@@ -1,3 +1,6 @@
+# 【說明】server.py 是後端的入口。uvicorn 啟動時執行這個檔案，做四件事：
+#   1. 讀取 .env 設定  2. 建立 app（FastAPI）  3. 裝上各檔案的 API  4. 提供網頁檔案
+# import 是「拿別的檔案或套件的東西來用」：from 檔案 import 名稱。
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.exception_handlers import http_exception_handler
@@ -24,6 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 import html
 import sqlite3
 
+# __file__ 是這個檔案自己的位置，.parent 是它所在的資料夾，也就是專案根目錄。
 ROOT = Path(__file__).parent
 # Google client secret lives in .env, which .gitignore keeps out of git.
 # Tests point PLAYGROUND_ENV_FILE at an empty file so a personal .env cannot change their results.
@@ -74,6 +78,7 @@ FIELD_MESSAGES = {
 NOT_FOUND_PAGE = ROOT / 'web目錄' / 'not-found.html'
 
 
+# 【說明】決定哪些 IP 可以連進來；回傳 None 代表不限制（本機開發時）。
 def allowed_clients_from_env(env=None):
     """Addresses that may connect, or None for no limit (no public URL, or PLAYGROUND_PROXY_IPS=*)."""
     env = os.environ if env is None else env
@@ -85,19 +90,26 @@ def allowed_clients_from_env(env=None):
     return frozenset(LOOPBACK) | {address.strip() for address in proxies.split(',') if address.strip()}
 
 
+# 【說明】middleware（中介層）：每個請求進到 API 之前，都會先經過這裡。
+# 外層是一般的 def，負責記住 allowed_clients；裡面的 async def 才是每次請求真正執行的函式。
 def only_from(allowed_clients):
+    # async def 是非同步函式，裡面才可以用 await。call_next(request) 是「交給下一關處理」。
     async def check_client(request, call_next):
         # request.client is the TCP peer; uvicorn ignores X-Forwarded-For unless it comes from this computer.
         if not request.client or request.client.host not in allowed_clients:
             return JSONResponse({'detail': '請從課程網址開啟本站。', 'code': 'direct_access'}, status_code=403)
+        # await：等下一關處理完。等的時候，伺服器可以先去處理別人的請求。
         return await call_next(request)
     return check_client
 
 
+# 【說明】middleware：回應送出去之前，統一加上安全標頭（F12 → Headers → Response Headers 看得到）。
 async def browser_security_headers(request, call_next):
+    # 先讓 API 處理完、拿到回應，下面再加標頭。
     response = await call_next(request)
     # setdefault: a route may send a stricter policy (task attachments are served as sandboxed documents).
     response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    # nosniff：不讓瀏覽器亂猜檔案類型；X-Frame-Options：不讓別的網站把我們的頁面嵌進去。
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -107,6 +119,7 @@ async def browser_security_headers(request, call_next):
     return response
 
 
+# 【說明】格式檢查沒過時（422），把英文錯誤換成中文訊息，再回傳給前端。
 async def validation_error(request, exc):
     # Never reflect submitted input (especially passwords) in error responses.
     errors = {}
@@ -178,11 +191,14 @@ def add_showcase_page(app, path, auth):
         return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
 
 
+# 【說明】組裝整個後端。參數都有預設值 None，所以正式執行時不用傳；測試時可以傳入暫存資料庫。
 def create_app(database_path=None, settings=None, google_exchange=None, allowed_clients=None):
     # No /docs, /redoc or /openapi.json: the public site must not list every API to visitors.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    # A or B or C：從左到右，用第一個「有值」的。這裡依序是：傳進來的 → 環境變數 → 預設位置。
     path = Path(database_path or os.environ.get('PLAYGROUND_DB') or ROOT / 'data' / 'playground.sqlite3')
     auth = AuthService(path, settings or AuthSettings.from_env(), google_exchange=google_exchange)
+    # 下面兩行是裝上 middleware。
     if allowed_clients is not None:
         app.middleware('http')(only_from(allowed_clients))
     app.middleware('http')(browser_security_headers)
@@ -191,6 +207,7 @@ def create_app(database_path=None, settings=None, google_exchange=None, allowed_
     app.add_exception_handler(StarletteHTTPException, friendly_not_found_for(auth))
     app.state.database_path = path
 
+    # include_router：把每個檔案的 API 裝進來。漏掉一行，那個檔案的 API 就全部變成 404。
     app.include_router(create_auth_router(auth))
     app.include_router(create_project_router(path, auth))
     app.include_router(create_member_router(path, auth))
@@ -213,10 +230,12 @@ def create_app(database_path=None, settings=None, google_exchange=None, allowed_
     # add_showcase_page(app, path, auth)
     # 【停用結束】展示頁
     # API routes must come before the catch-all static mount.
+    # 上面的 API 都沒對到，才把網址當成「web目錄」裡的檔案，所以這行必須放在最後。
     app.mount("/", StaticFiles(directory=ROOT / "web目錄", html=True), name="site")
     return app
 
 
+# 真正建立 app。啟動指令 uvicorn server:app 的意思就是「server.py 裡面的 app」。
 app = create_app(allowed_clients=allowed_clients_from_env())
 # 需求 123–125: email reminders run beside the real server only (tests build their own app and send nothing).
 app.router.on_startup.append(lambda: start_reminder_thread(app.state.database_path))

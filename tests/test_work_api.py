@@ -83,6 +83,7 @@ class WorkAPITest(unittest.TestCase):
             db.commit()
             self.assertEqual(db.execute('SELECT COUNT(*) FROM canvas_nodes WHERE work_id = ?', (work_id,)).fetchone()[0], 0)
 
+    @unittest.skip('用到 2026-12-23 停用的功能；恢復功能後拿掉這行')
     def test_cards_decks_and_public_deck_privacy_rules(self):
         csrf = self.login()
         card = self.client.post('/api/works', headers=csrf, json={

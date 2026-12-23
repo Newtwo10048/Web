@@ -170,46 +170,53 @@ function closeModal(force=false){
  deckDraft=null;$('#modal').close();return true;
 }
 function navigate(next){page=PAGES.includes(next)?next:'decks';location.hash=page;render();}
+// 只有登入者看得到「我的專案」卡片；訪客不顯示公開內容。
 function renderRootNavigation(){
- const navigation=$('#rootNavigation'),status=$('#rootNavigationStatus');
- // Members get their own projects in the cards above the tools; visitors get the public categories.
- const cards=auth.status==='anonymous'||auth.status==='error'?$('#dashboardCards'):document.createElement('div');
- if(auth.status==='signed-in')renderProjectCards();
- else if(auth.status==='unknown'){$('#dashboardCards').textContent='正在載入…';$('#dashboardCards').setAttribute('aria-busy','true');}
- else{$('#overviewTitle').textContent='公開專案分類';$('#manageProjects').hidden=true;}
- navigation.replaceChildren();cards.replaceChildren();
- if(rootError){
-  status.textContent=`分類載入失敗：${rootError}`;
-  cards.textContent=`分類載入失敗：${rootError}`;
-  cards.setAttribute('aria-busy','false');
-  return;
- }
- if(!rootCategories.length){
-  status.textContent='正在載入公開分類…';
-  cards.textContent='正在載入公開專案分類…';
-  cards.setAttribute('aria-busy','true');
-  return;
- }
- cards.setAttribute('aria-busy','false');
- status.textContent='選擇分類，檢視公開專案';
- rootCategories.forEach(category=>{
-  const navButton=document.createElement('button');
-  navButton.type='button';navButton.className='nav-item root-nav-item';
-  navButton.dataset.rootCategory=category.cid;
-  navButton.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
-  const name=document.createElement('span');name.textContent=category.name;
-  const count=document.createElement('small');count.textContent=String(category.n);
-  navButton.append(name,count);navigation.append(navButton);
-
-  const card=document.createElement('button');
-  card.type='button';card.className='dashboard-card';
-  card.dataset.rootCategory=category.cid;
-  card.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
-  const title=document.createElement('strong');title.textContent=category.name;
-  const amount=document.createElement('span');amount.textContent=String(category.n);
-  card.append(title,amount);cards.append(card);
- });
+ const member=auth.status==='signed-in';
+ $('#dashboardCards').closest('.overview-block').hidden=!member;
+ if(member)renderProjectCards();
 }
+// 【停用】公開專案分類（studio.html#overview 仍保留 /api/root）
+// function renderRootNavigation(){
+//  const navigation=$('#rootNavigation'),status=$('#rootNavigationStatus');
+//  // Members get their own projects in the cards above the tools; visitors get the public categories.
+//  const cards=auth.status==='anonymous'||auth.status==='error'?$('#dashboardCards'):document.createElement('div');
+//  if(auth.status==='signed-in')renderProjectCards();
+//  else if(auth.status==='unknown'){$('#dashboardCards').textContent='正在載入…';$('#dashboardCards').setAttribute('aria-busy','true');}
+//  else{$('#overviewTitle').textContent='公開專案分類';$('#manageProjects').hidden=true;}
+//  navigation.replaceChildren();cards.replaceChildren();
+//  if(rootError){
+//   status.textContent=`分類載入失敗：${rootError}`;
+//   cards.textContent=`分類載入失敗：${rootError}`;
+//   cards.setAttribute('aria-busy','false');
+//   return;
+//  }
+//  if(!rootCategories.length){
+//   status.textContent='正在載入公開分類…';
+//   cards.textContent='正在載入公開專案分類…';
+//   cards.setAttribute('aria-busy','true');
+//   return;
+//  }
+//  cards.setAttribute('aria-busy','false');
+//  status.textContent='選擇分類，檢視公開專案';
+//  rootCategories.forEach(category=>{
+//   const navButton=document.createElement('button');
+//   navButton.type='button';navButton.className='nav-item root-nav-item';
+//   navButton.dataset.rootCategory=category.cid;
+//   navButton.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
+//   const name=document.createElement('span');name.textContent=category.name;
+//   const count=document.createElement('small');count.textContent=String(category.n);
+//   navButton.append(name,count);navigation.append(navButton);
+
+//   const card=document.createElement('button');
+//   card.type='button';card.className='dashboard-card';
+//   card.dataset.rootCategory=category.cid;
+//   card.setAttribute('aria-pressed',String(rootDetailState?.cid===category.cid));
+//   const title=document.createElement('strong');title.textContent=category.name;
+//   const amount=document.createElement('span');amount.textContent=String(category.n);
+//   card.append(title,amount);cards.append(card);
+//  });
+// }
 // 我的專案: one card per project with its canvas, card and deck counts; a card picks the project.
 function renderProjectCards(){
  const cards=$('#dashboardCards');
@@ -239,8 +246,7 @@ function renderProjectCards(){
 }
 function renderScope(){
  const member=auth.status==='signed-in';
- $('#scopeLabel').textContent=!member?'公開範例：登入後就能建立自己的卡牌和牌組。'
-  :'';
+ $('#scopeLabel').textContent='';  // 【停用】公開範例的說明
  const examples=member?[...state.boards,...state.cards,...state.decks].filter(item=>!item.is_owner).length:0;
  $('#publicToggle').hidden=true;
  $('#show-public').checked=showPublicWorks;
@@ -278,35 +284,36 @@ function renderRootDetail(){
  });
  table.append(body);container.append(table);
 }
-async function loadRootCategory(category){
- const current=++rootDetailGeneration;
- rootDetailState={cid:category.cid,name:category.name,status:'正在載入公開專案…'};
- renderRootNavigation();renderRootDetail();
- try{
-  const data=await apiJson(`api/root/co/${encodeURIComponent(category.cid)}`);
-  if(current!==rootDetailGeneration)return;
-  if(!Array.isArray(data?.items)||data.items.some(item=>!item||typeof item!=='object'||Array.isArray(item))){
-   throw new Error('分類資料格式有誤。');
-  }
-  rootDetailState.items=data.items;
-  rootDetailState.status=data.items.length?`${data.items.length} 個公開專案`:'此分類還沒有專案。';
- }catch(error){
-  if(current!==rootDetailGeneration)return;
-  rootDetailState.status=error.message;
- }
- renderRootNavigation();renderRootDetail();
-}
-async function loadRootCategories(){
- rootError='';renderRootNavigation();
- try{
-  const data=await apiJson('api/root');
-  if(!Array.isArray(data?.items)||data.items.some(item=>!item||!Number.isInteger(item.cid)||typeof item.name!=='string'||!Number.isFinite(item.n))){
-   throw new Error('公開分類資料格式有誤。');
-  }
-  rootCategories=data.items;
- }catch(error){rootError=error.message;}
- renderRootNavigation();
-}
+// 【停用】公開專案分類的載入
+// async function loadRootCategory(category){
+//  const current=++rootDetailGeneration;
+//  rootDetailState={cid:category.cid,name:category.name,status:'正在載入公開專案…'};
+//  renderRootNavigation();renderRootDetail();
+//  try{
+//   const data=await apiJson(`api/root/co/${encodeURIComponent(category.cid)}`);
+//   if(current!==rootDetailGeneration)return;
+//   if(!Array.isArray(data?.items)||data.items.some(item=>!item||typeof item!=='object'||Array.isArray(item))){
+//    throw new Error('分類資料格式有誤。');
+//   }
+//   rootDetailState.items=data.items;
+//   rootDetailState.status=data.items.length?`${data.items.length} 個公開專案`:'此分類還沒有專案。';
+//  }catch(error){
+//   if(current!==rootDetailGeneration)return;
+//   rootDetailState.status=error.message;
+//  }
+//  renderRootNavigation();renderRootDetail();
+// }
+// async function loadRootCategories(){
+//  rootError='';renderRootNavigation();
+//  try{
+//   const data=await apiJson('api/root');
+//   if(!Array.isArray(data?.items)||data.items.some(item=>!item||!Number.isInteger(item.cid)||typeof item.name!=='string'||!Number.isFinite(item.n))){
+//    throw new Error('公開分類資料格式有誤。');
+//   }
+//   rootCategories=data.items;
+//  }catch(error){rootError=error.message;}
+//  renderRootNavigation();
+// }
 function render(){
  const info={decks:['卡牌與牌組','＋ 新建牌組'],/* 【停用】 canvas:['靈感畫布','＋ 新建畫布'] */}[page];
  $('#breadcrumb').textContent=info[0];$('#section-title').textContent=info[0];$('#create-button').textContent=info[1];
@@ -375,6 +382,8 @@ async function searchData(){
 }
 function privacyField(work){return `<label>公開狀態<select name="is_public"><option value="false" ${work?.is_public?'':'selected'}>私人（只有作者可檢視）</option><option value="true" ${work?.is_public?'selected':''}>公開（所有人可檢視）</option></select></label>`;}
 function renderDecks(){
+ $('#create-button').hidden=auth.status==='anonymous';
+ if(auth.status==='anonymous'){$('#content').innerHTML=empty('登入後就能建立和查看自己的卡牌與牌組。<br><button type="button" class="primary" id="login-to-start">登入</button>');$('#login-to-start').onclick=()=>requireLogin();return;}
  if(!dataLoaded){$('#content').innerHTML=empty('正在從伺服器載入作品…');return;}
  if(loadError){$('#content').innerHTML=empty(`載入失敗：${esc(loadError)}`);return;}
  const member=auth.status==='signed-in';
@@ -471,9 +480,9 @@ function deckForm(id){
  if(!requireLogin())return;
  const d=state.decks.find(deck=>deck.id===id);
  if(id&&!canEdit(d))return toast('只有作品作者可以編輯此牌組。');
- openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${projectField(d?d.project_id||'':undefined)}${privacyField(d)}<button class="primary">${d?'儲存牌組設定':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div>${/* 【停用】說明、其他專案的卡 `<p class="deck-hint">直接輸入張數，或按 − ＋ 調整；改完按一次「儲存牌組卡牌」。</p><label class="public-toggle"><input type="checkbox" id="deck-show-public"> 也顯示其他專案的卡和別人的公開卡<span id="deck-public-count"></span></label>` */''}<div id="deck-cards"></div><div class="deck-save-bar"><p id="deck-summary" role="status"></p><div class="deck-save-actions"><button type="button" class="outline" id="deck-reset" disabled>還原</button><button type="button" class="primary" id="deck-save" disabled>儲存牌組卡牌</button></div></div><details class="deck-section" open><summary>牌組統計</summary><div id="deck-stats-box"></div></details>${/* 【停用】牌組版本、列印、CSV `<details class="deck-section"><summary>版本與比較</summary><div id="deck-versions"></div></details><div class="deck-exports"><button type="button" class="outline" id="deck-print">列印這副牌（print-and-play）</button><button type="button" class="outline" id="deck-csv">卡表 CSV（給 Screentop、Tabletop Simulator 的卡表工具）</button></div>` */''}`:''}`);
+ openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${projectField(d?d.project_id||'':undefined)}${/* 【停用】牌組公開狀態（後端 work_api.py 也要恢復） privacyField(d) */''}<button class="primary">${d?'儲存牌組設定':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div>${/* 【停用】說明、其他專案的卡 `<p class="deck-hint">直接輸入張數，或按 − ＋ 調整；改完按一次「儲存牌組卡牌」。</p><label class="public-toggle"><input type="checkbox" id="deck-show-public"> 也顯示其他專案的卡和別人的公開卡<span id="deck-public-count"></span></label>` */''}<div id="deck-cards"></div><div class="deck-save-bar"><p id="deck-summary" role="status"></p><div class="deck-save-actions"><button type="button" class="outline" id="deck-reset" disabled>還原</button><button type="button" class="primary" id="deck-save" disabled>儲存牌組卡牌</button></div></div><details class="deck-section" open><summary>牌組統計</summary><div id="deck-stats-box"></div></details>${/* 【停用】牌組版本、列印、CSV `<details class="deck-section"><summary>版本與比較</summary><div id="deck-versions"></div></details><div class="deck-exports"><button type="button" class="outline" id="deck-print">列印這副牌（print-and-play）</button><button type="button" class="outline" id="deck-csv">卡表 CSV（給 Screentop、Tabletop Simulator 的卡表工具）</button></div>` */''}`:''}`);
  $('#deck-form').onsubmit=async e=>{
-  e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const body={name:values.name.trim(),project_id:values.project_id||'',is_public:values.is_public==='true'};
+  e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const body={name:values.name.trim(),project_id:values.project_id||''/* 【停用】牌組公開狀態 ,is_public:values.is_public==='true' */};
   try{
    const saved=d?await apiJson(`api/works/${encodeURIComponent(d.id)}`,{method:'PATCH',body})
     :await apiJson('api/works',{method:'POST',body:{...body,kind:'deck'}});
@@ -1347,7 +1356,7 @@ document.addEventListener('keydown',e=>{
  // 【停用結束】靈感畫布的快捷鍵
 });
 window.addEventListener('hashchange',()=>{page=pageFromHash();render();});
-page=pageFromHash();render();loadWorks();loadRootCategories();
+page=pageFromHash();render();loadWorks();/* 【停用】公開專案分類 loadRootCategories(); */
 
 // 【停用】靈感畫布
 // // The canvas fills the screen: refit the board when the window changes size.

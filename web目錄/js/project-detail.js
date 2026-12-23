@@ -1,3 +1,7 @@
+// 【說明】專案工作區（project.html）的程式。檔案很長，但結構重複，照分頁看就好：
+//   設定與變數 → GDD → 看板 → 存檔 → 載入 → 試玩 → 回饋 → 版本 → 總覽
+// 函式名稱的規則：
+//   render… 把資料畫到畫面　　load… 向後端讀資料　　save… 存到後端　　addEventListener 等使用者操作
 // Project workspace: 「今天」 (where the project is and the one next step), ideas and GDD, kanban tasks, playtests,
 // versions, and three phases (js/phases.js) that switch freely from the left sidebar (no criteria, no reason). Text fields save
 // themselves; nothing on screen reports routine saves, only problems and conflicts.
@@ -10,7 +14,9 @@ import './site-nav.js';
 // import { renderLog } from './log-media.js';  // 【停用】開發日誌
 import { formatPlayers, parsePlayers } from './players.js';
 
+// $ 是自己取的簡寫：$('#task-form') 就是找出 id 為 task-form 的元素。
 const $ = selector => document.querySelector(selector);
+// 從網址 project.html?id=xxx 取出專案編號。|| '' 是「沒有就用空字串」。
 const projectId = new URLSearchParams(location.search).get('id') || '';
 const thisPage = `project.html?id=${encodeURIComponent(projectId)}`;
 // The header 「登入」 link comes back to this workspace after signing in.
@@ -60,6 +66,7 @@ const TOOL_PANELS = { /* 【停用】靈感畫布 canvas: 'canvas', */ decks: 'd
 // const MAX_FILE_BYTES = 5 * 1024 * 1024;  // 【停用】素材庫、任務附件
 // const MAX_LINKS = 10;  // 【停用】任務參考網址
 // Autosave for the GDD and repository forms: no save buttons, like a design tool.
+// 停止打字 800 毫秒（0.8 秒）後自動儲存。
 const AUTOSAVE_DELAY = 800;
 const GDD_FIELDS = ['premise', 'world', 'gameplay', 'mechanics', 'audience'];
 // 【停用】版本控制
@@ -71,6 +78,7 @@ let workspaceSaving = false;
 let workspaceConflict = false;  // another tab saved first: autosave waits for the person to choose
 let autosaveErrorShown = false;
 
+// 【說明】在頁面上方顯示訊息；isError = true 時用錯誤樣式。
 function setStatus(message, isError = false) {
   const status = $('#workspace-status');
   status.textContent = message;
@@ -88,7 +96,9 @@ function showLoginPrompt() {
   status.hidden = false;
 }
 
+// 【說明】切換分頁：只是把其他分頁 hidden，並沒有換頁。
 function setTab(tab, focus = false, updateHash = true) {
+  // querySelectorAll 找出全部符合的元素，[...] 把它們放進陣列。
   const tabs = [...document.querySelectorAll('[role=tab]')];
   if (!tabs.some(button => button.dataset.panel === tab)) return;
   tabs.forEach(button => {
@@ -114,6 +124,7 @@ function setTab(tab, focus = false, updateHash = true) {
 
 // The canvas and the cards & decks run in a frame (index.html?embed=1), filtered to this project, so the
 // tools work inside the workspace without a page change. The frame is made the first time it is shown.
+// 【說明】「卡牌與牌組」分頁：第一次打開時，才用 iframe 把 index.html 嵌進來。
 function openTool(tab) {
   const panel = $(`#panel-${tab}`);
   if (!panel || panel.querySelector('iframe') || !projectId) return;
@@ -124,6 +135,7 @@ function openTool(tab) {
   panel.append(frame);
 }
 
+// 【說明】把 GDD 表單上的內容收集成一個物件，準備送給後端。
 function formContent() {
   const ideas = $('#ideas-form');
   // const source = new FormData($('#source-form'));  // 【停用】版本控制
@@ -869,16 +881,19 @@ function renderBoardToolbar() {
     button.setAttribute('aria-pressed', String(button.dataset.boardView === boardFilters.view)));
 }
 
+// 【說明】重畫看板。先清空，再依照 tasks 陣列，一欄一欄、一張一張畫出來。
 function renderTasks() {
   const board = $('#kanban-board');
   board.replaceChildren();
   renderBoardToolbar();
   board.dataset.view = boardFilters.view;
   board.style.setProperty('--columns', String(boardColumns().length));
+  // filter：留下符合條件的任務，原本的陣列不會改變。
   const shown = tasks.filter(taskMatches);
   if (boardFilters.view === 'calendar') renderCalendar(board, shown);
   else if (boardFilters.view === 'timeline') renderTimeline(board, shown);
   else {
+    // for…of：依序處理每一欄（待辦、進行中、已完成）。
     for (const column of boardColumns()) {
       const columnTasks = orderedTasks(shown.filter(task => columnOf(task) === column));
       const section = element('section', 'kanban-column');
@@ -893,6 +908,7 @@ function renderTasks() {
       list.dataset.status = column.status;
       list.dataset.column = column.id;
       if (!columnTasks.length) list.append(element('p', 'kanban-empty', '拖曳待辦至此，或使用卡片按鈕移動。'));
+      // forEach：每個任務都做一張卡片，加到這一欄。
       columnTasks.forEach(task => list.append(taskCard(task)));
       section.append(heading, list);
       board.append(section);
@@ -1126,12 +1142,16 @@ function showWorkspaceConflict() {
   showSaveHints();
 }
 
+// 【說明】新增、修改、刪除任務都經過這裡。path 是網址，method 是 POST／PATCH／DELETE，body 是要送的資料。
 async function saveTask(path, method, body, { quiet = false } = {}) {
   if (workflowBusy) return false;
+  // 先鎖住按鈕，避免連按兩次。
   setWorkflowBusy(true);
   try {
+    // 送出請求。{ ...body, updated_at } 是把 body 展開，再加上「我看到的版本時間」。
     const result = await authJson(path, { method, body: { ...body, updated_at: workflow.updated_at } });
     workflow.updated_at = result.updated_at;
+    // 後端成功後，才更新前端的 tasks 陣列。push 是加到最後；map 是只換掉改過的那一筆。
     if (method === 'POST') tasks.push(result.task);
     else if (method === 'PATCH') tasks = tasks.map(task => task.id === result.task.id ? result.task : task);
     if (result.next_task) {
@@ -1140,30 +1160,36 @@ async function saveTask(path, method, body, { quiet = false } = {}) {
       showToast(`下一次「${result.next_task.title}」已排在 ${result.next_task.due_date}。`);
     }
     else tasks = tasks.filter(task => task.id !== result.id);
+    // 重畫看板，不用重新整理網頁。
     renderTasks();
     setStatus(quiet ? '' : '待辦事項已儲存。');
     return true;
   } catch (error) {
+    // 409：別的分頁先改了，載入最新內容；其他錯誤就顯示訊息。
     if (error.status === 409) await recoverWorkflowConflict();
     else setStatus(`待辦事項儲存失敗：${error.message}`, true);
     return false;
   } finally {
+    // finally 裡的程式不管成功或失敗都會執行，所以按鈕一定會解鎖。
     setWorkflowBusy(false);
     renderTasks();
   }
 }
 
+// 【說明】每打一個字就取消上一次計時、重新計時，停下來才會真的儲存。這種做法叫 debounce。
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   showSaveHints();
   if (!workspaceConflict) autosaveTimer = setTimeout(() => { void autosave(); }, AUTOSAVE_DELAY);
 }
 
+// 【說明】自動儲存 GDD：PUT api/projects/{id}/workspace。
 async function autosave() {
   clearTimeout(autosaveTimer);
   if (!workspace || workspaceSaving || workspaceConflict) return;  // a running save checks again when it ends
   const { content } = contentToSave();
   const snapshot = JSON.stringify(content);
+  // 內容跟上次儲存的一樣，就不送請求。
   if (snapshot === savedSnapshot) {
     showSaveHints();
     return;
@@ -1172,6 +1198,7 @@ async function autosave() {
   showSaveHints();
   let saved = false;
   try {
+    // encodeURIComponent：把特殊字元轉成網址可以用的形式。
     workspace = await authJson(`api/projects/${encodeURIComponent(projectId)}/workspace`, {
       method: 'PUT', body: { ...content, updated_at: workspace.updated_at }
     });
@@ -1418,6 +1445,7 @@ function taskId() {
   return globalThis.crypto?.randomUUID?.() || `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// 在 GDD 表單打字（input）就開始計時；離開欄位（change）就馬上儲存。
 for (const form of [$('#ideas-form') /* 【停用】版本控制 , $('#source-form') */]) {
   form.addEventListener('input', scheduleAutosave);
   form.addEventListener('change', () => { void autosave(); });  // leaving a field saves right away
@@ -1439,7 +1467,9 @@ $('#workspace-status').addEventListener('click', event => {
   else if (event.target.closest('[data-keep-workspace]')) void keepThisWorkspace();
 });
 
+// 【說明】按「新增待辦」。addEventListener(事件, 函式)：事件發生時執行這個函式。
 $('#task-form').addEventListener('submit', async event => {
+  // 阻止表單原本的動作（重新整理頁面），改成自己送請求。
   event.preventDefault();
   const input = $('#task-title');
   const title = input.value.trim();
@@ -1447,6 +1477,7 @@ $('#task-form').addEventListener('submit', async event => {
     setStatus(tasks.length >= 100 ? '一個專案最多可建立 100 個待辦事項。' : '請輸入待辦內容。', true);
     return;
   }
+  // 物件裡只寫 title，等於 title: title。
   const saved = await saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks`, 'POST', {
     id: taskId(), title, stage: workflow.stage /* 【停用】$('#task-stage').value */, due_date: $('#task-due-date').value || null
   });
@@ -1456,6 +1487,7 @@ $('#task-form').addEventListener('submit', async event => {
 const taskPath = id => `api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(id)}`;
 
 // Everything in a task's editor, as the API wants it (null when a link is not a web address).
+// 【說明】把任務編輯欄位的內容收集成物件。
 function collectTask(card, id) {
   // 【停用】參考網址、時間
   // const links = collectLinks(card);
@@ -1488,7 +1520,9 @@ function collectTask(card, id) {
   };
 }
 
+// 【說明】把任務移到另一欄（按「進行中 →」或拖曳都會到這裡）。
 async function moveToColumn(taskIdValue, columnId, position) {
+  // find：找出第一個符合條件的，找不到就是 undefined。
   const task = tasks.find(item => item.id === taskIdValue);
   const column = boardColumns().find(item => item.id === columnId);
   if (!task || !column) return;
@@ -1497,6 +1531,7 @@ async function moveToColumn(taskIdValue, columnId, position) {
       && !confirm(`「${task.title}」還在等：${blockers.map(item => item.title).join('、')}。確定要移到「${column.title}」嗎？`)) return;
   const body = { status: column.status, column_id: column.id };
   if (position !== undefined) body.position = position;
+  // 送出 PATCH，只包含 status 和 column_id。
   const saved = await saveTask(taskPath(task.id), 'PATCH', body, { quiet: true });
   if (saved && column.limit) {
     const count = tasks.filter(item => !item.archived && columnOf(item) === column).length;
@@ -1504,9 +1539,12 @@ async function moveToColumn(taskIdValue, columnId, position) {
   }
 }
 
+// 【說明】看板上所有按鈕的點擊都在這裡處理（事件委派）。
+// 卡片是後來才產生的，所以監聽放在外層的看板，不用每張卡片各綁一次。
 $('#kanban-board').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || workflowBusy) return;
+  // dataset：按鈕身上 data- 開頭的屬性，例如 data-move-column 就是 dataset.moveColumn。
   const { dataset } = button;
   if (dataset.saveTask) {
     const body = collectTask(button.closest('.task-card'), dataset.saveTask);
@@ -1538,6 +1576,7 @@ $('#kanban-board').addEventListener('click', event => {
   //   void removeFile(dataset.taskId, dataset.removeFile);
   // 【停用結束】參考網址、檢查清單、引用、附件的按鈕
   } else if (dataset.moveColumn) {
+    // 按「進行中 →」。void 表示不等它做完，也不使用回傳值。
     void moveToColumn(dataset.moveColumn, dataset.toColumn);
   // 【停用】封存按鈕
   // } else if (dataset.archiveTask) {
@@ -2005,6 +2044,7 @@ window.addEventListener('hashchange', () => {
 // 【停用結束】版本控制：複製指令
 
 // False, with a message on the page, when the project cannot be opened yet.
+// 【說明】載入前的檢查：網址有沒有專案編號？有沒有登入？
 async function readyToLoad() {
   if (!projectId) {
     setStatus('網址缺少專案編號，請從「我的專案」重新開啟。', true);
@@ -2017,6 +2057,8 @@ async function readyToLoad() {
   return false;
 }
 
+// 【說明】一次讀取 GDD、版本時間、任務、試玩。
+// Promise.all：同時送出全部請求，等全部回來再繼續，比一個一個等快。
 async function fetchProjectData() {
   const path = `api/projects/${encodeURIComponent(projectId)}`;
   const [savedWorkspace, savedWorkflow, savedTasks, savedPlaytests /* 【停用】, savedDevlogs */] = await Promise.all(
@@ -2054,10 +2096,12 @@ function openRequestedTab() {
   setTab(requestedTab ? tab : 'today', false);
 }
 
+// 【說明】打開頁面時從這裡開始：確認登入 → 讀資料 → 畫到畫面。
 async function load() {
   if (!await readyToLoad()) return;
   try {
     const data = await authJson('api/member/projects');
+    // 從我的專案清單，找出網址上的那一個。
     project = data.items.find(item => item.id === projectId);
     if (!project) {
       setStatus('找不到此專案，或你沒有檢視權限。', true);
@@ -2067,6 +2111,7 @@ async function load() {
     renderProjectHeader();
     fillInfoForm();
     // void loadAssets();  // 【停用】素材庫
+    // 這幾個不等它們做完，先把主要畫面顯示出來。
     void loadFeedback();
     void loadProgress();
     void loadVersions();
@@ -2373,6 +2418,7 @@ $('#add-followup').addEventListener('click', () => {
   if ($('#playtest-followups').children.length < 30) addFollowup();
 });
 
+// 【說明】試玩的「轉成任務」：用試玩的決定當任務名稱，再交給 saveTask() 送出。
 async function taskFromPlaytest(item, line) {
   if (tasks.length >= 100) {
     setStatus('一個專案最多可建立 100 個待辦事項。', true);
@@ -2399,12 +2445,14 @@ $('#playtest-new').addEventListener('toggle', () => {
 
 $('#playtest-cancel').addEventListener('click', () => resetPlaytestForm(false));
 
+// 【說明】儲存試玩紀錄。新增用 POST，編輯用 PATCH。
 $('#playtest-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const submit = $('#playtest-submit');
   if (submit.disabled) return;
   const value = name => form.elements.namedItem(name).value.trim();
+  // 輸入框的值都是文字：空白就送 null，不然用 Number() 轉成數字。
   const number = name => (value(name) === '' ? null : Number(value(name)));
   const body = { played_on: value('played_on'), players: number('players'), minutes: number('minutes'), version: value('version'),
     result: value('result'), notes: value('notes'), decisions: value('decisions'), rounds: number('rounds'),
@@ -3240,6 +3288,7 @@ const versionPath = (part = '') => `api/projects/${encodeURIComponent(projectId)
 // 【停用結束】開發歷程
 
 let versionLoadGeneration = 0;
+// 【說明】讀取目前版本和過去的版本，再重畫「版本」和「總覽」。
 async function loadVersions() {
   const generation = ++versionLoadGeneration;
   try {
@@ -3508,6 +3557,7 @@ function openFinish() {
   form.elements.namedItem('notes').focus();
 }
 
+// 【說明】按「完成 v0.1」：先存好 GDD，再請後端保留這一版的快照。
 $('#finish-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;

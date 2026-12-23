@@ -130,15 +130,21 @@ def check_players(model):
     return model
 
 
+# 【說明】規定「建立專案」時，前端可以送哪些欄位。
+# class 名稱(BaseModel)：繼承 Pydantic 的 BaseModel，就會自動檢查格式，不合就回 422。
+# 寫法是「欄位名: 型別 = 預設值」，沒有預設值的就是必填。
 class ProjectInput(BaseModel):
+    # extra='forbid'：送了沒列在這裡的欄位就拒絕。停用的欄位（註解掉的）就是靠這行擋下。
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: ProjectName
+    # Genre 只能是 card、board、video 其中一個。
     genre: Genre
     # stage: Stage = 'idea'  # 【停用】階段
     # summary: ProjectSummary = ''  # 【停用】簡介
     # is_public: bool = False  # 【停用】公開專案
     # tagline: ProjectTagline = ''  # 【停用】一句話介紹（公開）
     tags: list[ProjectTag] = Field(default_factory=list, max_length=5)
+    # int | None：可以是整數，也可以沒有值；ge 是最小值，le 是最大值。
     players_min: int | None = Field(default=None, ge=1, le=99)
     players_max: int | None = Field(default=None, ge=1, le=99)
     play_minutes: int | None = Field(default=None, ge=1, le=1440)
@@ -147,6 +153,7 @@ class ProjectInput(BaseModel):
     # target_date: date | None = None  # 【停用】目標完成日
     template: bool = False   # 需求 14: start with the genre's GDD prompts and first tasks
 
+    # 全部欄位都檢查完之後，再執行這個函式：最少人數不能大於最多人數。
     @model_validator(mode='after')
     def players_in_order(self):
         return check_players(self)
@@ -281,6 +288,7 @@ class TaskImport(BaseModel):
     updated_at: str = Field(min_length=1)
 
 
+# 【說明】新增任務時可以送的欄位。括號裡的 TaskExtras 也有一些欄位，這裡會一起繼承過來。
 class TaskCreate(TaskExtras):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     id: str = Field(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
@@ -296,6 +304,7 @@ class TaskCreate(TaskExtras):
     updated_at: str = Field(min_length=1)
 
 
+# 【說明】修改任務時可以送的欄位。幾乎都有預設值 None，因為 PATCH 只送要改的欄位。
 class TaskUpdate(TaskExtras):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     title: str | None = Field(default=None, min_length=1, max_length=120)
@@ -304,6 +313,7 @@ class TaskUpdate(TaskExtras):
     due_date: date | None = None
     description: TaskDescription | None = None
     # links: list[TaskLink] | None = Field(default=None, max_length=MAX_TASK_LINKS)  # 【停用】參考網址
+    # 沒有預設值，所以必填：前端要說明「我看到的是哪個版本」，用來檢查 409 衝突。
     updated_at: str = Field(min_length=1)
 
     @model_validator(mode='after')

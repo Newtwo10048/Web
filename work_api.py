@@ -73,7 +73,8 @@ class WorkCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     game: Game = 'A'
     project_id: ProjectRef = ''
-    is_public: bool = False
+    # 【停用】下一行：公開狀態（牌組、卡牌一律私人）
+    # is_public: bool = False
     cost: int = Field(default=1, ge=0, le=99)
     card_type: CardType = '角色'
     symbol: str = Field(default='✧', min_length=1, max_length=8)
@@ -90,7 +91,8 @@ class WorkUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     game: Game | None = None
     project_id: ProjectRef | None = None
-    is_public: bool | None = None
+    # 【停用】下一行：公開狀態
+    # is_public: bool | None = None
     cost: int | None = Field(default=None, ge=0, le=99)
     card_type: CardType | None = None
     symbol: str | None = Field(default=None, min_length=1, max_length=8)
@@ -296,7 +298,8 @@ def as_owner(database, owner_key, work_id):
             return owner_key   # not a teammate: the usual "not yours" answer follows
 
 def visible_work(db, work_id, owner_key):
-    row = db.execute('SELECT * FROM works WHERE id = ? AND (is_public = 1 OR owner_key = ?)',
+    # 【停用】公開作品：原本是 AND (is_public = 1 OR owner_key = ?)
+    row = db.execute('SELECT * FROM works WHERE id = ? AND owner_key = ?',
                      (work_id, owner_key or '')).fetchone()
     if not row:
         candidate = db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone()
@@ -365,11 +368,12 @@ def add_work_routes(router, database, access):
         owner_key = access.viewer(request)
         with database() as db:
             try:
-                rows = db.execute('''SELECT * FROM works WHERE is_public = 1 OR owner_key = ?
+                # 【停用】公開作品：原本的條件開頭是 WHERE is_public = 1 OR owner_key = ?
+                rows = db.execute('''SELECT * FROM works WHERE owner_key = ?
                     OR project_id IN (SELECT project_id FROM project_members WHERE member_key = ?)
                     ORDER BY updated_at DESC, id''', (owner_key or '', owner_key or '')).fetchall()
             except sqlite3.OperationalError:
-                rows = db.execute('SELECT * FROM works WHERE is_public = 1 OR owner_key = ? ORDER BY updated_at DESC, id',
+                rows = db.execute('SELECT * FROM works WHERE owner_key = ? ORDER BY updated_at DESC, id',
                                   (owner_key or '',)).fetchall()
             return {'items': [serialize_work(db, row, owner_key) for row in rows]}
 
@@ -384,7 +388,7 @@ def add_work_routes(router, database, access):
             project_id = project_for(db, body.project_id, owner_key)
             db.execute('''INSERT INTO works (id, owner_key, kind, name, game, is_public, created_at, updated_at, project_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                (work_id, owner_key, body.kind, body.name, body.game, int(body.is_public), stamp, stamp, project_id))
+                (work_id, owner_key, body.kind, body.name, body.game, 0, stamp, stamp, project_id))  # 【停用】公開狀態：0 原本是 int(body.is_public)
             # 【停用】靈感畫布
             # if body.kind == 'canvas':
             #     db.execute('INSERT INTO work_canvases VALUES (?)', (work_id,))

@@ -11,6 +11,11 @@ owner, a viewer only reads. Renaming, publishing and deleting stay with the owne
 
 project_models.py has the request bodies, project_schema.py the tables, project_store.py the queries.
 """
+# 【說明】這個檔案放專案、GDD、任務的 API。結構分三層：
+#   1. ProjectAccess：檢查登入與權限
+#   2. add_xxx_routes()：把同一類的 API 放在一起（workspace、project、task…）
+#   3. create_project_router()：在檔案最下面，把它們組成一個 router，交給 server.py
+# 每個 API 的順序幾乎都一樣：檢查身分 → 開資料庫 → 檢查資料 → 執行 SQL → return
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -47,22 +52,28 @@ TEMPLATES = {
 }
 
 
+# 【說明】把「檢查登入、權限」集中在一個 class，每個 API 只要呼叫一行。
 class ProjectAccess:
     """Turns a request into the signed-in owner's key: 401 without login, 403 without the CSRF token."""
 
+    # __init__：建立物件時自動執行，把需要的東西存進 self，其他方法就能用 self.xxx 取得。
     def __init__(self, auth, database_path=None):
         self.auth = auth
         self.database_path = database_path
         self.rate_limiter = FixedWindowRateLimiter()
 
+    # 讀取用：只要登入就好。回傳 owner_key（使用者 ID 的雜湊），代表「我是誰」。
     def reader(self, request):
         return self.auth.owner_key(self.auth.require_session(request).user_id)
 
+    # 檢查我對「這個專案」有沒有權限：陌生人回 404，只能檢視的人想修改回 403。
     def acting(self, project_id, key, write=False):
         """The owner's key when this account may read (or, with write, change) the project: owner or teammate."""
         with open_database(self.database_path) as db:
             return resolve(db, project_id, key, write=write)
 
+    # 寫入用：除了登入，還要 CSRF Token 正確，而且不能太頻繁。
+    # [0] 是取回傳值的第一個，因為 publisher() 一次回傳兩個值。
     def writer(self, request):
         return self.publisher(request)[0]
 
@@ -70,6 +81,7 @@ class ProjectAccess:
         """Like writer(), plus whether this account's public projects may be listed (demo identities are not)."""
         session = self.auth.require_session(request, csrf=True)
         key = self.auth.owner_key(session.user_id)
+        # 每個帳號每分鐘最多寫入 60 次，超過回 429。
         self.rate_limiter.enforce(request, f'project-write:{key}', limit=60)
         return key, session.provider != 'demo'
 
@@ -103,16 +115,22 @@ def keep_revision(db, project_id, stamp, data):
             (SELECT id FROM workspace_revisions WHERE project_id = ? ORDER BY id DESC LIMIT 1)''', (text, project_id))
 
 
+# 【說明】GDD（想法與規則）的 API。
+# 為什麼 API 函式寫在另一個函式裡面？因為裡面的函式可以直接使用外層的 router、database、access。
 def add_workspace_routes(router, database, access):
+    # @router.get(網址)：裝飾器，把下面的函式登記成 API。{project_id} 會變成函式的參數。
     @router.get('/{project_id}/workspace')
     def get_workspace(project_id: str, request: Request):
         key = access.acting(project_id, access.reader(request))
+        # with … as db：打開資料庫並取名為 db，離開這段縮排時自動存檔、關閉。
         with database() as db:
             project_row(db, project_id, key)
+            # fetchone() 取一筆，沒有就是 None；fetchall() 會取全部。
             row = db.execute('SELECT data_json, updated_at FROM project_workspaces WHERE project_id = ? AND owner_key = ?',
                              (project_id, key)).fetchone()
             tasks = task_rows(db, project_id)
         if row:
+            # 資料庫存的是文字，json.loads 轉回 dict；** 是把它展開，放進新的 dict。
             return {**json.loads(row['data_json']), 'tasks': tasks, 'updated_at': row['updated_at']}
         return {**WorkspaceInput().model_dump(exclude={'tasks', 'updated_at'}), 'tasks': tasks, 'updated_at': None}
 
@@ -138,6 +156,7 @@ def add_workspace_routes(router, database, access):
     #     return {'id': row['id'], 'saved_at': row['saved_at'], **json.loads(row['data_json'])}
     # 【停用結束】GDD 版本紀錄
 
+    # 【說明】儲存 GDD。前端停止打字 0.8 秒後會自動呼叫這裡。PUT 是「整份取代」。
     @router.put('/{project_id}/workspace')
     def save_workspace(project_id: str, body: WorkspaceInput, request: Request):
         key = access.acting(project_id, access.writer(request), write=True)
@@ -146,10 +165,12 @@ def add_workspace_routes(router, database, access):
             existing = db.execute('SELECT updated_at FROM project_workspaces WHERE project_id = ? AND owner_key = ?',
                                   (project_id, key)).fetchone()
             current_version = existing['updated_at'] if existing else None
+            # 版本不同代表別的分頁先存了，回 409，不覆蓋別人的內容。
             if body.updated_at != current_version:
                 raise HTTPException(409, '工作區已在其他分頁更新，請重新載入最新內容後再編輯。')
             stamp = now_iso(current_version)
             data = body.model_dump(exclude={'tasks', 'updated_at'}, exclude_none=True)
+            # 第一次存就 INSERT；已經有資料（ON CONFLICT）就改成 UPDATE。
             changed = db.execute('''INSERT INTO project_workspaces (project_id, owner_key, data_json, updated_at)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at
@@ -157,6 +178,7 @@ def add_workspace_routes(router, database, access):
                 (project_id, key, json.dumps(data, ensure_ascii=False), stamp, current_version)).rowcount
             if not changed:
                 raise HTTPException(409, '工作區已在其他分頁更新，請重新載入最新內容後再編輯。')
+            # 順便保留舊版本，最多每 10 分鐘一份。
             keep_revision(db, project_id, stamp, data)
             if body.tasks is not None:
                 replace_tasks(db, project_id, body.tasks, project['stage'], stamp)
@@ -186,17 +208,24 @@ def check_info(db, project_id, info):
         raise HTTPException(422, '最少人數不能大於最多人數。')
 
 
+# 【說明】專案的新增（POST）、修改（PATCH）、刪除（DELETE）。
 def add_project_routes(router, database, access, uploads):
+    # 路徑是空的，因為前面的 /api/projects 寫在檔案下方的 APIRouter(prefix=…)。201 代表「新增成功」。
     @router.post('', status_code=201)
     def create_project(body: ProjectInput, request: Request):
+        # 一次接收兩個回傳值：key 是「我是誰」，listed 是「能不能列在公開清單」。
         key, listed = access.publisher(request)
         stamp = now_iso()
         # 簡介與階段的欄位已停用：新專案固定為空白簡介、第一個階段（idea）。
+        # uuid4() 產生隨機編號，別人猜不到；**body.model_dump() 是把前端送來的欄位展開放進來。
         item = {'id': str(uuid4()), 'summary': '', 'stage': 'idea', **body.model_dump(), 'owner_key': key, 'created_at': stamp, 'updated_at': stamp}
         with database() as db:
+            # 先數我有幾個專案，達到 50 個就不能再新增。
             count = db.execute('SELECT COUNT(*) FROM projects WHERE owner_key = ?', (key,)).fetchone()[0]
             if count >= MAX_PROJECTS:
+                # raise：立刻停止這個函式，把狀態碼和訊息回給前端。f'…{變數}…' 可以把變數放進文字。
                 raise HTTPException(409, f'每個帳號最多 {MAX_PROJECTS} 個專案，請先刪除不需要的專案。')
+            # 三個引號 ''' 可以換行寫長文字。:name 會從後面的 item 取出同名的值。
             db.execute('''INSERT INTO projects (id, name, genre, stage, summary, owner_key, created_at, updated_at)
                 VALUES (:id, :name, :genre, :stage, :summary, :owner_key, :created_at, :updated_at)''', item)
             save_publication(db, item['id'], {'is_public': False, 'tagline': ''}, listed)  # 【停用】公開專案：原本是 body.is_public、body.tagline
@@ -208,9 +237,11 @@ def add_project_routes(router, database, access, uploads):
             item.pop(field, None)
         return own_project(item, None, info) | {'is_public': False, 'tagline': ''}
 
+    # 【說明】修改專案。PATCH 是「只改有送來的欄位」。
     @router.patch('/{project_id}')
     def update_project(project_id: str, body: ProjectUpdate, request: Request):
         key, listed = access.publisher(request)
+        # exclude_unset=True：只留下前端有送的欄位，沒送的不會被蓋掉。
         changes = body.model_dump(exclude_unset=True, exclude={'updated_at', 'reason'})
         publication = {field: changes.pop(field) for field in PUBLICATION_FIELDS if field in changes}
         info = {field: changes.pop(field) for field in INFO_FIELDS if field in changes}
@@ -242,6 +273,7 @@ def add_project_routes(router, database, access, uploads):
             facts = info_of(db, project_id)
         return own_project(row, visibility, facts)
 
+    # 【說明】刪除專案。先把整個專案複製到垃圾桶（project_trash），再刪除，所以 30 天內可以救回。
     @router.delete('/{project_id}')
     def delete_project(project_id: str, request: Request):
         key = access.writer(request)
@@ -388,7 +420,9 @@ def notify_mentions(db, project_id, task_id, text, author, own_key, key_of):
 # 【停用結束】任務留言與活動紀錄
 
 
+# 【說明】看板任務的 API：讀取、新增、修改、刪除。
 def add_task_routes(router, database, access):
+    # 讀取任務清單：access.reader 只檢查登入，不需要 CSRF Token。
     @router.get('/{project_id}/tasks')
     def list_tasks(project_id: str, request: Request):
         key = access.acting(project_id, access.reader(request))
@@ -396,6 +430,7 @@ def add_task_routes(router, database, access):
             project = project_row(db, project_id, key)
             return {'items': task_rows(db, project_id), 'updated_at': project['updated_at']}
 
+    # 【說明】新增任務。
     @router.post('/{project_id}/tasks', status_code=201)
     def create_task(project_id: str, body: TaskCreate, request: Request):
         key = access.acting(project_id, access.writer(request), write=True)
@@ -436,24 +471,33 @@ def add_task_routes(router, database, access):
     #     return {'tasks': made, 'updated_at': stamp}
     # 【停用結束】匯入任務
 
+    # 【說明】修改任務（看板按「進行中 →」就是到這裡）。最適合拿來示範的一段。
     @router.patch('/{project_id}/tasks/{task_id}')
+    # body: TaskUpdate → FastAPI 會先檢查格式，不合就回 422，這個函式根本不會執行。
     def update_task(project_id: str, task_id: str, body: TaskUpdate, request: Request):
+        # ① 檢查身分：有登入嗎？CSRF Token 對嗎？對這個專案有權限嗎？
         key = access.acting(project_id, access.writer(request), write=True)
+        # ② 開資料庫
         with database() as db:
+            # ③ 檢查資料：專案存在嗎？版本一樣嗎？任務存在嗎？
             project = project_row(db, project_id, key)
             require_version(project, body.updated_at)
             before = db.execute('SELECT * FROM project_tasks WHERE project_id = ? AND id = ?',
                                 (project_id, task_id)).fetchone()
             if not before:
                 raise HTTPException(404, '找不到這個待辦事項。')
+            # ④ 寫入：產生新的版本時間，再更新專案和任務
             stamp = now_iso(project['updated_at'])
             touch_project(db, project_id, key, body.updated_at, stamp)
+            # 真正執行 UPDATE 的地方，在 project_store.py
             changes = save_task_changes(db, project_id, task_id, body, stamp)
             log_task_changes(db, project_id, task_id, before, changes)
             next_task = repeat_task(db, project_id, task_id, before, changes, stamp)
             task = one_task(db, project_id, task_id)
+        # ⑤ 回傳 dict，FastAPI 會自動轉成 JSON。最後那段的意思是：有 next_task 才加進去。
         return {'task': task, 'updated_at': stamp, **({'next_task': next_task} if next_task else {})}
 
+    # 【說明】刪除任務。.rowcount 是刪掉幾筆，0 筆代表找不到。
     @router.delete('/{project_id}/tasks/{task_id}')
     def delete_task(project_id: str, task_id: str, body: TaskDelete, request: Request):
         key = access.acting(project_id, access.writer(request), write=True)
@@ -469,6 +513,7 @@ def add_task_routes(router, database, access):
         return {'id': task_id, 'deleted': True, 'updated_at': stamp}
 
 
+# 【說明】組裝：建立資料表、建立 router，再把上面各組 API 裝上去。server.py 會呼叫這裡。
 def create_project_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -476,6 +521,7 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
     init_project_database(database_path, uploads)
     auth.account_cleanups.append(account_cleanup(uploads))
 
+    # prefix 是共同的網址開頭，所以上面的 '/{project_id}' 實際上是 /api/projects/{project_id}。
     router = APIRouter(prefix='/api/projects', tags=['Design projects'])
     database = partial(open_database, database_path)
     access = ProjectAccess(auth, database_path)

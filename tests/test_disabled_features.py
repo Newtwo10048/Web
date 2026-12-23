@@ -1,5 +1,6 @@
 """老師的提醒：前端隱藏不等於安全，駭客可以直接呼叫後端 API。
 這裡不經過網頁，直接呼叫 API：停用的功能必須打不到，保留的主流程必須照常運作。"""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -109,6 +110,16 @@ class DisabledFeaturesTest(unittest.TestCase):
                 answer = self.call(method, path.format(**ids), None if method == 'GET' else {})
                 self.assertIn(answer.status_code, (404, 405), answer.text)
 
+    def test_public_works_are_not_listed_to_others(self):
+        ids = self.make()
+        db = sqlite3.connect(self.app.state.database_path)
+        with db:
+            db.execute('UPDATE works SET is_public = 1')
+        db.close()
+        guest = TestClient(self.app, base_url='https://testserver')
+        self.assertEqual(guest.get('/api/works').json()['items'], [])
+        self.assertIn(ids['card'], [item['id'] for item in self.ok('GET', 'works')['items']])
+
     def test_disabled_fields_are_rejected(self):
         ids = self.make()
         flow = self.ok('GET', f"projects/{ids['p']}/workflow")['updated_at']
@@ -124,6 +135,7 @@ class DisabledFeaturesTest(unittest.TestCase):
                 *[('POST', f'{project}/versions/finish', {'number': 2, key: value}) for key, value in {
                     'devlog': True, 'public': True, 'is_release': True, 'known_issues': 'x'}.items()],
                 ('POST', 'works', {'kind': 'canvas', 'name': 'x'}), ('PATCH', f"works/{ids['card']}", {'relations': []}),
+                ('POST', 'works', {'kind': 'deck', 'name': 'x', 'is_public': True}), ('PATCH', f"works/{ids['card']}", {'is_public': True}),
                 ('POST', f'{project}/playtests', {'played_on': '2026-12-23', 'tester_ids': []})]:
             with self.subTest(path=path, body=body):
                 self.assertEqual(self.call(method, path, body).status_code, 422)

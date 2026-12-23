@@ -90,18 +90,24 @@ def own_project(row, publication=None, info=None):
     return item
 
 
+# 【說明】找出「我的」專案。條件有兩個：編號相同，而且擁有者是我。
+# 別人的專案也查不到，所以一樣回 404，對方不會知道這個專案存在。
 def project_row(db, project_id, key):
+    # SQL 裡的 ? 由後面括號的值依序填入。不自己把文字接進 SQL，就不會被 SQL Injection 攻擊。
     row = db.execute('SELECT * FROM projects WHERE id = ? AND owner_key = ?', (project_id, key)).fetchone()
     if not row:
         raise HTTPException(404, '找不到你的這個專案，請重新載入。')
     return row
 
 
+# 【說明】檢查版本：前端看到的時間和資料庫不同，代表別的分頁先改過了，回 409。
 def require_version(row, expected):
     if not expected or row['updated_at'] != expected:
         raise HTTPException(409, '專案資料已在其他分頁更新，請重新載入最新內容後再編輯。')
 
 
+# 【說明】更新專案的版本時間。WHERE 再比對一次舊版本，避免兩個請求同時通過上面的檢查。
+# .rowcount 是這次改到幾筆；0 筆代表版本已經不同了。
 def touch_project(db, project_id, key, expected, stamp):
     changed = db.execute('UPDATE projects SET updated_at = ? WHERE id = ? AND owner_key = ? AND updated_at = ?',
                          (stamp, project_id, key, expected)).rowcount
@@ -312,7 +318,9 @@ def insert_task(db, project_id, body, default_stage, stamp):
     log_event(db, project_id, body.id, 'created', body.title)
 
 
+# 【說明】把任務的修改寫進資料庫（看板移動、編輯任務都會到這裡）。
 def save_task_changes(db, project_id, task_id, body, stamp):
+    # model_dump 把 body 變成 dict；exclude_unset=True 表示只留下前端真的有送的欄位。
     changes = extras_to_columns(body.model_dump(exclude_unset=True, exclude={'updated_at'}))
     if 'due_date' in changes:
         changes['due_date'] = changes['due_date'].isoformat() if changes['due_date'] else None
@@ -321,7 +329,9 @@ def save_task_changes(db, project_id, task_id, body, stamp):
         del changes['links']
     changes['updated_at'] = stamp
     # Column names come from the validated model, never from the request text.
+    # 組出「status = :status, updated_at = :updated_at」這樣的文字。欄位名稱來自我們的 model，不是使用者輸入。
     assignments = ', '.join(f'{field} = :{field}' for field in changes)
+    # :名稱 會從後面的 dict 取值；{**changes, ...} 是把 changes 展開，再加上兩個值。
     db.execute(f'UPDATE project_tasks SET {assignments} WHERE project_id = :project_id AND id = :id',
                {**changes, 'project_id': project_id, 'id': task_id})
     return changes

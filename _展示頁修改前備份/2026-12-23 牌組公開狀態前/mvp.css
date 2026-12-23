@@ -1,0 +1,19 @@
+/* 只放「排版」：讓保留的畫面更簡潔，不負責停用功能。
+   2026-12-23 起，停用的功能改在原本的檔案裡用註解關掉（前端 HTML／JS 與後端 Python 都有）。
+   要找停用的地方：VS Code 按 Ctrl+Shift+F，搜尋「【停用】」。 */
+
+/* 我的專案：拿掉多餘文字 */
+body[data-current-view="my-projects"] #demo-notice { display: none !important; }  /* 示範資料說明（總覽頁仍保留） */
+#my-projects-panel .section-heading .eyebrow { display: none !important; }
+#my-projects-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* 大標題只留給螢幕閱讀器 */
+#my-projects-panel .section-heading .button-row { margin-left: auto; }
+
+/* 試玩與回饋改成單欄 */
+#panel-playtests:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) !important; max-width: 920px; }
+
+/* GDD：「初步想法」「世界觀與故事」有寫過內容才顯示 */
+.gdd-section:is([data-key="idea"], [data-key="world"]):has(textarea:placeholder-shown):not(:focus-within) { display: none !important; }
+#gdd-summary button { font-size: 12px; }
+
+/* 看板：不顯示「待辦事項已儲存」橫幅 */
+#workspace-status[data-message="待辦事項已儲存。"] { display: none !important; }
