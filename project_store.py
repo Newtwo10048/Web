@@ -1,3 +1,4 @@
+# 【說明】project_store.py：專案與任務的 SQL 都集中在這裡，API 檔案呼叫它。每個函式的 db 是已經開好的資料庫連線。
 """Reads and writes shared by the project routes. Every function takes an open database connection."""
 import json
 from datetime import date, datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from access import actor_name
 from db import now_iso
 from project_models import DEFAULT_COLUMNS, JSON_TASK_FIELDS, TaskExtras
 
+# 讀任務時要取出的欄位。寫成一個變數，幾個查詢就能共用。
 TASK_COLUMNS = ('id, title, status, stage, due_date, description, links_json, playtest_id, playtest_decision, checklist_json, labels_json, '
                 'priority, assignee, estimate_minutes, spent_minutes, column_id, archived_at, blocked_by_json, '
                 'recurrence, position, refs_json, issue_severity, issue_frequency, issue_reproduction, created_at, updated_at, '
@@ -19,11 +21,13 @@ EMPTY_INFO = {'tags': [], 'players_min': None, 'players_max': None, 'play_minute
 RECURRENCE_DAYS = {'weekly': 7, 'biweekly': 14}
 
 
+# 【說明】上傳檔案放在資料庫旁邊的 uploads 資料夾。
 def uploads_dir(database_path) -> Path:
     """Where attachment bytes are kept: next to the database, so tests and the site never share them."""
     return Path(database_path).parent / 'uploads'
 
 
+# 【說明】刪除符合條件的檔案：先刪資料庫的紀錄，再刪硬碟上的檔案。
 def remove_files(db, uploads, query, parameters):
     """Delete the attachment rows the query selects (by id), then their bytes on disk."""
     ids = [row[0] for row in db.execute(query, parameters).fetchall()]
@@ -36,6 +40,7 @@ def remove_files(db, uploads, query, parameters):
     return len(ids)
 
 
+# 【說明】專案刪除後，卡牌和牌組不跟著刪，只是變成「未分類」。
 def detach_works(db, project_id):
     """A deleted project's canvases, cards and decks stay with their owner, outside any project."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'").fetchone():
@@ -44,6 +49,7 @@ def detach_works(db, project_id):
             db.execute('UPDATE works SET project_id = NULL WHERE project_id = ?', (project_id,))
 
 
+# 【說明】讀取專案的標籤、人數、時長等補充資料；還沒填過就回傳預設值。
 def info_of(db, project_id):
     """Project facts kept beside the project (需求 11–13、17、55): tags, players, time, age, platform, target date,
     archive, cover and the board's columns. Editing them never changes the project's version."""
@@ -57,6 +63,7 @@ def info_of(db, project_id):
             'columns': json.loads(row['columns_json']) if row['columns_json'] else DEFAULT_COLUMNS}
 
 
+# 【說明】儲存補充資料：先拿舊的，再用新的蓋過去（{**舊, **新}）。
 def save_info(db, project_id, values):
     """Merge the sent facts into the project's info row."""
     merged = {**info_of(db, project_id), **values}
@@ -67,6 +74,7 @@ def save_info(db, project_id, values):
         old = db.execute('SELECT archived_at FROM project_info WHERE project_id = ?', (project_id,)).fetchone()
         archived_at = (old and old['archived_at']) or datetime.now(timezone.utc).isoformat(timespec='seconds')
     columns = [dict(column) for column in merged['columns']]
+    # ON CONFLICT … DO UPDATE：沒有這一列就新增，已經有就更新。
     db.execute('''INSERT INTO project_info (project_id, tags_json, players_min, players_max, play_minutes, age_min,
             platform, target_date, archived_at, cover_file_id, columns_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -79,6 +87,7 @@ def save_info(db, project_id, values):
          merged['cover_file_id'], None if columns == DEFAULT_COLUMNS else json.dumps(columns, ensure_ascii=False)))
 
 
+# 【說明】整理成要回傳的專案資料，並拿掉 owner_key，不讓它離開伺服器。
 def own_project(row, publication=None, info=None):
     """The owner's full view; owner_key never leaves the server."""
     item = dict(row)
@@ -115,12 +124,14 @@ def touch_project(db, project_id, key, expected, stamp):
         raise HTTPException(409, '專案資料已在其他分頁更新，請重新載入最新內容後再編輯。')
 
 
+# 【說明】讀取公開狀態；沒有紀錄就當成不公開。
 def publication_of(db, project_id):
     row = db.execute('SELECT is_public, tagline FROM project_publications WHERE project_id = ?',
                      (project_id,)).fetchone()
     return row or {'is_public': 0, 'tagline': ''}
 
 
+# 【說明】儲存公開狀態和一句話介紹。
 def save_publication(db, project_id, values, listed):
     current = publication_of(db, project_id)
     db.execute('''INSERT INTO project_publications (project_id, is_public, listed, tagline, updated_at)
@@ -131,6 +142,7 @@ def save_publication(db, project_id, values, listed):
          values.get('tagline', current['tagline']), now_iso()))
 
 
+# 【說明】把資料庫的一列任務整理成前端要的格式：清單在資料庫存成 JSON 文字，這裡轉回陣列。
 def task_item(row, attachments):
     item = dict(row)
     item['links'] = json.loads(item.pop('links_json') or '[]')
@@ -141,6 +153,7 @@ def task_item(row, attachments):
     return item
 
 
+# 【說明】一次讀出所有任務的附件，再依任務分組，不用每個任務各查一次。
 def attachments_by_task(db, project_id, task_id=None):
     rows = db.execute('''SELECT id, task_id, name, mime, size, created_at FROM project_files
         WHERE project_id = ? AND task_id IS NOT NULL AND (? IS NULL OR task_id = ?) ORDER BY created_at, id''',
@@ -152,6 +165,7 @@ def attachments_by_task(db, project_id, task_id=None):
     return grouped
 
 
+# 【說明】這個專案的全部任務。有到期日的排前面，越早越前。
 def task_rows(db, project_id):
     attachments = attachments_by_task(db, project_id)
     return [task_item(row, attachments) for row in db.execute(f'''SELECT {TASK_COLUMNS}
@@ -159,16 +173,19 @@ def task_rows(db, project_id):
         (project_id,)).fetchall()]
 
 
+# 【說明】讀取一個任務，新增或修改後用它回傳最新內容。
 def one_task(db, project_id, task_id):
     row = db.execute(f'SELECT {TASK_COLUMNS} FROM project_tasks WHERE project_id = ? AND id = ?',
                      (project_id, task_id)).fetchone()
     return task_item(row, attachments_by_task(db, project_id, task_id))
 
 
+# 【說明】把網址清單轉成 JSON 文字存進資料庫。ensure_ascii=False 讓中文保持原樣。
 def links_json(links):
     return json.dumps([link.model_dump() for link in links], ensure_ascii=False)
 
 
+# 【說明】列出所有有 project_id 欄位的表，刪除和復原專案時才不會漏掉。
 def project_tables(db):
     """Every table that keeps rows for a project (they all have a project_id column), except the trash and the
     works (those outlive a deleted project, outside any project). Names come from the database, never a request."""
@@ -177,11 +194,13 @@ def project_tables(db):
             and 'project_id' in {column[1] for column in db.execute(f'PRAGMA table_info("{name}")')}]
 
 
+# 【說明】刪除這個專案在每張表裡的資料。
 def delete_project_details(db, project_id):
     for table in project_tables(db):
         db.execute(f'DELETE FROM "{table}" WHERE project_id = ?', (project_id,))
 
 
+# 【說明】把整個專案的資料打包成一份，放進垃圾桶，之後才能復原。
 def snapshot_project(db, project_id):
     """All of a project's rows as plain data, so a deleted project can come back from the trash (需求 20)."""
     data = {'projects': [dict(row) for row in db.execute('SELECT * FROM projects WHERE id = ?', (project_id,))],
@@ -191,6 +210,7 @@ def snapshot_project(db, project_id):
     return data
 
 
+# 【說明】真正刪除：作品先移出來，再刪細節，最後刪專案本身。
 def delete_project_rows(db, project_id):
     """Remove a project and everything that belongs to it; the works stay, outside any project."""
     detach_works(db, project_id)
@@ -198,8 +218,10 @@ def delete_project_rows(db, project_id):
     db.execute('DELETE FROM projects WHERE id = ?', (project_id,))
 
 
+# 【說明】從垃圾桶的那一包資料，把專案寫回資料庫。
 def restore_project(db, data, owner_key):
     """Put a snapshot back: the project row first, then its other rows (only columns that still exist)."""
+    # 【說明】寫回一列資料。只寫現在還存在的欄位，舊的備份才不會因為欄位不同而失敗。
     def insert(table, row):
         columns = [column[1] for column in db.execute(f'PRAGMA table_info("{table}")')]
         names = [name for name in row if name in columns]
@@ -220,6 +242,7 @@ def restore_project(db, data, owner_key):
                    (project_id, work_id, owner_key))
 
 
+# 【說明】永久刪除垃圾桶的專案和檔案；預設清掉超過 30 天的。
 def purge_trash(db, uploads, where='deleted_at < ?', parameters=None):
     """Delete trash rows for good, and their attachment files (by default the ones older than 30 days)."""
     if parameters is None:
@@ -235,11 +258,13 @@ def purge_trash(db, uploads, where='deleted_at < ?', parameters=None):
     return len(rows)
 
 
+# 【說明】記錄階段從哪裡換到哪裡。
 def add_stage_history(db, project_id, from_stage, to_stage, stamp, reason):
     db.execute('''INSERT INTO project_stage_history (project_id, from_stage, to_stage, changed_at, reason)
         VALUES (?, ?, ?, ?, ?)''', (project_id, from_stage, to_stage, stamp, reason))
 
 
+# 【說明】舊版頁面的做法：把任務整批換掉。
 def replace_tasks(db, project_id, tasks, default_stage, stamp):
     """Older pages send the whole task list with the workspace."""
     if len({task.id for task in tasks}) != len(tasks):
@@ -252,6 +277,7 @@ def replace_tasks(db, project_id, tasks, default_stage, stamp):
           task.due_date.isoformat() if task.due_date else None, stamp, stamp) for task in tasks])
 
 
+# 【說明】新增任務前的檢查：最多 100 個、編號不能重複、試玩紀錄要存在、同一個決定不能轉兩次。
 def check_new_task(db, project_id, body):
     count = db.execute('SELECT COUNT(*) FROM project_tasks WHERE project_id = ?', (project_id,)).fetchone()[0]
     if count >= 100:
@@ -270,6 +296,7 @@ def check_new_task(db, project_id, body):
         raise HTTPException(409, '這個試玩決定已經轉成任務。')
 
 
+# 【說明】把請求裡的欄位名稱換成資料庫的欄位名稱，清單轉成 JSON 文字。
 def extras_to_columns(changes):
     """Turn the task extras of a request into column values (JSON lists, archive time)."""
     if changes.get('refs'):
@@ -282,12 +309,14 @@ def extras_to_columns(changes):
     return changes
 
 
+# 【說明】記錄任務發生的事（建立、改狀態…）。「完成 v0.1」時就是靠這些紀錄計算完成幾個任務。
 def log_event(db, project_id, task_id, kind, detail=''):
     """需求 60、105: what happened to a task, when, and who did it."""
     db.execute('INSERT INTO task_events (project_id, task_id, kind, detail, created_at, actor) VALUES (?, ?, ?, ?, ?, ?)',
                (project_id, task_id, kind, detail[:200], now_iso(), actor_name()[:40]))
 
 
+# 【說明】重複任務的下一次日期（重複功能已停用）。
 def next_due(due, recurrence):
     """需求 59: the next date of a repeating task (a monthly one keeps its day, or the month's last day)."""
     day = date.fromisoformat(due)
@@ -302,6 +331,7 @@ def next_due(due, recurrence):
     return (day + timedelta(days=RECURRENCE_DAYS[recurrence])).isoformat()
 
 
+# 【說明】新增一個任務，並記錄「已建立」。
 def insert_task(db, project_id, body, default_stage, stamp):
     db.execute('''INSERT INTO project_tasks
         (project_id, id, title, status, stage, due_date, description, links_json, playtest_id, playtest_decision, created_at, updated_at)

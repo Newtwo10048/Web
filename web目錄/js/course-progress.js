@@ -1,8 +1,10 @@
+// 【說明】course-progress.js：工作室的「專案總覽」（公開專案統計與分類表格），以及註冊表單練習。
 import { fetchJson } from './api.js';
 import { prepareForm, validateForm, serverErrors } from './form-validation.js';
 import { formatTime } from './dom.js';
 import { GENRES, STAGES } from './projects.js';
 const $ = selector => document.querySelector(selector);
+// 【說明】建立一個有文字的元素。用 textContent 而不是 innerHTML，輸入的內容就不會被當成程式執行。
 function node(tag, text) {
   const item = document.createElement(tag);
   item.textContent = text;
@@ -11,6 +13,7 @@ function node(tag, text) {
 // W07 dictionary: API column names and codes -> the words shown on the page.
 const COLUMN_LABELS = { name: '專案名稱', genre: '類型', stage: '進度', updated_at: '最後更新' };
 const VALUE_LABELS = { genre: GENRES, stage: STAGES };
+// 【說明】把 API 的代號換成中文，時間換成看得懂的格式。?? 是「左邊沒有值就用右邊」。
 function cellText(column, value) {
   if (column === 'updated_at') return formatTime(value);
   return VALUE_LABELS[column]?.[value] ?? String(value ?? '—');
@@ -19,6 +22,7 @@ let generation = 0, summaryGeneration = 0, active = 1;
 let showView = null;  // from studio.js
 
 // W05 practice: the selected dashboard card / category gets is-selected and aria-pressed.
+// 【說明】標示目前選到的分類按鈕。
 function markSelected() {
   document.querySelectorAll('#overview-cards [data-category], #category-nav [data-category]').forEach(button => {
     const selected = Number(button.dataset.category) === active;
@@ -28,6 +32,7 @@ function markSelected() {
 }
 
 // W07: show only the first four columns of each JSON object.
+// 【說明】用公開專案清單畫出表格。
 function projectTable(items) {
   const columns = items.length ? Object.keys(items[0]).slice(0, 4) : Object.keys(COLUMN_LABELS);
   const table = node('table', '');
@@ -46,6 +51,7 @@ function projectTable(items) {
   return table;
 }
 
+// 【說明】讀取一個分類的專案並顯示表格（GET api/root/co/編號）。
 async function detail(cid, name) {
   active = cid;
   markSelected();
@@ -56,6 +62,7 @@ async function detail(cid, name) {
   $('#overview-table').setAttribute('aria-busy', 'true');
   try {
     const data = await fetchJson(`api/root/co/${cid}`);
+    // 等待時使用者又點了別的分類，這份舊的回應就不用了。
     if (current !== generation) return;
     if (!Array.isArray(data.items)) throw Error('分類資料格式有誤。');
     $('#overview-table').append(projectTable(data.items));
@@ -65,6 +72,7 @@ async function detail(cid, name) {
 }
 
 // W07: reuse /api/root name + n for both the sidebar categories and the dashboard cards.
+// 【說明】建立一個分類按鈕，按下就載入那個分類。
 function categoryButton(item, target) {
   const button = node('button', '');
   button.append(node('span', item.name), node(target === '#overview-cards' ? 'strong' : 'small', String(item.n)));
@@ -73,6 +81,7 @@ function categoryButton(item, target) {
   return button;
 }
 
+// 【說明】讀取統計（GET api/root），重畫總覽卡片和分類按鈕。
 async function refresh() {
   const current = ++summaryGeneration;
   $('#overview-summary-status').textContent = '正在更新統計…';
@@ -94,8 +103,10 @@ async function refresh() {
 }
 
 // Course practice: the server checks the form but creates no account.
+// 【說明】註冊練習：先由前端檢查，再請後端檢查，不會真的建立帳號。
 async function checkRegistration(event) {
   const form = event.currentTarget;
+  // 阻止表單預設的「重新載入頁面」。
   event.preventDefault();
   const submit = form.querySelector('button[type=submit]');
   if (submit.disabled) return;
@@ -112,6 +123,7 @@ async function checkRegistration(event) {
   finally { submit.disabled = false; }
 }
 
+// 【說明】由 studio.js 呼叫，裝上這個檔案的按鈕和表單事件。
 export function setupCourse(openView) {
   showView = openView;
   $('#refresh-overview').addEventListener('click', refresh);

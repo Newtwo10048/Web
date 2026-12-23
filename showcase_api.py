@@ -1,3 +1,4 @@
+# 【說明】showcase_api.py：設計者展示頁。【這個功能已停用】路由沒有裝上去，這些函式目前不會執行。
 """Designer showcases: like a channel page, each account shows only what its owner published.
 
 - Every account gets a random public ID (never the user ID or owner_key) the first time its showcase is
@@ -54,6 +55,7 @@ SHOWCASE_TABLE = '''
 '''
 
 
+# 【說明】檢查自訂的展示頁網址名稱。
 def valid_handle(value: str) -> str:
     value = value.lower().lstrip('@')
     if value and (not HANDLE.fullmatch(value) or value in RESERVED_HANDLES):
@@ -61,18 +63,21 @@ def valid_handle(value: str) -> str:
     return value
 
 
+# 【說明】修改自我介紹和網址的欄位。
 class ShowcaseUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     bio: Annotated[str, Field(max_length=160), AfterValidator(no_control_characters)] | None = None
     handle: Annotated[str, Field(max_length=21), AfterValidator(valid_handle)] | None = None
 
 
+# 【說明】舊資料庫補上自訂網址的欄位。
 def add_handle_column(db):
     if 'handle' not in {row[1] for row in db.execute('PRAGMA table_info(showcases)')}:
         db.execute('ALTER TABLE showcases ADD COLUMN handle TEXT')
     db.execute('CREATE UNIQUE INDEX IF NOT EXISTS showcases_by_handle ON showcases(handle) WHERE handle IS NOT NULL')
 
 
+# 【說明】第一次使用時產生展示頁代號。
 def ensure_showcase(db, user_id):
     if db.execute('SELECT 1 FROM showcases WHERE user_id = ?', (user_id,)).fetchone():
         return
@@ -88,6 +93,7 @@ def ensure_showcase(db, user_id):
     raise HTTPException(503, '暫時無法建立展示頁，請稍後再試。')
 
 
+# 【說明】專案的階段時間表。
 def project_timeline(db, row):
     changes = db.execute('''SELECT from_stage, to_stage, changed_at FROM project_stage_history
         WHERE project_id = ? ORDER BY id''', (row['id'],)).fetchall()
@@ -97,6 +103,7 @@ def project_timeline(db, row):
     return timeline[-TIMELINE_LIMIT:]
 
 
+# 【說明】公開的專案清單。
 def project_items(db, owner_key, with_ids=False):
     rows = db.execute('''SELECT p.id, p.name, p.genre, p.stage, p.created_at, p.updated_at, v.tagline
         FROM projects p JOIN project_publications v ON v.project_id = p.id
@@ -119,6 +126,7 @@ def project_items(db, owner_key, with_ids=False):
     return items
 
 
+# 【說明】公開專案的詳細資料。
 def public_details(db, project_id):
     """What a public project shows besides its name (需求 108–111): facts, cover, gallery, downloads, its
     public cards, approved player feedback and the link to the feedback form."""
@@ -146,6 +154,7 @@ def public_details(db, project_id):
     }
 
 
+# 【說明】公開的作品清單。
 def work_items(db, owner_key):
     works = {'decks': [], 'cards': [], 'canvases': []}
     # The project a work belongs to is named only when that project is public too.
@@ -170,6 +179,7 @@ def work_items(db, owner_key):
     return works
 
 
+# 【說明】展示頁的專案加作品。
 def contents(db, owner, with_ids=False):
     projects = project_items(db, owner['owner_key'], with_ids)
     works = work_items(db, owner['owner_key'])
@@ -177,6 +187,7 @@ def contents(db, owner, with_ids=False):
     return projects, works, stats
 
 
+# 【說明】展示頁回傳給前端的全部內容。
 def payload(db, owner, viewer_key):
     is_owner = viewer_key is not None and viewer_key == owner['owner_key']
     projects, works, stats = contents(db, owner, with_ids=is_owner)
@@ -186,11 +197,13 @@ def payload(db, owner, viewer_key):
             'listed': owner['listed'], 'is_owner': is_owner, 'stats': stats, 'projects': projects, 'works': works}
 
 
+# 【說明】示範設計者。
 def seed_owner(public_id):
     key, name, bio = SEED_SHOWCASES[public_id]
     return {'public_id': public_id, 'owner_key': key, 'name': name, 'bio': bio, 'listed': True}
 
 
+# 【說明】找出符合條件的設計者。
 def account_owners(db, where, parameters=()):
     rows = db.execute(f'''SELECT s.user_id, s.public_id, s.handle, s.bio, u.display_name, u.provider
         FROM showcases s JOIN users u ON u.id = s.user_id {where}''', parameters).fetchall()
@@ -198,6 +211,7 @@ def account_owners(db, where, parameters=()):
              'name': row['display_name'], 'bio': row['bio'], 'listed': row['provider'] != 'demo'} for row in rows]
 
 
+# 【說明】有公開內容的人自動產生展示頁。
 def provision_publishers(db):
     """Accounts that published something are listed even if they never opened their own showcase."""
     waiting = db.execute("SELECT id FROM users WHERE provider <> 'demo' AND id NOT IN (SELECT user_id FROM showcases)").fetchall()
@@ -211,6 +225,7 @@ def provision_publishers(db):
             ensure_showcase(db, row['id'])
 
 
+# 【說明】用代號找出設計者。
 def find_owner(db, public_id):
     if public_id in SEED_SHOWCASES:
         return seed_owner(public_id)
@@ -220,6 +235,7 @@ def find_owner(db, public_id):
     return found[0]
 
 
+# 【說明】探索頁上的一張卡片。
 def explore_item(owner, projects, works, stats):
     stamps = [item['updated_at'] for item in projects] + [
         item['updated_at'] for group in works.values() for item in group]
@@ -299,6 +315,7 @@ def explore_item(owner, projects, works, stats):
 # 【停用結束】展示頁（我的展示頁）
 
 
+# 【說明】建立展示頁的表；API 已停用，所以只剩空的 router。
 def create_showcase_router(database_path: Path, auth) -> APIRouter:
     database = partial(open_database, Path(database_path))
     with database() as db:

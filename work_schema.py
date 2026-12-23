@@ -1,3 +1,5 @@
+# 【說明】work_schema.py：建立卡牌、牌組、畫布的資料表和示範作品。
+# 結構：works 存每件作品共同的資料（名稱、擁有者、種類），再依種類到 work_cards、work_decks、canvas_nodes 存細節；deck_cards 記「哪副牌有哪張卡、幾張」。
 """Canvas, card and deck tables, the upgrade of older card tables, and the demo works."""
 import sqlite3
 
@@ -83,6 +85,7 @@ DEMO_DECK_CARDS = [
 ]
 
 
+# 【說明】舊版的卡牌表沒有效果和屬性：建新表、搬資料、刪舊表、改名。
 def migrate_card_table(database_path):
     """Older databases allowed only 角色/法術/道具 and had no effect or attributes: rebuild work_cards once.
 
@@ -116,6 +119,7 @@ def migrate_card_table(database_path):
         connection.close()
 
 
+# 【說明】放入示範作品，擁有者是 seed，任何人都不能修改。
 def seed_demo_works(db):
     """Keep the original toolkit examples, now as read-only backend-owned public records."""
     for work_id, kind, name, game in DEMO_WORKS:
@@ -136,6 +140,7 @@ def seed_demo_works(db):
     db.executemany('INSERT OR IGNORE INTO deck_cards VALUES (?, ?, ?)', DEMO_DECK_CARDS)
 
 
+# 【說明】補上畫布的新欄位（畫布功能已停用，資料表留著）。
 def upgrade_canvas_tables(db):
     """需求 24–26: node category, width, link, picture; edge labels. 需求 34: saved canvas versions."""
     for table, column, definition in (('canvas_nodes', 'category', "TEXT NOT NULL DEFAULT ''"),
@@ -151,6 +156,7 @@ def upgrade_canvas_tables(db):
         data_json TEXT NOT NULL)''')
 
 
+# 【說明】補上卡圖、關鍵字等欄位，並建立卡牌修改紀錄的表。
 def upgrade_card_tables(db):
     """需求 74、85: card picture, keywords and relations; 需求 78、82: card history and deck versions."""
     card_columns = {row[1] for row in db.execute('PRAGMA table_info(work_cards)')}
@@ -177,6 +183,7 @@ def upgrade_card_tables(db):
     ''')
 
 
+# 【說明】依照順序建表、升級、放示範資料；啟動時執行。
 def init_work_database(database_path):
     """Create or upgrade every work table; safe to run on each start."""
     with open_database(database_path) as db:

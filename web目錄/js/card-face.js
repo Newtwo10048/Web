@@ -1,6 +1,8 @@
+// 【說明】card-face.js：卡牌表單的版面。app.js 的 cardForm() 會呼叫這裡的 arrangeCardForm()。
 // 新增／編輯卡牌的版面：左邊是卡面（費用、卡圖、名稱），右邊是其他欄位。
 // 只搬動 app.js 已經做好的欄位，欄位名稱和送出的資料都不變。
 function arrangeCardForm({ form, types, upload, notify }) {
+  // 只在這張表單裡面找元素。
   const $ = selector => form.querySelector(selector);
   const make = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -30,6 +32,7 @@ function arrangeCardForm({ form, types, upload, notify }) {
   face.append(cost, art, file, $('#name'));
 
   const image = $('[name="image"]'), clear = $('#clear-card-image'), project = $('[name="project_id"]');
+  // 清掉目前選的卡圖。
   const empty = () => {
     image.value = '';
     preview.replaceChildren(make('small', '', '點一下上傳圖片'));
@@ -43,6 +46,7 @@ function arrangeCardForm({ form, types, upload, notify }) {
     if (!project.value) return notify('先選「所屬專案」，才能上傳圖片。');
     file.click();
   });
+  // 選好圖片後：檢查大小、上傳、把後端給的檔案編號放進隱藏欄位、顯示預覽。
   file.addEventListener('change', async () => {
     const picked = file.files[0];
     file.value = '';
@@ -65,6 +69,7 @@ function arrangeCardForm({ form, types, upload, notify }) {
 
   // 類型：點一下就填好
   const type = $('#type'), chips = make('p', 'cf-types');
+  // 標示目前選到的類型。
   const mark = () => chips.querySelectorAll('button').forEach(chip => chip.setAttribute('aria-pressed', String(chip.textContent === type.value)));
   types.forEach(name => {
     const chip = make('button', 'chip-button', name);

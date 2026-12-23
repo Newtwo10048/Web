@@ -1,3 +1,4 @@
+# 【說明】version_api.py：版本（v0.1、v0.2…）。按「完成這一版」時，會保存當時的 GDD、卡牌、牌組和統計，再開下一版。
 """Versions of a project: the 做 → 測 → 改 loop, one turn of it at a time (v0.1, v0.2 …).
 
 The current version is the open one (finished_at is NULL); before the first 「完成這一版」 there is no row and
@@ -31,6 +32,7 @@ MAX_VERSIONS = 200
 VersionName = Annotated[str, Field(min_length=1, max_length=16), AfterValidator(single_line)]
 Notes = Annotated[str, Field(max_length=2000), AfterValidator(no_control_characters)]
 
+# finished_at 是空的，代表這一版還在進行中。snapshot_json 是當時內容的完整副本。
 VERSION_TABLE = '''
     CREATE TABLE IF NOT EXISTS project_versions (
         id TEXT PRIMARY KEY,
@@ -59,6 +61,7 @@ VERSION_TABLE = '''
 '''
 
 
+# 【說明】完成版本時送的資料：第幾版、說明、下一版名稱。
 class FinishInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     number: int = Field(ge=1, le=MAX_VERSIONS)   # the version being finished: a second tab gets 409
@@ -72,10 +75,12 @@ class FinishInput(BaseModel):
     # 【停用結束】完成版本時的開發日誌、正式發佈、已知問題
 
 
+# 【說明】標記可以測試（這個功能已停用）。
 class ReadyInput(BaseModel):
     number: int = Field(ge=1, le=MAX_VERSIONS)
 
 
+# 【說明】自動取下一版的名稱：最後的數字加 1，例如 v0.1 → v0.2。
 def next_version_name(name, number):
     """v0.3 → v0.4, v0.9 → v0.10, v1.2 → v1.3; anything else becomes v0.<number>."""
     found = re.fullmatch(r'(v?)(\d+)\.(\d+)', name)
@@ -84,10 +89,12 @@ def next_version_name(name, number):
     return f'v0.{number}'
 
 
+# 【說明】讀取專案的基本資料。
 def project_of(db, project_id):
     return db.execute('SELECT id, name, stage, created_at, owner_key FROM projects WHERE id = ?', (project_id,)).fetchone()
 
 
+# 【說明】找目前的版本。從來沒完成過版本時，就當作 v0.1，從專案建立那天算起。
 def current_version(db, project):
     """The open version, or v0.1 from the project's start when none was ever finished."""
     row = db.execute('SELECT * FROM project_versions WHERE project_id = ? AND finished_at IS NULL ORDER BY number DESC LIMIT 1',
@@ -102,17 +109,21 @@ def current_version(db, project):
     return {'id': None, 'number': 1, 'name': 'v0.1', 'started_at': project['created_at'], 'finished_at': None, 'notes': ''}
 
 
+# 【說明】確認資料庫有沒有這張表。
 def table_exists(db, name):
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone())
 
 
+# 【說明】組出「時間在這個範圍內」的 SQL 條件。
 def window(column, until):
     return f'{column} >= ?' + (f' AND {column} < ?' if until else '')
 
 
+# 【說明】計算這段時間完成幾個任務、試玩幾場、改了幾次卡牌。總覽上的數字就是這裡來的。
 def counts(db, project_id, since, until=None):
     """How much happened in [since, until): the numbers shown on 「今天」 and kept with a finished version."""
     span = (since, until) if until else (since,)
+    # DISTINCT：同一個任務完成兩次也只算一個。
     done = db.execute(f'''SELECT COUNT(DISTINCT task_id) FROM task_events WHERE project_id = ? AND kind = 'status'
         AND detail LIKE '%→ done' AND {window('created_at', until)}''', (project_id, *span)).fetchone()[0]
     made = db.execute(f'SELECT COUNT(*) FROM project_tasks WHERE project_id = ? AND {window("created_at", until)}',
@@ -129,6 +140,7 @@ def counts(db, project_id, since, until=None):
             'card_changes': card_changes}
 
 
+# 【說明】列出這一版實際做了什麼：完成的任務名稱、試玩結果、卡牌修改。
 def summary_of(db, project_id, since, until):
     """What changed in this version, in words people can read back later."""
     span = (since, until)
@@ -151,6 +163,7 @@ def summary_of(db, project_id, since, until):
             'counts': counts(db, project_id, since, until)}
 
 
+# 【說明】把目前的 GDD、卡牌、牌組複製一份。之後就算改了內容，舊版本還是當時的樣子。
 def snapshot_of(db, project_id, uploads):
     """The GDD and the project's cards and decks as they are now (the canvas is left out: it has its own history)."""
     workspace = db.execute('SELECT data_json FROM project_workspaces WHERE project_id = ?', (project_id,)).fetchone()
@@ -166,6 +179,7 @@ def snapshot_of(db, project_id, uploads):
                     (SELECT dc.card_id FROM deck_cards dc JOIN works d ON d.id = dc.deck_id WHERE d.project_id = ?)))
                 ORDER BY w.name, w.id''', (project_id, owner, project_id))]
     names = {card['id']: card['name'] for card in cards}
+    # 卡圖也另外存一份，原圖被刪掉後舊版本仍然看得到。
     for card in cards:
         if not card['image']:
             continue
@@ -190,6 +204,7 @@ def snapshot_of(db, project_id, uploads):
     return {'gdd': gdd, 'cards': cards, 'decks': decks}
 
 
+# 【說明】把版本摘要寫成開發日誌（開發日誌已停用）。
 def devlog_text(version, summary, notes):
     lines = []
     if notes:
@@ -204,6 +219,7 @@ def devlog_text(version, summary, notes):
     return '\n'.join(lines)[:4000]
 
 
+# 【說明】整理一個版本的資料。清單不附完整內容，打開單一版本時才附。
 def version_item(row, with_snapshot=False):
     item = {key: row[key] for key in ('id', 'number', 'name', 'started_at', 'finished_at', 'notes', 'devlog_id')}
     item['summary'] = json.loads(row['summary_json'] or '{}')
@@ -214,26 +230,33 @@ def version_item(row, with_snapshot=False):
     return item
 
 
+# 【說明】檢查登入；修改時另外檢查 CSRF 和次數。
 class VersionAccess:
+    # 【說明】記住 auth，並準備次數限制。
     def __init__(self, auth):
         self.auth = auth
         self.rate_limiter = FixedWindowRateLimiter()
 
+    # 【說明】讀取：要登入。
     def reader(self, request):
         return self.auth.owner_key(self.auth.require_session(request).user_id)
 
+    # 【說明】修改：要登入、CSRF 正確、每分鐘最多 20 次。
     def writer(self, request):
         key = self.auth.owner_key(self.auth.require_session(request, csrf=True).user_id)
         self.rate_limiter.enforce(request, f'version-write:{key}', limit=20)
         return key
 
 
+# 【說明】先確認權限，再讀專案資料。
 def readable_project(db, project_id, key, write=False):
     resolve(db, project_id, key, write=write)   # owner or teammate (需求 102); viewers only read
     return project_of(db, project_id)
 
 
+# 【說明】版本的 API。
 def add_version_routes(router, database, access, uploads):
+    # 【說明】GET versions：目前版本的統計，以及完成過的版本清單。
     @router.get('')
     def list_versions(project_id: str, request: Request):
         key = access.reader(request)
@@ -286,6 +309,7 @@ def add_version_routes(router, database, access, uploads):
     #         return {'ready_at': stamp}
     # 【停用結束】開發歷程、確認可以試玩
 
+    # 【說明】GET versions/{編號}：打開一個舊版本，附上當時的完整內容。
     @router.get('/{version_id}')
     def read_version(project_id: str, version_id: str, request: Request):
         key = access.reader(request)
@@ -312,6 +336,7 @@ def add_version_routes(router, database, access, uploads):
     #     return Response(json.dumps(data, ensure_ascii=False), media_type='application/json', headers={'Cache-Control': 'no-store', 'Content-Disposition': f'attachment; filename="version-{row["number"]}.json"'})
     # 【停用結束】下載版本 JSON
 
+    # 【說明】GET：舊版本裡的卡圖。CSP 的 sandbox 讓瀏覽器只把它當圖片。
     @router.get('/{version_id}/images/{file_id}')
     def read_image(project_id: str, version_id: str, file_id: str, request: Request):
         key = access.reader(request)
@@ -325,14 +350,17 @@ def add_version_routes(router, database, access, uploads):
                 raise HTTPException(404, '此版本沒有保存卡圖。')
             return Response(base64.b64decode(image['data_base64']), media_type=image['mime'], headers={'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox"})
 
+    # 【說明】POST versions/finish：完成這一版。
     @router.post('/finish', status_code=201)
     def finish_version(project_id: str, body: FinishInput, request: Request):
         """「完成這一版」: keep the snapshot and summary, optionally post them as a devlog entry, open the next one."""
         key = access.writer(request)
         with database() as db:
+            # 一開始就鎖住寫入，避免兩個分頁同時按完成而產生兩個版本。
             db.execute('BEGIN IMMEDIATE')
             project = readable_project(db, project_id, key, write=True)
             current = current_version(db, project)
+            # 前端以為的版本和實際不同，代表別的分頁已經完成了。
             if body.number != current['number']:
                 raise HTTPException(409, f'{current["name"]} 已經在別的分頁完成了，請重新載入。')
             if current['number'] >= MAX_VERSIONS:
@@ -343,6 +371,7 @@ def add_version_routes(router, database, access, uploads):
                     or name == current['name']:
                 raise HTTPException(409, f'已經有叫「{name}」的版本，請換一個名稱。')
             stamp = now_iso(current['started_at'])
+            # 做統計和複製內容，存到這一版。
             summary = summary_of(db, project_id, current['started_at'], stamp)
             snapshot = snapshot_of(db, project_id, uploads)
             version_id = current['id'] or uuid4().hex
@@ -364,6 +393,7 @@ def add_version_routes(router, database, access, uploads):
                 db.execute('''INSERT INTO project_versions (id, project_id, number, name, started_at, finished_at, notes,
                     summary_json, snapshot_json, devlog_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                            (version_id, project_id, current['number'], current['name'], current['started_at'], *values))
+            # 最後新增下一版，開始時間就是現在。
             db.execute('''INSERT INTO project_versions (id, project_id, number, name, started_at) VALUES (?, ?, ?, ?, ?)''',
                        (uuid4().hex, project_id, number, name, stamp))
             # 【停用】正式發佈、已知問題
@@ -375,6 +405,7 @@ def add_version_routes(router, database, access, uploads):
                     'devlog_id': devlog_id}
 
 
+# 【說明】建立版本的表，舊資料庫缺欄位就補上。
 def init_version_database(database_path):
     with open_database(database_path) as db:
         db.executescript(VERSION_TABLE)
@@ -385,6 +416,7 @@ def init_version_database(database_path):
                 db.execute(f'ALTER TABLE project_versions ADD COLUMN {column} {definition}')
 
 
+# 【說明】組裝版本的 API。
 def create_version_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     init_version_database(database_path)

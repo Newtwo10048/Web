@@ -1,3 +1,4 @@
+# 【說明】project_tools_api.py：複製專案、建立範例專案、垃圾桶（查看、救回、永久刪除）。
 """Project tools: duplicate a project (需求 16) and the trash of deleted projects (需求 20).
 
 A deleted project is kept for 30 days as a snapshot of all its rows (project_api.snapshot_project); it can
@@ -17,10 +18,12 @@ from project_api import MAX_PROJECTS
 from project_store import TRASH_DAYS, info_of, purge_trash, restore_project, save_info, uploads_dir
 
 
+# 【說明】現在的時間文字。
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
+# 範例專案「星砂航線」的全部內容：GDD、任務、卡牌、牌組。
 SAMPLE = {
     'summary': '兩人對戰的航海卡牌遊戲：收集星砂、派出船隻，先抵達三座星港的人獲勝。這是範例專案，可以隨意修改或刪除。',
     'tagline': '在星砂之海上，搶先抵達三座星港。',
@@ -62,12 +65,14 @@ SAMPLE = {
 }
 
 
+# 【說明】組裝這個檔案的 API。
 def create_project_tools_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     uploads = uploads_dir(database_path)
     rate_limiter = FixedWindowRateLimiter()
     router = APIRouter(tags=['Project tools'])
 
+    # 【說明】開資料庫；中途出錯會整批取消。
     @contextmanager
     def database():
         connection = sqlite3.connect(database_path, timeout=10)
@@ -79,6 +84,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
         finally:
             connection.close()
 
+    # 【說明】修改前的檢查：登入、CSRF、每分鐘最多 30 次。
     def writer(request):
         key = auth.owner_key(auth.require_session(request, csrf=True).user_id)
         retry_after = rate_limiter.retry_after(request, f'project-tools:{key}', limit=30)
@@ -86,10 +92,12 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
             raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited', {'Retry-After': str(retry_after)})
         return key
 
+    # 【說明】專案數到上限就回 409，不能再新增。
     def room_for_one(db, key):
         if db.execute('SELECT COUNT(*) FROM projects WHERE owner_key = ?', (key,)).fetchone()[0] >= MAX_PROJECTS:
             raise HTTPException(409, f'每個帳號最多 {MAX_PROJECTS} 個專案，請先刪除不需要的專案。')
 
+    # 【說明】POST duplicate：複製專案。GDD、任務、卡牌都複製，任務全部回到「待辦」。
     @router.post('/api/projects/{project_id}/duplicate', status_code=201)
     def duplicate(project_id: str, request: Request):
         """A private copy for a v2 or another direction: GDD, tasks (as to-do), facts and the project's works."""
@@ -112,6 +120,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
             if workspace:
                 db.execute('INSERT INTO project_workspaces (project_id, owner_key, data_json, updated_at) VALUES (?, ?, ?, ?)',
                            (new_id, key, workspace['data_json'], stamp))
+            # mapping 記住「舊作品編號 → 新作品編號」，任務裡的引用才能改指到新的。
             mapping = copy_works(db, key, project_id, new_id, stamp)
             task_columns = [row[1] for row in db.execute('PRAGMA table_info(project_tasks)')]
             for task in db.execute('SELECT * FROM project_tasks WHERE project_id = ?', (project_id,)).fetchall():
@@ -128,6 +137,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
                            [row[name] for name in names])
         return {'id': new_id, 'name': name}
 
+    # 【說明】複製卡牌、畫布、牌組。卡牌先複製，牌組才能指到新的卡牌。
     def copy_works(db, key, project_id, new_id, stamp):
         mapping = {}
         works = db.execute('''SELECT * FROM works WHERE owner_key = ? AND project_id = ?
@@ -157,6 +167,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
                                (copy_id, card, line['quantity']))
         return mapping
 
+    # 【說明】POST api/projects/sample：建立一個內容完整的範例專案。
     @router.post('/api/projects/sample', status_code=201)
     def sample(request: Request):
         """需求 2: a full example project of your own (星砂航線) — GDD, tasks, a canvas, cards and a deck, a playtest —
@@ -175,6 +186,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
                                        'play_minutes': 25, 'age_min': 10, 'platform': '實體卡牌'})
             db.execute('INSERT INTO project_workspaces (project_id, owner_key, data_json, updated_at) VALUES (?, ?, ?, ?)',
                        (project_id, key, json.dumps(SAMPLE['workspace'], ensure_ascii=False), stamp))
+            # 依照上面的 SAMPLE 一項一項寫進資料庫。
             for index, (title, status, days, labels, description) in enumerate(SAMPLE['tasks']):
                 db.execute('''INSERT INTO project_tasks (project_id, id, title, status, stage, due_date, description, links_json,
                         playtest_id, created_at, updated_at, labels_json) VALUES (?, ?, ?, ?, 'prototype', ?, ?, '[]', NULL, ?, ?, ?)''',
@@ -215,6 +227,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
                 pass   # the progress tables appear with the first use of progress_api
         return {'id': project_id, 'name': '星砂航線（範例）'}
 
+    # 【說明】GET api/project-trash：垃圾桶清單。順便把超過 30 天的永久刪除。
     @router.get('/api/project-trash')
     def list_trash(request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
@@ -228,6 +241,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
             items.append({**dict(row), 'purge_on': until.date().isoformat()})
         return {'items': items, 'days': TRASH_DAYS}
 
+    # 【說明】POST restore：把專案從垃圾桶救回來。
     @router.post('/api/project-trash/{project_id}/restore')
     def restore(project_id: str, request: Request):
         key = writer(request)
@@ -242,6 +256,7 @@ def create_project_tools_router(database_path: Path, auth) -> APIRouter:
             db.execute('DELETE FROM project_trash WHERE id = ?', (project_id,))
         return {'id': project_id, 'restored': True}
 
+    # 【說明】DELETE：永久刪除，無法再救回。
     @router.delete('/api/project-trash/{project_id}')
     def purge(project_id: str, request: Request):
         key = writer(request)

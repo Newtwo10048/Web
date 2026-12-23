@@ -1,3 +1,4 @@
+// 【說明】feedback.js：玩家填的回饋表（feedback.html?p=代號），不用登入。
 // Feedback form for players (需求 90、111): feedback.html?p=REF, no login, anonymous: only what they write is sent.
 import { fetchJson } from './api.js';
 
@@ -5,12 +6,14 @@ const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
 const ref = (params.get('p') || '').trim();
 
+// 【說明】顯示狀態或錯誤訊息。
 function status(text, isError = false) {
   $('#feedback-status').textContent = text;
   $('#feedback-status').classList.toggle('error', isError);
   $('#feedback-status').hidden = !text;
 }
 
+// 【說明】用網址上的代號讀取專案名稱，成功才顯示表單。
 async function load() {
   if (!/^[A-Za-z0-9]{6,20}$/.test(ref)) { status('這個回饋表連結不完整，請向設計者再要一次。', true); return; }
   try {
@@ -30,6 +33,7 @@ async function load() {
   }
 }
 
+// 【說明】玩家按送出：檢查有沒有填，再 POST 給後端。這裡沒有登入，所以不帶 CSRF Token。
 $('#feedback-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = new FormData(event.target);

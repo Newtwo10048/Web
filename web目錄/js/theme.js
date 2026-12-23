@@ -1,3 +1,4 @@
+// 【說明】theme.js：深色／淺色模式的按鈕。選擇記在瀏覽器的 LocalStorage。
 'use strict';
 
 // Dark mode is a UI preference, so LocalStorage is appropriate (it never travels to the server).
@@ -7,6 +8,7 @@ let storedTheme = null;
 try { storedTheme = localStorage.getItem(themeKey); } catch {}
 const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
 
+// 【說明】建立按鈕裡的圖示和文字。
 function part(className, text) {
   const item = document.createElement('span');
   item.className = className;
@@ -14,6 +16,7 @@ function part(className, text) {
   return item;
 }
 
+// 【說明】套用主題：在 <html> 加上 data-theme，CSS 就會換一組顏色。
 function applyTheme(theme) {
   const dark = theme === 'dark';
   document.documentElement.dataset.theme = theme;
@@ -28,6 +31,7 @@ applyTheme(storedTheme === 'dark' || storedTheme === 'light'
   ? storedTheme
   : systemDark ? 'dark' : 'light');
 
+// 【說明】按一下就換成另一種，並記住。
 themeButton.addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   applyTheme(next);

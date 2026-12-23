@@ -1,3 +1,5 @@
+# 【說明】project_schema.py：建立資料表，並把舊版資料庫升級成新版。每次啟動都會跑，重複執行也安全。
+# SQL 小抄：PRIMARY KEY 主鍵（不重複）；NOT NULL 不能是空值；CHECK 限制內容；REFERENCES … ON DELETE CASCADE 表示主資料刪掉時，跟著一起刪；INDEX 索引，讓查詢變快。
 """Project tables, upgrades of older databases, and the demo rows shown before anyone signs in."""
 import json
 from uuid import uuid4
@@ -8,6 +10,7 @@ from project_models import TaskInput
 from project_store import purge_trash, remove_files
 
 # Demo rows so the W07 overview has data before anyone signs in. Owner 'seed' cannot sign in.
+# 還沒有人使用時，總覽上顯示的示範專案。
 SEEDS = [
     ('demo-1', '星砂航線', 'card', 'prototype', '兩人對戰的航海卡牌遊戲，正在調整起手資源的數量。'),
     ('demo-2', '午夜圖書館', 'board', 'playtest', '合作解謎桌遊：玩家要在閉館前找回失蹤的書。'),
@@ -32,6 +35,7 @@ SEED_HISTORY = {
                ('prototype', 'playtest', '2026-10-30T08:00:00.000000+00:00')],
 }
 
+# projects：專案基本資料。project_workspaces：每個專案的 GDD（整包 JSON 存在 data_json）。
 PROJECT_TABLES = '''
     CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY,
@@ -51,6 +55,7 @@ PROJECT_TABLES = '''
         updated_at TEXT NOT NULL
     );
 '''
+# 其他表：project_tasks 任務、project_playtests 試玩、project_files 檔案、project_info 補充資料、project_trash 垃圾桶、task_events 任務紀錄等。
 DETAIL_TABLES = '''
     -- Completion criteria were removed from the product; the table stays so old rows are not destroyed.
     CREATE TABLE IF NOT EXISTS project_stage_criteria (
@@ -183,6 +188,7 @@ DETAIL_TABLES = '''
 '''
 
 
+# 【說明】舊資料庫只允許四個階段：建新表、搬資料、刪舊表、改名，補上第五個。
 def add_production_stage(db):
     """Older databases allowed four stages: rebuild the projects table once with 'production'."""
     project_schema = db.execute(
@@ -207,6 +213,7 @@ def add_production_stage(db):
         db.execute('CREATE INDEX projects_by_owner ON projects(owner_key)')
 
 
+# 【說明】任務表缺哪個欄位就補哪個。PRAGMA table_info 可以查一張表有哪些欄位。
 def add_task_columns(db):
     task_columns = {row[1] for row in db.execute('PRAGMA table_info(project_tasks)')}
     for column, definition in (('description', "TEXT NOT NULL DEFAULT ''"), ('links_json', "TEXT NOT NULL DEFAULT '[]'"),
@@ -234,6 +241,7 @@ def add_task_columns(db):
                 db.execute('UPDATE project_tasks SET playtest_decision = ? WHERE project_id = ? AND id = ?', (matches[0], row['project_id'], row['id']))
 
 
+# 【說明】檔案表補上「是否公開」和「備註」欄位。
 def add_file_columns(db):
     """需求 108、110: an asset can be shown on the public showcase, with a short note."""
     file_columns = {row[1] for row in db.execute('PRAGMA table_info(project_files)')}
@@ -242,6 +250,7 @@ def add_file_columns(db):
             db.execute(f'ALTER TABLE project_files ADD COLUMN {column} {definition}')
 
 
+# 【說明】建立團隊相關的表（團隊功能已停用，表還留著）。
 def add_team_tables(db):
     """需求 102–107: teammates, invite links, read-only share links, who is online, @mentions; who did what."""
     ensure_member_tables(db)
@@ -259,6 +268,7 @@ def add_team_tables(db):
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 
+# 【說明】任務已經不在了，就清掉它留下的留言和紀錄。
 def remove_orphan_task_notes(db):
     # Comments and history of tasks that were deleted (and not brought back with 「復原」).
     for table in ('task_comments', 'task_events'):
@@ -266,12 +276,14 @@ def remove_orphan_task_notes(db):
             (SELECT 1 FROM project_tasks t WHERE t.project_id = {table}.project_id AND t.id = {table}.task_id)''')
 
 
+# 【說明】任務已經不在了，就清掉它留下的附件。
 def remove_orphan_files(db, uploads):
     # A deleted task keeps its attachments until the next start, so 「復原」 can bring them back.
     remove_files(db, uploads, '''SELECT f.id FROM project_files f WHERE f.task_id IS NOT NULL AND NOT EXISTS
         (SELECT 1 FROM project_tasks t WHERE t.project_id = f.project_id AND t.id = f.task_id)''', ())
 
 
+# 【說明】最早的版本把任務存在 GDD 裡，這裡搬到獨立的任務表。
 def move_legacy_tasks(db, project_id, legacy_tasks):
     """Tasks once lived in the workspace JSON; copy them to project_tasks, renaming repeated IDs."""
     project = db.execute('SELECT stage FROM projects WHERE id = ?', (project_id,)).fetchone()
@@ -290,6 +302,7 @@ def move_legacy_tasks(db, project_id, legacy_tasks):
              task.due_date.isoformat() if task.due_date else None, stamp, stamp))
 
 
+# 【說明】檢查每個專案的 GDD，有舊任務就搬走。
 def migrate_workspaces(db):
     for workspace in db.execute('SELECT project_id, data_json FROM project_workspaces').fetchall():
         saved = json.loads(workspace['data_json'])
@@ -300,6 +313,7 @@ def migrate_workspaces(db):
                    (json.dumps(saved, ensure_ascii=False), workspace['project_id']))
 
 
+# 【說明】把示範專案設為公開，並補上日期和階段紀錄。
 def seed_demo_showcases(db):
     """Publish the demo rows and give them owners, start dates and stage history; safe on every start."""
     for project_id, _name, _genre, _stage, summary in SEEDS:
@@ -315,6 +329,7 @@ def seed_demo_showcases(db):
                 VALUES (?, ?, ?, ?, '')''', [(project_id, *change) for change in SEED_HISTORY.get(project_id, [])])
 
 
+# 【說明】新增示範專案；已經有就略過（INSERT OR IGNORE）。
 def seed_demo_projects(db):
     # Distinct past timestamps: a stable newest-first order, and new projects always sort above the demos.
     db.executemany('INSERT OR IGNORE INTO projects VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -323,6 +338,7 @@ def seed_demo_projects(db):
     seed_demo_showcases(db)
 
 
+# 【說明】依照順序執行上面所有步驟。project_api.py 在啟動時呼叫。
 def init_project_database(database_path, uploads):
     """Create or upgrade every project table; safe to run on each start."""
     with open_database(database_path) as db:

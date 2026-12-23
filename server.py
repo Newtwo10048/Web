@@ -131,9 +131,12 @@ async def validation_error(request, exc):
     return JSONResponse(status_code=422, content={'detail': '請修正表單欄位後再送出。', 'errors': errors})
 
 
+# 【說明】回傳一個「處理 404 的函式」。包一層是為了把 auth 帶進去使用。
 def friendly_not_found_for(auth):
+    # 【說明】打錯網頁網址時顯示好看的 404 頁；API 的 404 則照常回傳 JSON。
     async def friendly_not_found(request, exc):
         """需求 9: a page that does not exist gets an explanation and a way back; the API keeps its JSON answers."""
+        # 三個條件都成立才顯示網頁：是 404、不是 API、瀏覽器要的是 HTML。
         wants_page = (exc.status_code == 404 and request.method == 'GET' and '/api/' not in request.url.path
                       and 'text/html' in request.headers.get('accept', '') and NOT_FOUND_PAGE.is_file())
         if not wants_page:
@@ -145,6 +148,7 @@ def friendly_not_found_for(auth):
     return friendly_not_found
 
 
+# 【說明】展示頁分享到社群時的標題與圖片（展示頁已停用）。
 def showcase_preview(database_path, auth, public_id):
     """Title, description and picture for a showcase link preview, or None (nothing public, or no such page)."""
     handle = public_id.lower().lstrip('@')
@@ -173,7 +177,9 @@ def showcase_preview(database_path, auth, public_id):
             'image': f"api/public-files/{project['cover_file_id']}" if project['cover_file_id'] else None}
 
 
+# 【說明】展示頁的網頁路由（展示頁已停用）。
 def add_showcase_page(app, path, auth):
+    # 【說明】把設計者名稱放進展示頁的 <head>，分享連結時就有預覽。
     @app.get('/showcase.html', include_in_schema=False)
     def showcase_page(u: str = ''):
         """需求 113: a shared showcase link shows the designer's name, a line about them and a picture."""
@@ -208,6 +214,7 @@ def create_app(database_path=None, settings=None, google_exchange=None, allowed_
     app.state.database_path = path
 
     # include_router：把每個檔案的 API 裝進來。漏掉一行，那個檔案的 API 就全部變成 404。
+    # include_router：把每個檔案的 API 裝進網站。每一行對應一個 xxx_api.py。
     app.include_router(create_auth_router(auth))
     app.include_router(create_project_router(path, auth))
     app.include_router(create_member_router(path, auth))
@@ -231,6 +238,7 @@ def create_app(database_path=None, settings=None, google_exchange=None, allowed_
     # 【停用結束】展示頁
     # API routes must come before the catch-all static mount.
     # 上面的 API 都沒對到，才把網址當成「web目錄」裡的檔案，所以這行必須放在最後。
+    # 其他網址都當成檔案，到「web目錄」裡找。要放在最後，才不會搶走 API 的網址。
     app.mount("/", StaticFiles(directory=ROOT / "web目錄", html=True), name="site")
     return app
 
@@ -238,4 +246,5 @@ def create_app(database_path=None, settings=None, google_exchange=None, allowed_
 # 真正建立 app。啟動指令 uvicorn server:app 的意思就是「server.py 裡面的 app」。
 app = create_app(allowed_clients=allowed_clients_from_env())
 # 需求 123–125: email reminders run beside the real server only (tests build their own app and send nothing).
-app.router.on_startup.append(lambda: start_reminder_thread(app.state.database_path))
+# 【停用】Email 通知：不啟動寄信的背景執行緒
+# app.router.on_startup.append(lambda: start_reminder_thread(app.state.database_path))

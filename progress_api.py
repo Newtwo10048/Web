@@ -1,3 +1,4 @@
+# 【說明】progress_api.py：專案進度。目前只剩讀取（里程碑、統計），修改的 API 都已停用。
 """Progress of a project (需求 66–70): milestones with countdowns, stage names of the project's own,
 rounds such as 「原型 v2」, a statistics view, and a retrospective when the project is done.
 
@@ -38,6 +39,7 @@ LINK_KINDS = (('drive.google.com', 'drive'), ('docs.google.com', 'drive'), ('fig
               ('gitlab.com', 'git'), ('bitbucket.org', 'git'), ('itch.io', 'itch'), ('miro.com', 'miro'), ('trello.com', 'trello'))
 
 
+# 【說明】外部連結（這個功能已停用）。
 class LinkInput(BaseModel):
     """需求 99: one place for the project's outside links (Google Drive, Figma, Notion, Discord…)."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -45,6 +47,7 @@ class LinkInput(BaseModel):
     url: Annotated[str, Field(min_length=8, max_length=500, pattern=r'^https?://[^\s<>"]+$')]
 
 
+# 【說明】從網址判斷是哪個服務（這個功能已停用）。
 def link_kind(url):
     host = url.split('/')[2].lower().split(':')[0] if url.count('/') >= 2 else ''
     for domain, kind in LINK_KINDS:
@@ -53,6 +56,7 @@ def link_kind(url):
     return 'link'
 
 
+# 【說明】里程碑的欄位（修改功能已停用）。
 class MilestoneInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: Name
@@ -60,12 +64,14 @@ class MilestoneInput(BaseModel):
     done: bool = False
 
 
+# 【說明】修改里程碑的欄位（已停用）。
 class MilestoneUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: Name | None = None
     due_date: date | None = None
     done: bool | None = None
 
+    # 【說明】至少要改一個欄位。
     @model_validator(mode='after')
     def something_to_change(self):
         changes = self.model_dump(exclude_unset=True)
@@ -74,16 +80,19 @@ class MilestoneUpdate(BaseModel):
         return self
 
 
+# 【說明】自訂階段名稱（已停用）。
 class StageNames(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     labels: dict[Stage, Label] = Field(default_factory=dict)
 
 
+# 【說明】階段的輪數（已停用）。
 class RoundInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     stage: Stage
 
 
+# 【說明】專案回顧（已停用）。
 class RetroInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     good: Long = ''
@@ -92,10 +101,12 @@ class RetroInput(BaseModel):
     publish: bool = False   # also post the release notes as a public development-log entry
 
 
+# 【說明】現在的時間文字。
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
+# 【說明】建立里程碑、連結、進度的表；已經有就跳過。
 def ensure_progress_tables(db):
     db.executescript('''
         CREATE TABLE IF NOT EXISTS project_milestones (
@@ -123,6 +134,7 @@ def ensure_progress_tables(db):
     ''')
 
 
+# 【說明】讀取自訂的階段名稱、輪數和回顧；沒有就給空的。
 def progress_row(db, project_id):
     row = db.execute('SELECT * FROM project_progress WHERE project_id = ?', (project_id,)).fetchone()
     if not row:
@@ -131,6 +143,7 @@ def progress_row(db, project_id):
             'retro': json.loads(row['retro_json']) if row['retro_json'] else None}
 
 
+# 【說明】儲存上面那些資料。
 def save_progress(db, project_id, data):
     db.execute('''INSERT INTO project_progress (project_id, stage_labels_json, rounds_json, retro_json) VALUES (?, ?, ?, ?)
         ON CONFLICT(project_id) DO UPDATE SET stage_labels_json = excluded.stage_labels_json,
@@ -139,6 +152,7 @@ def save_progress(db, project_id, data):
                 json.dumps(data['retro'], ensure_ascii=False) if data['retro'] else None))
 
 
+# 【說明】這個專案使用的階段名稱，沒有自訂就用預設。
 def stage_labels(db, project_id):
     """Each stage key with this project's name for it (used by the export and the showcase)."""
     try:
@@ -148,6 +162,7 @@ def stage_labels(db, project_id):
     return {key: labels.get(key) or name for key, name in STAGES.items()}
 
 
+# 【說明】整理一個里程碑，並算出還剩幾天。
 def milestone(row):
     item = dict(row)
     item.pop('project_id', None)
@@ -156,10 +171,12 @@ def milestone(row):
     return item
 
 
+# 【說明】算出某一天所屬那一週的星期一。
 def week_start(day):
     return day - timedelta(days=day.weekday())
 
 
+# 【說明】統計：最近 8 週每週完成幾個任務、每個階段待了幾天、任務總數與逾期數。
 def project_stats(db, project_id, stage, created_at):
     """需求 69: tasks finished per week (last 8 weeks), days spent in each stage, and task totals."""
     today = date.today()
@@ -183,6 +200,7 @@ def project_stats(db, project_id, stage, created_at):
     except (TypeError, ValueError):
         cursor = None
     current = switches[0]['from_stage'] if switches and switches[0]['from_stage'] in days else stage
+    # 照時間順序走過每次切換，把中間的天數加到當時的階段。
     for switch in switches:
         try:
             when = datetime.fromisoformat(switch['changed_at'])
@@ -209,11 +227,13 @@ def project_stats(db, project_id, stage, created_at):
             'totals': {'tasks': len(tasks), 'done': sum(task['status'] == 'done' for task in tasks), 'overdue': overdue}}
 
 
+# 【說明】組裝進度的 API。
 def create_progress_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     rate_limiter = FixedWindowRateLimiter()
     router = APIRouter(prefix='/api/projects/{project_id}', tags=['Project progress'])
 
+    # 【說明】開資料庫；第一次使用時順便建表。
     @contextmanager
     def database():
         connection = sqlite3.connect(database_path, timeout=10)
@@ -226,9 +246,11 @@ def create_progress_router(database_path: Path, auth) -> APIRouter:
         finally:
             connection.close()
 
+    # 【說明】讀取：要登入。
     def reader(request):
         return auth.owner_key(auth.require_session(request).user_id)
 
+    # 【說明】修改：要登入、CSRF、限制次數。
     def writer(request):
         key = auth.owner_key(auth.require_session(request, csrf=True).user_id)
         retry_after = rate_limiter.retry_after(request, f'progress-write:{key}', limit=60)
@@ -236,20 +258,24 @@ def create_progress_router(database_path: Path, auth) -> APIRouter:
             raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited', {'Retry-After': str(retry_after)})
         return key
 
+    # 【說明】確認權限後，讀出專案的名稱、階段、建立時間。
     def own_project(db, project_id, key):
         resolve(db, project_id, key)   # owner or teammate (需求 102); viewers only read
         return db.execute('SELECT id, name, stage, created_at FROM projects WHERE id = ?', (project_id,)).fetchone()
 
+    # 【說明】這個專案的里程碑，依日期排序。
     def milestones(db, project_id):
         return [milestone(row) for row in db.execute(
             'SELECT * FROM project_milestones WHERE project_id = ? ORDER BY due_date, created_at', (project_id,))]
 
+    # 【說明】把里程碑、階段名稱和統計組成一份回應。
     def summary(db, project):
         data = progress_row(db, project['id'])
         return {'milestones': milestones(db, project['id']), 'stage_labels': data['labels'],
                 'rounds': data['rounds'], 'retro': data['retro'], 'presets': STAGE_PRESETS,
                 'stats': project_stats(db, project['id'], project['stage'], project['created_at'])}
 
+    # 【說明】GET progress：前端 project-detail.js 的 loadProgress() 呼叫。
     @router.get('/progress')
     def get_progress(project_id: str, request: Request):
         key = reader(request)

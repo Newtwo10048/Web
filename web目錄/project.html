@@ -17,6 +17,7 @@
 </head>
 <body class="workspace-page">
   <a class="skip-link" href="#main">跳到主要內容</a>
+  <!-- 【說明】頁首。帳號區由 js/account-menu.js 填入。 -->
   <header class="site-header">
     <div class="header-start">
       <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
@@ -30,6 +31,7 @@
   </header>
 
   <!-- Left sidebar: the studio-wide links (總功能) first, then this project's sections, stages and tools. -->
+  <!-- 【說明】左側導覽。role="tab" 的按鈕是分頁，data-panel 寫的是要顯示下面哪一個區塊。 -->
   <aside class="studio-sidebar" id="sidebar" aria-label="專案導覽" data-resizable-from="960">
     <p class="nav-caption" id="nav-global">總功能</p>
     <nav class="studio-nav site-nav" data-site-nav="project" aria-labelledby="nav-global"></nav>
@@ -87,6 +89,7 @@
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
+  <!-- 【說明】主要內容：每個分頁是一個 section（panel-…），由 js/project-detail.js 的 setTab() 切換。 -->
   <main id="main" class="project-main">
     <section class="project-heading">
       <p class="breadcrumb"><a href="studio.html#my-projects">我的專案</a><span aria-hidden="true"> / </span><b id="project-name">專案工作區</b> <span id="project-meta" class="project-meta"></span></p>
@@ -116,6 +119,7 @@
     <!-- 【停用結束】切換階段的提醒 -->
     <div id="workspace-content" hidden>
       <!-- 「今天」: where the project is, the one next step, and what is waiting (filled by project-detail.js). -->
+      <!-- 【說明】分頁：總覽。內容由 renderToday() 畫出。 -->
       <section id="panel-today" class="workspace-panel today-panel" role="tabpanel" aria-labelledby="tab-today">
         <section id="sample-guide" class="today-card" hidden aria-label="範例專案導覽">
           <h3>跟著星砂航線完成一次迭代</h3>
@@ -159,10 +163,12 @@
         </div>
       </section>
 
+      <!-- 【說明】分頁：想法與 GDD。內容由 renderIdeas() 畫出，打字後會自動儲存。 -->
       <section id="panel-ideas" class="workspace-panel" role="tabpanel" aria-labelledby="tab-ideas" hidden>
         <!-- 需求 12、13、15: the project's summary, facts and cover. -->
         <details id="project-info" class="project-info">
           <summary>專案資料與封面</summary>
+          <!-- 【說明】專案資料：標籤、人數、時長、平台。按儲存才送出（PATCH）。 -->
           <form id="info-form" class="workspace-form info-form">
             <!-- 【停用】簡介（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
             <!--
@@ -202,6 +208,7 @@
           -->
           <!-- 【停用結束】規則書章節、GDD 版本紀錄、下載 Word、列印、規則書模式 -->
         </div>
+        <!-- 【說明】GDD 章節放在這個表單裡，沒有儲存按鈕，因為是自動儲存（PUT workspace）。 -->
         <form id="ideas-form" class="workspace-form gdd-form">
           <div id="gdd-sections" class="gdd-sections"></div>
           <details id="glossary" class="glossary">
@@ -228,7 +235,9 @@
       -->
       <!-- 【停用結束】素材庫 -->
 
+      <!-- 【說明】分頁：看板。任務由 renderTasks() 畫出。 -->
       <section id="panel-kanban" class="workspace-panel" role="tabpanel" aria-labelledby="tab-kanban" hidden>
+        <!-- 【說明】新增待辦的表單：送出後呼叫 POST tasks。 -->
         <form id="task-form" class="task-form">
           <label class="visually-hidden" for="task-title">新增待辦事項</label>
           <input id="task-title" name="title" required maxlength="120" placeholder="例如：完成第一版戰鬥流程">
@@ -265,13 +274,16 @@
           -->
           <!-- 【停用結束】匯入任務、欄位設定、任務數量 -->
         </div>
+        <!-- 【說明】看板的欄位和任務卡片會放進這個空的 div。 -->
         <div id="kanban-board" class="kanban-board"></div>
       </section>
 
+      <!-- 【說明】分頁：試玩紀錄。清單由 renderPlaytests() 畫出。 -->
       <section id="panel-playtests" class="workspace-panel" role="tabpanel" aria-labelledby="tab-playtests" hidden>
         <div class="playtest-main">
         <details class="playtest-new" id="playtest-new">
           <summary>＋ 新增試玩紀錄</summary>
+          <!-- 【說明】新增和編輯試玩紀錄共用這個表單。name 屬性就是送給後端的欄位名稱。 -->
           <form id="playtest-form" class="workspace-form playtest-form">
             <label>日期<input name="played_on" type="date" required></label>
             <label>人數<input name="players" type="number" min="1" max="20" inputmode="numeric" placeholder="例如：3"></label>
@@ -313,6 +325,7 @@
         </section>
         -->
         <!-- 【停用結束】現場模式、盲測包 -->
+        <!-- 【說明】平衡數據（各座位勝率），由 renderBalance() 畫出。 -->
         <div id="balance-box" class="balance-box"></div>
         <!-- 【停用】測試者名單（恢復：把這段的註解符號拿掉，並恢復 JS 與後端的同名區塊） -->
         <!--
@@ -327,6 +340,7 @@
         <div id="playtest-list" class="playtest-list"></div>
         </div>
         <!-- 需求 90、91、111: answers from players through the feedback link, a summary, and moderation. -->
+        <!-- 【說明】玩家回饋：給玩家的連結和收到的內容。 -->
         <section class="feedback-box" aria-labelledby="feedback-heading">
           <h3 id="feedback-heading">玩家回饋 <small id="feedback-count"></small></h3>
           <p class="form-hint">把這個連結給測試者，不用登入就能填。</p>
@@ -377,9 +391,11 @@
       <section id="panel-canvas" class="workspace-panel tool-panel" role="tabpanel" aria-labelledby="tab-canvas" hidden></section>
       -->
       <!-- 【停用結束】開發日誌、靈感畫布 -->
+      <!-- 【說明】分頁：卡牌與牌組。第一次打開時，openTool() 會用 iframe 把 index.html 放進來。 -->
       <section id="panel-decks" class="workspace-panel tool-panel" role="tabpanel" aria-labelledby="tab-decks" hidden></section>
 
       <!-- 需求 66–70: milestones, statistics, the project's own stage names and rounds, the retrospective. -->
+      <!-- 【說明】分頁：版本。內容由 renderVersions() 畫出。 -->
       <section id="panel-progress" class="workspace-panel progress-panel" role="tabpanel" aria-labelledby="tab-progress" hidden>
         <!-- Versions (version_api.py): one turn of 做 → 測 → 改 each, with a snapshot of the GDD, cards and decks. -->
         <section class="progress-block" aria-labelledby="versions-title">
@@ -530,6 +546,7 @@ git push origin main</code></pre>
   <div id="toast" role="status" aria-live="polite"></div>
   <!-- 需求 39: earlier versions of the GDD. -->
   <!-- 「完成這一版」: a summary of the version, notes, the next version's name, and an optional devlog entry. -->
+  <!-- 【說明】完成這一版的對話框（openFinish）。 -->
   <dialog id="finish-dialog" class="column-dialog finish-dialog" aria-labelledby="finish-title">
     <form id="finish-form" method="dialog">
       <h2 id="finish-title">完成這一版</h2>
@@ -550,6 +567,7 @@ git push origin main</code></pre>
     </form>
   </dialog>
   <!-- A finished version: its summary and the GDD, cards and decks as they were. -->
+  <!-- 【說明】查看舊版本的對話框（showVersion）。 -->
   <dialog id="version-dialog" class="column-dialog" aria-labelledby="version-title">
     <h2 id="version-title">版本</h2>
     <div id="version-comparison" class="version-block"></div>

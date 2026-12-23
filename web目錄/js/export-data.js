@@ -1,20 +1,24 @@
+// 【說明】export-data.js：「下載我的資料」，把自己的專案和作品存成一個 JSON 檔。
 // 下載我的資料: what this account keeps on the site, saved as one JSON file by the browser.
 // It only reads, through the same endpoints the pages already use; nothing is sent anywhere else.
 // Attachments are listed by name here; a project's 「匯出專案 → ZIP」 includes the files themselves.
 import { authJson } from './auth.js';
 
+// 【說明】檔名用的時間，例如 20261223-1430。
 const stamp = () => {
   const now = new Date();
   const pad = value => String(value).padStart(2, '0');
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
 };
 
+// 【說明】從現有的 API 把資料一項一項讀回來，組成一個物件。
 export async function collectMyData() {
   const me = await authJson('api/auth/me');
   const { items: projects = [] } = await authJson('api/member/projects');
   const detailed = [];
   for (const project of projects) {
     const id = encodeURIComponent(project.id);
+    // Promise.all：三個請求同時送出，全部回來才繼續，比一個一個等快。
     const [workspace, workflow, playtests] = await Promise.all([
       authJson(`api/projects/${id}/workspace`),
       authJson(`api/projects/${id}/workflow`),
@@ -49,6 +53,7 @@ export async function collectMyData() {
 }
 
 // Returns counts for the message shown afterwards.
+// 【說明】把資料變成檔案並下載。Blob 是存在瀏覽器裡的檔案內容。
 export async function downloadMyData() {
   const data = await collectMyData();
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -57,6 +62,7 @@ export async function downloadMyData() {
   link.href = url;
   link.download = `playground-${stamp()}.json`;
   document.body.append(link);
+  // 做一個看不見的下載連結，用程式按下去。
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);

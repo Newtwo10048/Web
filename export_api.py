@@ -1,3 +1,5 @@
+# 【說明】export_api.py：匯出整個專案。目前只開放 ZIP（刪除專案前的下載備份會用到），其他格式已停用。
+# 做法：collect() 把資料全部收集起來 → markdown() 寫成文件 → zip_archive() 包成 ZIP。
 """Export one whole project (需求 117): GET api/projects/{id}/export?format=json|md|zip.
 
 JSON keeps every field, Markdown is a readable document (GDD, tasks, playtests, cards, decks, canvases), and
@@ -28,11 +30,13 @@ GDD_LABELS = (('premise', '一句話概念'), ('world', '世界觀與故事'), (
 UNSAFE_NAME = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
 
 
+# 【說明】把專案名稱整理成可以當檔名的文字。
 def file_stem(name):
     stem = UNSAFE_NAME.sub('', name).strip(' .')[:60]
     return stem or 'project'
 
 
+# 【說明】組出下載用的標頭，讓中文檔名可以正常顯示。
 def attachment(filename):
     """RFC 6266: a plain ASCII name for older browsers, then the real (UTF-8) name."""
     stem, _, extension = filename.rpartition('.')
@@ -41,6 +45,7 @@ def attachment(filename):
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename)}"
 
 
+# 【說明】ZIP 裡檔名重複時，在後面加 -2、-3。
 def unique_name(name, used):
     """A safe file name inside the ZIP; a second 「草圖.png」 becomes 「草圖-2.png」."""
     stem, dot, extension = name.rpartition('.')
@@ -55,6 +60,7 @@ def unique_name(name, used):
     return candidate
 
 
+# 【說明】收集任務，連同附件和留言。
 def collect_tasks(db, project_id, files):
     tasks = []
     for row in db.execute('''SELECT * FROM project_tasks WHERE project_id = ?
@@ -71,6 +77,7 @@ def collect_tasks(db, project_id, files):
     return tasks
 
 
+# 【說明】收集里程碑和回顧。
 def collect_progress(db, project_id):
     """Milestones, the project's own stage names and rounds, and the retrospective (需求 66–70)."""
     try:
@@ -85,6 +92,7 @@ def collect_progress(db, project_id):
                         'retro': json.loads(progress['retro_json']) if progress and progress['retro_json'] else None}
 
 
+# 【說明】收集卡牌、牌組、畫布。
 def collect_works(db, project_id, key):
     works = {'canvases': [], 'cards': [], 'decks': []}
     for row in db.execute('''SELECT * FROM works WHERE owner_key = ? AND project_id = ?
@@ -112,6 +120,7 @@ def collect_works(db, project_id, key):
     return works
 
 
+# 【說明】收集完成過的版本。
 def collect_versions(db, project_id):
     """Finished versions (version_api.py) with their summaries and snapshots; none on an older database."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_versions'").fetchone():
@@ -123,6 +132,7 @@ def collect_versions(db, project_id):
                 ORDER BY number''', (project_id,))]
 
 
+# 【說明】把專案的全部資料收集成一個大字典，後面的函式都從這裡拿資料。
 def collect(db, project_id, key):
     project = project_row(db, project_id, key)
     publication = db.execute('SELECT is_public, tagline FROM project_publications WHERE project_id = ?',
@@ -163,6 +173,7 @@ def collect(db, project_id, key):
     }
 
 
+# 【說明】依照作者排的順序列出 GDD 章節，隱藏的不列。
 def ordered_sections(writing):
     """The GDD in the author's order (需求 35): (id, title, text), built-in and own sections, hidden ones left out."""
     built_in = [('idea', '初步想法', writing.get('idea', ''))] + [
@@ -174,11 +185,13 @@ def ordered_sections(writing):
     return [every[key] for key in order if key not in writing.get('hidden', [])]
 
 
+# 【說明】讓換行在 Markdown 裡也會換行。
 def block(text):
     """Keep the author's line breaks in Markdown (two spaces before a newline)."""
     return '  \n'.join(line.rstrip() for line in str(text).strip().splitlines())
 
 
+# 【說明】文件開頭：名稱、簡介、GDD、名詞表。
 def overview_lines(data):
     project = data['project']
     lines = [f"# {project['name']}", '',
@@ -203,6 +216,7 @@ def overview_lines(data):
     return lines
 
 
+# 【說明】一個任務的文字。
 def task_lines(task, playtest_dates):
     extras = [STATUS.get(task['status'], task['status'])]
     if task['due_date']:
@@ -228,6 +242,7 @@ def task_lines(task, playtest_dates):
     return lines
 
 
+# 【說明】任務的段落，依階段分組。
 def tasks_section(data):
     lines = ['## 任務', '']
     playtest_dates = {item['id']: item['played_on'] for item in data['playtests']}
@@ -244,6 +259,7 @@ def tasks_section(data):
     return lines
 
 
+# 【說明】試玩紀錄的段落。
 def playtests_section(data):
     lines = ['## 試玩紀錄', '']
     if not data['playtests']:
@@ -266,6 +282,7 @@ def playtests_section(data):
     return lines
 
 
+# 【說明】里程碑和回顧的段落。
 def progress_section(data):
     lines = []
     if data.get('milestones'):
@@ -280,6 +297,7 @@ def progress_section(data):
     return lines
 
 
+# 【說明】版本的段落。
 def versions_section(data):
     if not data.get('versions'):
         return []
@@ -301,6 +319,7 @@ def versions_section(data):
     return lines
 
 
+# 【說明】開發日誌的段落。
 def devlog_section(data):
     lines = ['## 開發日誌', '']
     if not data['devlogs']:
@@ -312,6 +331,7 @@ def devlog_section(data):
     return lines
 
 
+# 【說明】卡牌的表格。
 def cards_section(works):
     lines = ['## 卡牌', '']
     if works['cards']:
@@ -326,6 +346,7 @@ def cards_section(works):
     return lines
 
 
+# 【說明】牌組的清單。
 def decks_section(works):
     lines = ['## 牌組', '']
     if not works['decks']:
@@ -338,6 +359,7 @@ def decks_section(works):
     return lines
 
 
+# 【說明】畫布的節點和連線。
 def canvases_section(works):
     lines = ['## 靈感畫布', '']
     if not works['canvases']:
@@ -355,6 +377,7 @@ def canvases_section(works):
     return lines
 
 
+# 【說明】階段切換的紀錄。
 def history_section(data):
     if not data['stage_history']:
         return []
@@ -366,6 +389,7 @@ def history_section(data):
     return lines
 
 
+# 【說明】把上面所有段落接成一份 README.md。
 def markdown(data):
     works = data['works']
     lines = (overview_lines(data) + tasks_section(data) + playtests_section(data) + versions_section(data)
@@ -374,6 +398,7 @@ def markdown(data):
     return '\n'.join(lines + ['---', f"由 PLAYGROUND 匯出：{data['exported_at']}", ''])
 
 
+# 【說明】做成 Word 可以打開的 HTML（已停用）。
 def word_document(data):
     """An HTML document with Word's markers: headings, paragraphs, the glossary and the cards."""
     esc = html.escape
@@ -406,13 +431,16 @@ def word_document(data):
 RULEBOOK_TITLES = ('配件', '遊戲準備', '範例回合', '常見問題')
 
 
+# 【說明】做成 CSV 文字。
 def csv_text(rows):
+    # 【說明】內容有逗號、引號或換行時，用引號包起來。
     def cell(value):
         text = str(value if value is not None else '')
         return f'"{text.replace(chr(34), chr(34) * 2)}"' if any(char in text for char in ',"\r\n') else text
     return '\ufeff' + '\r\n'.join(','.join(cell(value) for value in row) for row in rows)
 
 
+# 【說明】盲測包：只有規則和卡牌，不含設計者的筆記（已停用）。
 def blind_pack(data, form_url=''):
     """需求 96: what a blind tester needs, and nothing of the designer's notes: rules, card lists, the feedback form."""
     project = data['project']
@@ -451,6 +479,7 @@ def blind_pack(data, form_url=''):
     return buffer.getvalue()
 
 
+# 【說明】在記憶體裡建立 ZIP：資料 JSON、文件、所有附件。
 def zip_archive(data, uploads):
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -464,10 +493,12 @@ def zip_archive(data, uploads):
     return buffer.getvalue()
 
 
+# 【說明】組裝匯出的 API。
 def create_export_router(database_path: Path, auth) -> APIRouter:
     uploads = uploads_dir(database_path)
     router = APIRouter(prefix='/api/projects', tags=['Project export'])
 
+    # 【說明】GET api/projects/{專案}/export：下載 ZIP。瀏覽器看到 Content-Disposition 就會存成檔案。
     @router.get('/{project_id}/export')
     def export_project(project_id: str, request: Request, format: str = 'zip'):
         # 【停用】其他匯出格式：原本是 ('json', 'md', 'zip', 'doc', 'blind')；zip 保留給「刪除專案前先下載」

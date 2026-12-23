@@ -1,3 +1,4 @@
+// 【說明】players.js：遊戲人數的格式轉換（例如 1~4）。
 // 人數用一個格子填，例如「1~4」或「4」；資料仍分成最少、最多人數儲存。
 export function formatPlayers(min, max) {
   const low = min ?? max, high = max ?? min;

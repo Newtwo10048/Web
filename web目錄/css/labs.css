@@ -1,3 +1,4 @@
+/* 【說明】labs.css：登入與帳號頁的卡片、表單。 */
 /* Sign-in and account components (studio.html). */
 
 .lab-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }

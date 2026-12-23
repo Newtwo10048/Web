@@ -1,3 +1,4 @@
+# 【說明】community_api.py：玩家回饋表。玩家不用登入，打開 feedback.html?p=代號 就能填；設計者在工作區查看和刪除。
 """Feedback from players (需求 90、91、111) and following designers (需求 115).
 
 - Each project gets a random feedback link (feedback.html?p=REF). Anyone with the link can answer without
@@ -28,6 +29,7 @@ Name = Annotated[str, Field(max_length=30), AfterValidator(single_line)]
 Answer = Annotated[str, Field(max_length=1000), AfterValidator(no_control_characters)]
 
 
+# 【說明】玩家可以送的欄位。website 是「陷阱欄位」：畫面上看不到，會填它的多半是機器人。
 class FeedbackInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: Name = ''
@@ -43,24 +45,29 @@ class FeedbackInput(BaseModel):
 GOOGLE_FORM = r'^(https://(docs\.google\.com/forms/|forms\.gle/)[^\s<>"]+)?$'
 
 
+# 【說明】改用 Google 表單時的網址格式（這個功能已停用）。
 class FeedbackFormInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     url: str = Field(default='', max_length=500, pattern=GOOGLE_FORM)
 
 
+# 【說明】審核回饋時的狀態（這個功能已停用）。
 class FeedbackUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     status: Literal['pending', 'approved', 'hidden']
 
 
+# 【說明】現在的時間文字（UTC）。
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec='microseconds')
 
 
+# 【說明】取得專案的回饋表代號；第一次使用才隨機產生。代號不是專案編號，所以外人看不出是哪個專案。
 def ensure_ref(db, project_id):
     row = db.execute('SELECT ref FROM project_refs WHERE project_id = ?', (project_id,)).fetchone()
     if row:
         return row[0]
+    # 萬一隨機代號剛好重複就重抽，最多 5 次。
     for _ in range(5):
         ref = secrets.token_urlsafe(9)[:REF_LENGTH].replace('-', 'x').replace('_', 'y')
         try:
@@ -71,6 +78,7 @@ def ensure_ref(db, project_id):
     raise HTTPException(503, '暫時無法建立回饋表連結，請稍後再試。')
 
 
+# 【說明】統計回饋：總數、平均分數、想試玩的人數、還沒看的數量。
 def feedback_summary(db, project_id):
     row = db.execute('''SELECT COUNT(*) AS count, AVG(rating) AS average, SUM(wants_playtest) AS wants,
             SUM(status = 'pending') AS pending FROM project_feedback WHERE project_id = ?''', (project_id,)).fetchone()
@@ -78,16 +86,19 @@ def feedback_summary(db, project_id):
             'wants_playtest': row['wants'] or 0, 'pending': row['pending'] or 0}
 
 
+# 【說明】已核准、可以公開的回饋（給展示頁用，展示頁已停用）。
 def public_feedback(db, project_id, limit=10):
     return [dict(row) for row in db.execute('''SELECT name, rating, liked, message, created_at FROM project_feedback
         WHERE project_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT ?''', (project_id, limit))]
 
 
+# 【說明】建立資料表和回饋表的 API。
 def create_community_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     rate_limiter = FixedWindowRateLimiter()
     router = APIRouter(tags=['Feedback and follows'])
 
+    # 【說明】開資料庫。with connection：中途出錯會整批取消，不會只存一半。
     @contextmanager
     def database():
         connection = sqlite3.connect(database_path, timeout=10)
@@ -131,13 +142,16 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
             );
         ''')
 
+    # 【說明】確認這個專案是我的（或我是隊友），不是就丟出 404／403。
     def owned(db, project_id, key):
         resolve(db, project_id, key)   # owner or teammate (需求 102); viewers only read
 
+    # 【說明】讀取這個專案設定的 Google 表單網址，沒有就是空字串。
     def form_url(db, project_id):
         row = db.execute('SELECT url FROM project_feedback_forms WHERE project_id = ?', (project_id,)).fetchone()
         return row[0] if row else ''
 
+    # 【說明】用網址上的代號找出是哪個專案。
     def by_ref(db, ref):
         row = db.execute('''SELECT p.id, p.name, p.genre FROM project_refs r JOIN projects p ON p.id = r.project_id
             WHERE r.ref = ?''', (ref,)).fetchone()
@@ -146,6 +160,7 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
         return row
 
     # ── Public: the feedback form (no login) ──────────────────────────────────────────────────
+    # 【說明】GET api/feedback-forms/{代號}：玩家打開回饋表時讀取專案名稱。不用登入。
     @router.get('/api/feedback-forms/{ref}')
     def form(ref: str):
         with database() as db:
@@ -153,9 +168,11 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
             # form_url: the designer collects answers in a Google Form; the page sends players there.
             return {'name': project['name'], 'genre': project['genre'], 'form_url': form_url(db, project['id'])}
 
+    # 【說明】POST api/feedback-forms/{代號}：玩家送出回饋。不用登入，所以靠來源檢查、次數限制和陷阱欄位防濫用。
     @router.post('/api/feedback-forms/{ref}', status_code=201)
     def answer(ref: str, body: FeedbackInput, request: Request):
         auth.check_origin(request)   # another site cannot post answers from its own pages
+        # 把 IP 雜湊後才拿來計算次數，不直接使用原本的 IP。
         client = hashlib.sha256((request.client.host if request.client else '').encode()).hexdigest()[:16]
         retry_after = rate_limiter.retry_after(request, f'feedback:{client}', limit=5)
         if retry_after is not None:
@@ -164,10 +181,12 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
             raise HTTPException(422, '請至少填一題再送出。')
         with database() as db:
             project = by_ref(db, ref)
+            # 機器人：假裝成功但不存，讓它不會換方法再試。
             if body.website:   # a bot: pretend it worked
                 return {'received': True}
             if db.execute('SELECT COUNT(*) FROM project_feedback WHERE project_id = ?', (project['id'],)).fetchone()[0] >= MAX_FEEDBACK:
                 raise HTTPException(409, '這份回饋表已經收滿了，謝謝你！')
+            # 用 ? 帶入資料，而不是把文字接進 SQL，這樣可以防止 SQL 注入。
             db.execute('''INSERT INTO project_feedback (id, project_id, name, rating, liked, stuck, message, wants_playtest,
                     status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)''',
                        # Feedback is anonymous: a name sent by an old form is not kept.
@@ -176,6 +195,7 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
         return {'received': True}
 
     # ── Owner: the answers, a summary, and moderation ──────────────────────────────────────────
+    # 【說明】GET：設計者看自己專案收到的回饋、統計和回饋表連結。
     @router.get('/api/projects/{project_id}/feedback')
     def list_feedback(project_id: str, request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
@@ -209,6 +229,7 @@ def create_community_router(database_path: Path, auth) -> APIRouter:
     #     return {'id': feedback_id, 'status': body.status}
     # 【停用結束】改用 Google 表單收回饋
 
+    # 【說明】DELETE：刪除一則回饋。rowcount 是刪掉幾筆，0 代表找不到。
     @router.delete('/api/projects/{project_id}/feedback/{feedback_id}')
     def remove(project_id: str, feedback_id: str, request: Request):
         key = auth.owner_key(auth.require_session(request, csrf=True).user_id)

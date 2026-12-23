@@ -1,13 +1,22 @@
+// 【說明】app.js：卡牌與牌組頁（index.html）。在專案工作區裡，它是用 iframe 嵌進來的。
+// 流程：loadWorks() 讀取資料 → 存進 state → render() 畫出來；每次修改後再讀一次、再畫一次。
+// 看的順序：apiJson → loadWorks → render → renderDecks → cardForm（卡牌表單）→ saveDeckCards（儲存牌組）。
 ﻿'use strict';
+// $ 是找元素的簡寫。
 const $ = s => document.querySelector(s);
+// esc：把 < > & 等符號換掉。內容要放進 innerHTML 之前一定要用，否則卡名裡的程式碼會被執行（XSS）。
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 產生不重複的編號。
 const uid = () => crypto.randomUUID();
 try{localStorage.removeItem('playground-v1');}catch{}
+// 從後端讀來的資料都放在這裡，畫面依照它來畫。
 const state={cards:[],decks:[],boards:[]};
 const PAGES=[/* 【停用】靈感畫布 'canvas', */'decks'];
+// 從網址的 # 決定要顯示哪一頁，現在只剩卡牌與牌組。
 const pageFromHash=()=>PAGES.includes(location.hash.slice(1))?location.hash.slice(1):'decks';  // 原本預設是 'canvas'
 // Works belong to projects (the old games A/B/C are gone): filter is 'all', 'none' (no project) or a project id.
 // index.html?project=ID opens one project's works, e.g. from the project workspace's sidebar.
+// 目前的狀態：頁面、專案篩選、搜尋文字等。
 let page='decks',filter=new URLSearchParams(location.search).get('project')||'all',query='',boardId=null,selected=null,linkFrom=null,remoteSearch=null,searchGeneration=0;
 let projects=[];  // the member's own projects (api/member/projects), newest first
 let auth={status:'unknown',csrfToken:''},dataLoaded=false,loadError='',canvasTimers=new Map(),canvasSaves=new Map();
@@ -18,6 +27,7 @@ let pendingCard=new URLSearchParams(location.search).get('card');
 // index.html?embed=1&project=ID: the tool runs inside the project workspace (project.html), without the
 // toolbox's own header, sidebar and project cards. Signed-in members who open the toolbox by itself go to
 // the design studio instead (index.html?view=all keeps the toolbox, e.g. for works outside any project).
+// 是不是嵌在專案工作區裡（網址有 embed=1）。
 const EMBED=new URLSearchParams(location.search).get('embed')==='1';
 const STANDALONE_VIEW=new URLSearchParams(location.search).has('view');
 // Canvas geometry. Nodes keep the API's fields (x, y, text, type): their height follows the text, and the
@@ -34,13 +44,17 @@ const ATTRIBUTE_PRESETS=['攻擊','生命','稀有度','陣營','關鍵字'];
 const MAX_ATTRIBUTES=12;
 let toastTimer;
 // toast('已刪除…',{action:()=>…}) adds a 「復原」 button and stays a little longer.
+// 【說明】下方的短訊息，可以附「復原」按鈕。
 function toast(message,{action=null,label='復原'}={}){
  const box=$('#toast');box.replaceChildren(document.createTextNode(message));
  if(action){const button=document.createElement('button');button.type='button';button.className='toast-action';button.textContent=label;button.onclick=()=>{hideToast();action();};box.append(button);}
  box.classList.toggle('has-action',Boolean(action));box.classList.add('show');
  clearTimeout(toastTimer);toastTimer=setTimeout(hideToast,action?8000:2600);
 }
+// 【說明】收起訊息。
 function hideToast(){$('#toast').classList.remove('show','has-action');}
+// 【說明】送請求給後端。這個檔案沒有使用 api.js，所以自己寫一份，做的事情一樣。
+// 改資料（不是 GET）要先登入，並帶上 X-CSRF-Token。
 async function apiJson(path,{method='GET',body}={}){
  const headers={Accept:'application/json'};
  if(body){headers['Content-Type']='application/json';}
@@ -54,9 +68,11 @@ async function apiJson(path,{method='GET',body}={}){
  }catch{throw new Error('網路連線失敗，請檢查連線後再試。');}
  let data;
  try{data=await response.json();}catch{throw new Error('伺服器回傳的資料格式有誤。');}
+ // 狀態碼不是 2xx 就丟出錯誤，讓呼叫的地方用 catch 處理。
  if(!response.ok){const error=new Error(typeof data?.detail==='string'?data.detail:`伺服器回應 HTTP ${response.status}。`);error.status=response.status;throw error;}
  return data;
 }
+// 【說明】確認登入狀態，再讀取全部作品和我的專案，最後畫出來。
 async function loadWorks(){
  dataLoaded=false;loadError='';
  try{
@@ -69,12 +85,14 @@ async function loadWorks(){
   }else{
    auth={status:'error',csrfToken:''};
   }
+  // 兩個請求同時送出，都回來才繼續。
   const [data,mine]=await Promise.all([apiJson('api/works'),
    auth.status==='signed-in'?apiJson('api/member/projects').catch(()=>({items:[]})):Promise.resolve({items:[]})]);
   if(!Array.isArray(data?.items))throw new Error('作品資料格式有誤。');
   projects=Array.isArray(mine?.items)?mine.items:[];
   if(auth.status==='signed-in'&&!EMBED&&!STANDALONE_VIEW&&!pendingCreate&&!new URLSearchParams(location.search).has('project')){location.replace('studio.html#my-projects');return;}
   if(filter!=='all'&&filter!=='none'&&!projects.some(project=>project.id===filter)){filter='all';syncAddress();}
+  // 後端一次給全部作品，依 kind 分成三堆。
   state.boards=data.items.filter(item=>item.kind==='canvas');
   state.cards=data.items.filter(item=>item.kind==='card');
   state.decks=data.items.filter(item=>item.kind==='deck');
@@ -90,6 +108,7 @@ async function loadWorks(){
   else if(!card)toast('找不到這張卡牌。');
  }
 }
+// 【說明】網址有 ?new= 時（例如剛登入回來），直接打開建立表單。
 function openPendingCreate(){
  if(!pendingCreate)return;
  const kind=pendingCreate;pendingCreate=null;
@@ -97,13 +116,16 @@ function openPendingCreate(){
  if(auth.status!=='signed-in')return;
  if(kind==='decks')deckForm();/* 【停用】靈感畫布 else if(kind==='canvas')boardForm(); */
 }
+// 【說明】只有自己的作品可以編輯。這裡只決定按鈕要不要顯示，真正的檢查在後端。
 function canEdit(work){return auth.status==='signed-in'&&work?.is_owner===true;}
 // Visitors may press 「＋ 新建畫布」 too: it goes to the login and comes back here with the form open.
+// 【說明】要登入才能做的事先呼叫它；沒登入就前往登入頁。
 function requireLogin(){
  if(auth.status==='signed-in')return true;
  if(auth.status==='anonymous'){(EMBED?top:window).location.assign(`studio.html?next=${encodeURIComponent(`index.html?new=${page}#${page}`)}#auth`);return false;}
  toast(auth.status==='unknown'?'正在確認登入狀態，請稍候再試。':'目前無法確認登入狀態，請重新整理頁面。');return false;
 }
+// 【說明】改完資料後重新讀取。
 async function refreshWorks(){await loadWorks();}
 // 【停用】靈感畫布：自動儲存
 // function scheduleCanvasSave(board,delay=350){
@@ -127,50 +149,68 @@ async function refreshWorks(){await loadWorks();}
 //  },delay));
 // }
 // 【停用結束】靈感畫布：自動儲存
+// 【說明】用專案編號找名稱。
 const projectName=id=>projects.find(project=>project.id===id)?.name||'';
+// 【說明】這件作品屬於哪個專案，沒有就是 none。
 const scopeOf=work=>work.project_id||'none';
 // Visitors see every public example; members see their own works in the chosen project (and, with the
 // switch, other people's public examples too).
+// 【說明】這件作品在不在目前選的專案裡。
 function inScope(item){
  if(auth.status!=='signed-in')return true;
  if(!item.is_owner)return showPublicWorks;
  return filter==='all'||scopeOf(item)===filter;
 }
+// 【說明】同時符合專案篩選和搜尋文字，才顯示。
 function matches(item){
  const words=[item.name,item.type,item.effect,...(item.nodes||[]).map(node=>node.text),...(item.keywords||[]),...(item.attributes||[]).map(attribute=>`${attribute.name} ${attribute.value}`)];
  return inScope(item)&&(!query||words.filter(Boolean).join(' ').toLowerCase().includes(query));
 }
+// 【說明】作品上的專案名稱標籤。
 function workTag(work){
  if(!work.is_owner)return '<span class="tag work-tag is-example">公開範例</span>';
  const name=projectName(work.project_id);
  return `<span class="tag work-tag${name?'':' is-loose'}">${name?esc(name):'未分類'}</span>`;
 }
+// 【說明】公開或私人的文字。
 function visibility(work){return work.is_owner||auth.status!=='signed-in'?(work.is_public?'公開':'私人'):'別人的公開範例';}
 // The chosen project lives in the address (?project=ID), so a reload or a shared link keeps it.
+// 【說明】把目前選的專案寫進網址，重新整理後還在同一個專案。
 function syncAddress(){
  const url=new URL(location.href);
  if(filter==='all')url.searchParams.delete('project');else url.searchParams.set('project',filter);
  history.replaceState(null,'',url.pathname+url.search+url.hash);
 }
+// 【說明】切換要看的專案。
 function setFilter(next){filter=next;selected=null;linkFrom=null;syncAddress();render();}
 // After creating or moving a work, show the project it went to (unless every work is on screen anyway).
+// 【說明】剛儲存的作品如果不在目前的篩選裡，就切換過去，才看得到它。
 function revealScope(work){const scope=scopeOf(work);if(filter!=='all'&&filter!==scope){filter=scope;syncAddress();}}
+// 【說明】新增作品時預設放進哪個專案。
 function defaultProject(){return filter==='none'?'':filter!=='all'?filter:projects[0]?.id||'';}
+// 【說明】表單裡「所屬專案」的下拉選單。
 function projectField(value=defaultProject()){
  const options=projects.map(project=>`<option value="${esc(project.id)}" ${project.id===value?'selected':''}>${esc(project.name)}</option>`).join('');
  return `<label for="project">所屬專案</label><select id="project" name="project_id"><option value="" ${value?'':'selected'}>不屬於任何專案</option>${options}</select>${projects.length?'':'<p class="form-note">還沒有專案？<a href="studio.html#my-projects">到工作室建立</a>後，作品就能放進專案。</p>'}`;
 }
+// 【說明】沒有內容時顯示的文字。
 function empty(text='還沒有符合條件的內容，試試其他分類或搜尋文字。'){return `<div class="empty">${text}</div>`;}
+// 【說明】打開對話框，html 是裡面的內容。
 function openModal(title,html){$('#modal-title').textContent=title;$('#modal-body').innerHTML=html;if(!$('#modal').open)$('#modal').showModal();}
+// 【說明】牌組的張數改了但還沒儲存嗎？
 function deckDraftDirty(){const deck=deckDraft&&state.decks.find(item=>item.id===deckDraft.deckId);return Boolean(deck)&&!sameCards(deckDraft.cards,deck.cards);}
+// 【說明】比較兩份牌組內容是否相同。
 function sameCards(a,b){const keys=new Set([...Object.keys(a),...Object.keys(b)]);return [...keys].every(key=>(a[key]||0)===(b[key]||0));}
 // Closing the deck editor with typed quantities that are not saved asks first.
+// 【說明】關閉對話框；有還沒儲存的張數會先問。
 function closeModal(force=false){
  if(!force&&deckDraftDirty()&&!confirm('牌組卡牌的數量還沒儲存，確定要關閉嗎？'))return false;
  deckDraft=null;$('#modal').close();return true;
 }
+// 【說明】切換頁面。
 function navigate(next){page=PAGES.includes(next)?next:'decks';location.hash=page;render();}
 // 只有登入者看得到「我的專案」卡片；訪客不顯示公開內容。
+// 【說明】上方的專案選擇區，登入才顯示。
 function renderRootNavigation(){
  const member=auth.status==='signed-in';
  $('#dashboardCards').closest('.overview-block').hidden=!member;
@@ -218,6 +258,7 @@ function renderRootNavigation(){
 //  });
 // }
 // 我的專案: one card per project with its canvas, card and deck counts; a card picks the project.
+// 【說明】畫出每個專案的選擇卡片，並顯示各有幾張卡、幾副牌。
 function renderProjectCards(){
  const cards=$('#dashboardCards');
  $('#overviewTitle').textContent='我的專案';$('#manageProjects').hidden=false;
@@ -244,6 +285,7 @@ function renderProjectCards(){
   link.textContent='＋ 到工作室建立第一個專案';cards.append(link);
  }
 }
+// 【說明】更新篩選旁邊的文字和開關。
 function renderScope(){
  const member=auth.status==='signed-in';
  $('#scopeLabel').textContent='';  // 【停用】公開範例的說明
@@ -252,6 +294,7 @@ function renderScope(){
  $('#show-public').checked=showPublicWorks;
  $('#publicCount').textContent=examples?`（${examples} 件）`:'';
 }
+// 【說明】公開專案分類的表格（分類已停用，通常不會顯示）。
 function renderRootDetail(){
  const section=$('#rootDetail');
  section.hidden=!rootDetailState;
@@ -314,6 +357,7 @@ function renderRootDetail(){
 //  }catch(error){rootError=error.message;}
 //  renderRootNavigation();
 // }
+// 【說明】重畫整個頁面。資料或篩選改變後都呼叫它。
 function render(){
  const info={decks:['卡牌與牌組','＋ 新建牌組'],/* 【停用】 canvas:['靈感畫布','＋ 新建畫布'] */}[page];
  $('#breadcrumb').textContent=info[0];$('#section-title').textContent=info[0];$('#create-button').textContent=info[1];
@@ -322,6 +366,7 @@ function render(){
  renderDecks();// 【停用】靈感畫布：原本是 if(page==='decks')renderDecks();else renderCanvas();
  renderSearchResults();
 }
+// 【說明】按 Enter 搜尋後的結果清單。
 function renderSearchResults(){
  if(!remoteSearch)return;
  const section=document.createElement('section');
@@ -348,7 +393,9 @@ function renderSearchResults(){
  }
  $('#content').append(section);
 }
+// 【說明】清除搜尋。
 function clearSearch(){query='';$('#search').value='';remoteSearch=null;searchGeneration++;}
+// 【說明】按 Enter 搜尋：向後端讀取作品，再用文字比對。
 async function searchData(){
  const term=$('#search').value.trim().toLocaleLowerCase();
  const current=++searchGeneration;
@@ -364,6 +411,7 @@ async function searchData(){
   if(!response.ok)throw new Error(`搜尋失敗（HTTP ${response.status}）。`);
   const data=await response.json();
   if(!Array.isArray(data?.items))throw new Error('搜尋資料格式有誤。');
+  // 等待時又搜尋了別的字，舊結果就不用了。
   if(current!==searchGeneration)return;
   const kinds={canvas:'靈感畫布',card:'卡牌',deck:'牌組'};
   const items=data.items.filter(work=>{
@@ -380,7 +428,9 @@ async function searchData(){
  }
  if(current===searchGeneration)render();
 }
+// 【說明】公開狀態的選單（已停用）。
 function privacyField(work){return `<label>公開狀態<select name="is_public"><option value="false" ${work?.is_public?'':'selected'}>私人（只有作者可檢視）</option><option value="true" ${work?.is_public?'selected':''}>公開（所有人可檢視）</option></select></label>`;}
+// 【說明】畫出牌組和卡牌清單。先處理未登入、載入中、載入失敗三種情況。
 function renderDecks(){
  $('#create-button').hidden=auth.status==='anonymous';
  if(auth.status==='anonymous'){$('#content').innerHTML=empty('登入後就能建立和查看自己的卡牌與牌組。<br><button type="button" class="primary" id="login-to-start">登入</button>');$('#login-to-start').onclick=()=>requireLogin();return;}
@@ -395,11 +445,16 @@ function renderDecks(){
  bindCardCollection();
 }
 let openDeck=null;  // the deck in the editor, as it was when the editor opened
+// 【說明】以下四個是牌組編輯器的小工具：找出打開中的牌組、取得最新內容、把草稿還原、把張數限制在 0 到 99。
 const findDeck=()=>state.decks.find(deck=>deck.id===openDeck?.id);
+// 【說明】這副牌組的最新內容；重新讀取後找不到，就用打開時的那份。
 const latestDeck=()=>findDeck()||openDeck;
+// 【說明】草稿還原成已儲存的張數。
 const resetDeckDraft=()=>{deckDraft={deckId:openDeck.id,cards:{...latestDeck().cards}};};
+// 【說明】把輸入變成 0 到 99 的整數。
 const clampDeckQty=value=>Math.max(0,Math.min(99,Math.trunc(Number(value))||0));
 const showOtherCards=false;  // 【停用】其他專案的卡：原本是 let，the deck editor's 「也顯示其他專案的卡…」 switch
+// 【說明】更新牌組的總張數、是否尚未儲存，以及統計圖。
 function deckSummary(){
  if(!deckDraft||!$('#deck-summary'))return;
  const values=Object.values(deckDraft.cards).filter(Boolean),dirty=deckDraftDirty();
@@ -408,6 +463,7 @@ function deckSummary(){
  $('#deck-save').disabled=!dirty;$('#deck-reset').disabled=!dirty;
  const box=$('#deck-stats-box');if(box){box.innerHTML=deckStatsHtml(deckDraft.cards);bindDeckStats(deckDraft.cards);}
 }
+// 【說明】改變一張卡的張數。只改前端的草稿，按「儲存」才送到後端。
 function setDeckQty(cardId,value){
  const count=clampDeckQty(value);
  if(count)deckDraft.cards[cardId]=count;else delete deckDraft.cards[cardId];
@@ -416,7 +472,9 @@ function setDeckQty(cardId,value){
  input?.closest('.card-row')?.classList.toggle('in-deck',count>0);
  deckSummary();
 }
+// 【說明】牌組編輯器裡的一列卡牌。
 function deckCardRow(card){const qty=deckDraft.cards[card.id]||0;return `<div class="card-row${qty?' in-deck':''}"><span class="card-glyph">${esc(card.symbol)}</span><div><strong>${esc(card.name)}</strong><small>${esc(card.type)} · 費用 ${card.cost} · ${canEdit(card)?esc(projectName(card.project_id)||'未分類'):'別人的公開卡'}</small></div><div class="row-actions qty-control"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="-1" aria-label="減少 ${esc(card.name)}">−</button><input class="qty-input" type="number" min="0" max="99" step="1" inputmode="numeric" data-qty="${esc(card.id)}" value="${qty}" aria-label="${esc(card.name)} 的張數"><button type="button" class="icon-button" data-step="${esc(card.id)}" data-delta="1" aria-label="增加 ${esc(card.name)}">＋</button></div></div>`;}
+// 【說明】畫出可以放進牌組的卡牌：自己的、同一個專案的。
 function drawDeckCards(){
  const deck=latestDeck();
  // Your own cards in the deck's project come first (all your cards when the deck has no project);
@@ -431,6 +489,7 @@ function drawDeckCards(){
   ||empty(others?'這個專案還沒有卡牌，先新增卡牌。':'先新增卡牌，再放進牌組。');
  deckSummary();
 }
+// 【說明】儲存牌組：把整份清單和版本時間 PUT 到 api/works/編號/deck。
 async function saveDeckCards(){
  const deck=findDeck();
  if(!deck||!deckDraftDirty())return;
@@ -445,15 +504,18 @@ async function saveDeckCards(){
   resetDeckDraft();drawDeckCards();
   toast(`牌組卡牌已儲存：共 ${total} 張。`);
  }catch(error){
+  // 409：別的分頁先改過。載入新版本，但保留你剛輸入的張數。
   if(error.status===409){await refreshWorks();toast('牌組剛在其他分頁更新過，已載入最新版本；你輸入的張數還在，請再按一次儲存。');}
   else toast(`牌組卡牌儲存失敗：${error.message}`);
  }finally{if($('#deck-save')){$('#deck-save').textContent='儲存牌組卡牌';deckSummary();}}
 }
+// 【說明】刪除牌組。
 async function deleteDeck(id){
  if(!confirm('確定刪除這個牌組？'))return;
  try{await apiJson(`api/works/${encodeURIComponent(id)}`,{method:'DELETE'});closeModal(true);await refreshWorks();toast('牌組已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}
 }
 // Quantities change on screen only; 「儲存牌組卡牌」 sends them in one request.
+// 【說明】打開牌組時，裝上 ＋、−、輸入張數、儲存、還原等事件。
 function setupDeckCards(d){
  openDeck=d;
  if(deckDraft?.deckId!==d.id)deckDraft={deckId:d.id,cards:{...d.cards}};
@@ -476,11 +538,13 @@ function setupDeckCards(d){
  $('#deck-reset').onclick=()=>{resetDeckDraft();drawDeckCards();};
  $('#delete-deck').onclick=()=>void deleteDeck(d.id);
 }
+// 【說明】牌組表單。有 id 是編輯，沒有是新增。
 function deckForm(id){
  if(!requireLogin())return;
  const d=state.decks.find(deck=>deck.id===id);
  if(id&&!canEdit(d))return toast('只有作品作者可以編輯此牌組。');
  openModal(d?'編輯牌組':'建立你的新牌組',`<form id="deck-form"><label for="name">牌組名稱</label><input id="name" name="name" required maxlength="60" value="${esc(d?.name||'')}">${projectField(d?d.project_id||'':undefined)}${/* 【停用】牌組公開狀態（後端 work_api.py 也要恢復） privacyField(d) */''}<button class="primary">${d?'儲存牌組設定':'建立牌組'}</button></form>${d?`<div class="subheading"><h3>牌組卡牌</h3><button class="danger" id="delete-deck">刪除牌組</button></div>${/* 【停用】說明、其他專案的卡 `<p class="deck-hint">直接輸入張數，或按 − ＋ 調整；改完按一次「儲存牌組卡牌」。</p><label class="public-toggle"><input type="checkbox" id="deck-show-public"> 也顯示其他專案的卡和別人的公開卡<span id="deck-public-count"></span></label>` */''}<div id="deck-cards"></div><div class="deck-save-bar"><p id="deck-summary" role="status"></p><div class="deck-save-actions"><button type="button" class="outline" id="deck-reset" disabled>還原</button><button type="button" class="primary" id="deck-save" disabled>儲存牌組卡牌</button></div></div><details class="deck-section" open><summary>牌組統計</summary><div id="deck-stats-box"></div></details>${/* 【停用】牌組版本、列印、CSV `<details class="deck-section"><summary>版本與比較</summary><div id="deck-versions"></div></details><div class="deck-exports"><button type="button" class="outline" id="deck-print">列印這副牌（print-and-play）</button><button type="button" class="outline" id="deck-csv">卡表 CSV（給 Screentop、Tabletop Simulator 的卡表工具）</button></div>` */''}`:''}`);
+ // 送出表單：d 存在就 PATCH 修改，否則 POST 新增。
  $('#deck-form').onsubmit=async e=>{
   e.preventDefault();const values=Object.fromEntries(new FormData(e.target));const body={name:values.name.trim(),project_id:values.project_id||''/* 【停用】牌組公開狀態 ,is_public:values.is_public==='true' */};
   try{
@@ -493,20 +557,26 @@ function deckForm(id){
 }
 
 // ── Cards: views, table mode, sorting, CSV, batch edits, print-and-play (需求 74–78, 85–88) ──────────
+// 卡牌清單的顯示方式、排序、篩選、已勾選的卡。
 let cardView='list',cardSort='name',cardTypeFilter='',cardKeyword='',chosenCards=new Set();
 try{cardView=localStorage.getItem('playground-card-view')||'list';}catch{}
+// 【說明】有卡圖就顯示圖片，沒有就顯示符號。
 const cardImage=card=>card.image_url?`<img class="card-art" alt="" src="${esc(card.image_url)}" loading="lazy">`:`<span class="card-art is-empty" aria-hidden="true">${esc(card.symbol)}</span>`;
+// 【說明】排序。[...cards] 先複製一份，不會動到原本的順序。
 function sortCards(cards){
  const by={name:(a,b)=>a.name.localeCompare(b.name,'zh-Hant'),cost:(a,b)=>a.cost-b.cost||a.name.localeCompare(b.name,'zh-Hant'),type:(a,b)=>a.type.localeCompare(b.type,'zh-Hant')||a.cost-b.cost,'cost-desc':(a,b)=>b.cost-a.cost};
  return [...cards].sort(by[cardSort]||by.name);
 }
+// 【說明】有沒有符合目前選的關鍵字。
 const hasCardKeyword=card=>!cardKeyword||(card.keywords||[]).includes(cardKeyword);
+// 【說明】卡牌上方的工具列：檢視方式、排序、篩選、更多動作。
 function cardToolbar(cards,member){
  const types=[...new Set(state.cards.filter(matches).map(card=>card.type))].sort();
  const keywords=new Map();cards.forEach(card=>(card.keywords||[]).forEach(word=>keywords.set(word,(keywords.get(word)||0)+1)));
  if(cardKeyword&&!keywords.has(cardKeyword))cardKeyword='';  // 換專案後沒有這個關鍵字就取消
  return `<div class="card-toolbar"><div class="segmented" role="group" aria-label="檢視方式">${[['list','清單'],['table','表格'],['faces','卡面']].map(([value,label])=>`<button type="button" data-card-view="${value}" aria-pressed="${cardView===value}">${label}</button>`).join('')}</div><label>排序<select id="card-sort">${[['name','名稱'],['cost','費用（低→高）'],['cost-desc','費用（高→低）'],['type','類型']].map(([value,label])=>`<option value="${value}" ${cardSort===value?'selected':''}>${label}</option>`).join('')}</select></label><label>類型<select id="card-type-filter"><option value="">全部</option>${types.map(type=>`<option ${type===cardTypeFilter?'selected':''}>${esc(type)}</option>`).join('')}</select></label><details class="card-more"><summary>更多</summary><div>${member?'<button type="button" data-card-tool="import">匯入 CSV</button>':''}<button type="button" data-card-tool="export">匯出 CSV</button><button type="button" data-card-tool="print">列印（print-and-play）</button>${member?'<button type="button" data-card-tool="select-all">全選我的卡</button>':''}</div></details>${chosenCards.size?`<span class="batch-bar">已選 ${chosenCards.size} 張 <button type="button" class="outline" data-card-tool="batch">批次修改</button><button type="button" class="outline" data-card-tool="duplicate">複製</button><button type="button" class="danger" data-card-tool="delete">刪除</button><button type="button" class="link-button" data-card-tool="clear">取消選取</button></span>`:''}</div>${keywords.size?`<p class="keyword-index"><span>關鍵字：</span>${[...keywords].sort((a,b)=>b[1]-a[1]).map(([word,count])=>`<button type="button" class="chip-button" aria-pressed="${word===cardKeyword}" data-keyword="${esc(word)}">${esc(word)} <small>${count}</small></button>`).join('')}</p>`:''}`;
 }
+// 【說明】依照選的檢視方式，產生表格、卡面或清單的 HTML。
 function cardCollection(cards,member,where,attributes){
  if(!cards.length)return `<div class="card-list">${empty(member?`${where}還沒有卡牌。按「＋ 新增卡牌」開始，或從「更多」匯入 CSV。`:'目前沒有可檢視的卡牌。')}</div>`;
  const pick=card=>canEdit(card)?`<input type="checkbox" class="card-pick" data-pick-card="${esc(card.id)}" ${chosenCards.has(card.id)?'checked':''} aria-label="選取 ${esc(card.name)}">`:'';
@@ -519,7 +589,9 @@ function cardCollection(cards,member,where,attributes){
  if(cardView==='faces')return `<div class="card-faces">${cards.map(card=>`<article class="card-face"><header>${pick(card)}<strong>${esc(card.name)}</strong><span class="face-cost" aria-label="費用 ${card.cost}">${card.cost}</span></header>${cardImage(card)}<p class="face-type">${esc(card.type)}${(card.keywords||[]).length?` · ${esc(card.keywords.join('、'))}`:''}</p><p class="face-effect">${esc(card.effect||'')}</p>${(card.attributes||[]).length?`<footer>${card.attributes.map(item=>`<span>${esc(item.name)} ${esc(item.value)}</span>`).join('')}</footer>`:''}${canEdit(card)?`<button class="outline face-edit" data-card="${esc(card.id)}">編輯</button>`:''}</article>`).join('')}</div>`;
  return `<div class="card-list">${cards.map(c=>`<div class="card-row">${pick(c)}${c.image_url?`<img class="card-thumb" alt="" src="${esc(c.image_url)}" loading="lazy">`:`<span class="card-glyph">${esc(c.symbol)}</span>`}<div class="card-main"><strong>${esc(c.name)}</strong><small>${esc(c.type)} · 費用 ${c.cost} · ${visibility(c)}</small>${c.effect?`<p class="card-effect">${esc(c.effect)}</p>`:''}${attributes(c)}${keywordChips(c)}${relationText(c)?`<p class="card-relations">${relationText(c)}</p>`:''}</div><div class="row-actions">${workTag(c)}${canEdit(c)?`<button class="outline" data-card="${esc(c.id)}">編輯</button>`:''}</div></div>`).join('')}</div>`;
 }
+// 【說明】把「攻擊、火焰」拆成陣列，去掉重複，最多 10 個。
 const splitWords=text=>[...new Set(String(text).split(/[、,，;；\s]+/).map(word=>word.trim().slice(0,20)).filter(Boolean))].slice(0,10);
+// 【說明】清單畫好後裝上事件。HTML 重畫後舊的事件會消失，所以每次都要重裝。
 function bindCardCollection(){
  $('#card-sort')?.addEventListener('change',event=>{cardSort=event.target.value;render();});
  $('#card-type-filter')?.addEventListener('change',event=>{cardTypeFilter=event.target.value;render();});
@@ -529,6 +601,7 @@ function bindCardCollection(){
  document.querySelectorAll('[data-card-tool]').forEach(button=>button.onclick=()=>{button.closest('details')?.removeAttribute('open');cardTool(button.dataset.cardTool);});
  // Table mode: each changed cell is saved when you leave it; Enter on the new row makes the card.
  const table=$('.card-table');if(!table)return;
+ // 表格檢視：改完一格離開時，就直接 PATCH 那個欄位。
  table.addEventListener('change',async event=>{
   const cell=event.target.closest('[data-field]');if(!cell)return;
   const id=cell.closest('[data-row-card]').dataset.rowCard,field=cell.dataset.field;
@@ -539,6 +612,7 @@ function bindCardCollection(){
   try{await apiJson(`api/works/${encodeURIComponent(id)}`,{method:'PATCH',body:{[field]:value}});const card=state.cards.find(item=>item.id===id);if(card){if(field==='card_type')card.type=value;else card[field]=value;}cell.classList.add('is-saved');setTimeout(()=>cell.classList.remove('is-saved'),900);}
   catch(error){toast(`儲存失敗：${error.message}`);}
  });
+ // 在最後一列按 Enter，就新增一張卡。
  table.addEventListener('keydown',async event=>{
   if(event.key!=='Enter'||event.shiftKey||!event.target.closest('.new-row'))return;
   event.preventDefault();
@@ -551,7 +625,9 @@ function bindCardCollection(){
  });
  table.querySelectorAll('textarea').forEach(area=>{const grow=()=>{area.style.height='auto';area.style.height=`${area.scrollHeight}px`;};grow();area.addEventListener('input',grow);});
 }
+// 【說明】內容有逗號、引號或換行時，用引號包起來，才不會被當成下一格。
 function csvCell(value){const text=String(value??'');return /[",\n\r]/.test(text)?`"${text.replace(/"/g,'""')}"`:text;}
+// 【說明】解析 CSV。一個字一個字讀，因為引號裡面的逗號不算分隔。
 function parseCsv(text){
  const rows=[];let row=[],cell='',quoted=false;
  for(let i=0;i<text.length;i++){
@@ -566,7 +642,9 @@ function parseCsv(text){
  return rows.filter(item=>item.some(value=>value.trim()));
 }
 const CSV_HEAD=['名稱','類型','費用','效果','關鍵字','屬性'];
+// 【說明】用程式產生檔案並下載。
 function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const anchor=document.createElement('a');anchor.href=url;anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+// 【說明】把卡牌變成 CSV 文字。開頭的 \ufeff 讓 Excel 正確顯示中文。
 function cardsCsv(cards,quantities){
  // 每個屬性自己一欄：不同遊戲的參數（售價、分數…）不用改程式。
  const extra=[...new Set(cards.flatMap(card=>(card.attributes||[]).map(item=>item.name)))];
@@ -575,6 +653,7 @@ function cardsCsv(cards,quantities){
  return '\ufeff'+[head,...cards.map(card=>[...(quantities?[quantities[card.id]||0]:[]),card.name,card.type,card.cost,card.effect||'',(card.keywords||[]).join('、'),...extra.map(name=>valueOf(card,name))])].map(row=>row.map(csvCell).join(',')).join('\r\n');
 }
 // 需求 87: A4 pages, 3 × 3 cards of 63 × 88 mm with crop marks; a page of backs follows each page of fronts.
+// 【說明】開新視窗，每頁排 9 張卡，然後列印。
 function printCards(cards,title,{backs=true}={}){
  if(!cards.length)return toast('沒有可以列印的卡牌。');
  const win=open('','_blank');if(!win)return toast('瀏覽器擋住了新視窗，請允許後再試。');
@@ -584,6 +663,7 @@ function printCards(cards,title,{backs=true}={}){
  win.document.write(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(title)} — 列印卡牌</title><style>@page{size:A4;margin:10mm}body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#222}.sheet{display:grid;grid-template-columns:repeat(3,63mm);grid-auto-rows:88mm;gap:0;justify-content:center;page-break-after:always;padding-top:4mm}.sheet.backs{direction:rtl}.pc{direction:ltr;position:relative;box-sizing:border-box;border:.2mm dashed #999;padding:3mm;display:flex;flex-direction:column;gap:1.5mm;overflow:hidden;font-size:8pt}.pc::before,.pc::after{content:"";position:absolute;width:3mm;height:3mm;border:solid #000;border-width:0}.pc::before{top:-.1mm;left:-.1mm;border-top-width:.2mm;border-left-width:.2mm}.pc::after{bottom:-.1mm;right:-.1mm;border-bottom-width:.2mm;border-right-width:.2mm}.pc header{display:flex;justify-content:space-between;font-size:10pt}.pc i{font-style:normal;border:.3mm solid #222;border-radius:50%;width:6mm;height:6mm;display:grid;place-items:center}.pc img{width:100%;height:32mm;object-fit:cover}.sym{height:32mm;display:grid;place-items:center;font-size:28pt;background:#f1ecf8}.t{margin:0;color:#555}.e{margin:0;white-space:pre-wrap;flex:1}.pc footer{font-size:7pt;color:#444}.back{background:#4a3d7a;color:#fff;display:grid;place-items:center;font-size:12pt;text-align:center}.note{font:10pt sans-serif;text-align:center;margin:2mm}@media screen{body{background:#eee}.sheet{background:#fff;width:210mm;margin:8mm auto;min-height:277mm}}</style></head><body><p class="note">${esc(title)}：${cards.length} 張。列印時選 A4、實際大小（100%）；背面頁要雙面列印（長邊翻轉）。</p>${pages.map(page=>`<section class="sheet">${page.map(face).join('')}</section>${backs?`<section class="sheet backs">${page.map(()=>back).join('')}</section>`:''}`).join('')}</body></html>`);
  win.document.close();setTimeout(()=>{try{win.focus();win.print();}catch{}},700);
 }
+// 【說明】「更多」選單的動作：匯出、列印、全選、匯入、批次修改、刪除、複製。
 async function cardTool(tool){
  const visible=sortCards(state.cards.filter(matches).filter(c=>(!cardTypeFilter||c.type===cardTypeFilter)&&hasCardKeyword(c)));
  if(tool==='export'){download(`${filter!=='all'&&filter!=='none'?projectName(filter):'卡牌'}.csv`,cardsCsv(visible),'text/csv;charset=utf-8');toast(`已匯出 ${visible.length} 張卡牌。`);}
@@ -607,6 +687,7 @@ async function cardTool(tool){
   catch(error){toast(`複製失敗：${error.message}`);await refreshWorks();}
  }
 }
+// 【說明】匯入 CSV：先預覽會新增幾張，確認後才送出。
 function importCardsForm(){
  if(!requireLogin())return;
  openModal('匯入卡牌（CSV）',`<form id="import-form"><div class="modal-note"><p>建議格式（第一列是欄位名稱，只有「名稱」必填）：</p><p><code>${CSV_HEAD.filter(name=>name!=='屬性').join(',')},攻擊,稀有度</code></p><ul><li>關鍵字用「、」或「|」分隔。</li><li>後面的欄位自由命名，會變成卡牌屬性（最多 12 個，每格 40 字）。</li><li>檔案請存成 CSV UTF-8。匯入一律新增，不會覆蓋舊卡。</li></ul><button type="button" class="outline" id="import-template">下載範本</button></div><label for="import-file">CSV 檔案</label><input id="import-file" type="file" accept=".csv,text/csv"><label for="import-text">或直接貼上</label><textarea id="import-text" rows="6" placeholder="名稱,類型,費用,效果&#10;星火法師,角色,3,對一名對手造成 2 點傷害"></textarea>${projectField()}<p id="import-preview" role="status"></p><button class="primary">匯入</button></form>`);
@@ -627,6 +708,7 @@ function importCardsForm(){
   catch(error){toast(`匯入失敗：${error.message}`);}
  };
 }
+// 【說明】一次修改勾選的卡牌。
 function batchForm(){
  const ids=[...chosenCards].filter(id=>state.cards.some(card=>card.id===id&&canEdit(card)));
  if(!ids.length)return toast('先勾選要修改的卡牌。');
@@ -645,6 +727,7 @@ function batchForm(){
 // function choose(n,k){if(k<0||k>n)return 0;let result=1;for(let i=1;i<=k;i++)result=result*(n-k+i)/i;return result;}
 // function chanceAtLeastOne(total,copies,hand){return total<=0||hand<=0?0:1-choose(total-copies,hand)/choose(total,hand);}
 // 【停用結束】抽牌機率
+// 【說明】牌組統計：費用分布、各類型張數、平均費用。
 function deckStatsHtml(cards){
  const entries=Object.entries(cards).map(([id,quantity])=>({card:state.cards.find(card=>card.id===id),quantity})).filter(item=>item.card&&item.quantity>0);
  const total=entries.reduce((sum,item)=>sum+item.quantity,0);
@@ -657,6 +740,7 @@ function deckStatsHtml(cards){
  const exclusive=entries.flatMap(({card})=>(card.relations||[]).filter(item=>item.kind==='exclusive'&&cards[item.card_id]).map(item=>`${card.name} ✕ ${state.cards.find(other=>other.id===item.card_id)?.name||''}`));
  return `<div class="deck-stats"><div><h4>費用曲線 <small>平均 ${average}</small></h4><div class="cost-curve">${[0,1,2,3,4,5,6,7].map(cost=>`<div title="費用 ${cost}${cost===7?'+':''}：${curve.get(cost)||0} 張"><span style="--size:${Math.round((curve.get(cost)||0)/max*100)}%"></span><small>${curve.get(cost)||''}</small><b>${cost}${cost===7?'+':''}</b></div>`).join('')}</div></div><div><h4>類型比例</h4><ul class="type-share">${[...types].sort((a,b)=>b[1]-a[1]).map(([type,count])=>`<li><span>${esc(type)}</span><span class="share-bar"><i style="--size:${Math.round(count/total*100)}%"></i></span><span>${count} 張 · ${Math.round(count/total*100)}%</span></li>`).join('')}</ul></div><div><h4>張數上限</h4><label class="inline-field">上限 <input type="number" id="deck-limit" min="0" max="999" value="${limit||''}" placeholder="例如 40"></label><p class="${limit&&total>limit?'is-over':''}">${limit?(total>limit?`超過上限 ${total-limit} 張`:`還可以放 ${limit-total} 張`):'沒有設定上限'}</p>${exclusive.length?`<p class="is-over">互斥的卡同時在牌組裡：${exclusive.map(esc).join('、')}</p>`:''}</div>${/* 【停用】抽牌機率 `<div class="draw-odds"><h4>抽牌機率</h4><label class="inline-field">起手 <input type="number" id="hand-size" min="1" max="30" value="5"> 張時，抽到</label><select id="odds-card">${entries.map(({card,quantity})=>`<option value="${esc(card.id)}">${esc(card.name)}（${quantity} 張）</option>`).join('')}</select><p id="odds-result" role="status"></p><button type="button" class="outline" id="simulate">模擬抽 100 次起手</button><p id="simulate-result" role="status"></p></div>` */''}</div>`;
 }
+// 【說明】牌組上限改變時，記住並重算統計。
 function bindDeckStats(cards){
  // 【停用】抽牌機率
  // const total=Object.values(cards).reduce((sum,value)=>sum+value,0);
@@ -687,7 +771,9 @@ function bindDeckStats(cards){
 // }
 // 【停用結束】牌組版本與比較
 // One attribute row: name (攻擊, 稀有度, …) and value (3, 稀有, …).
+// 【說明】屬性欄位的一列。
 function attributeRow(item={name:'',value:''}){return `<div class="attr-row"><input name="attr-name" maxlength="20" placeholder="屬性，例如：攻擊" aria-label="屬性名稱" value="${esc(item.name)}"><input name="attr-value" maxlength="40" placeholder="值，例如：3" aria-label="屬性的值" value="${esc(item.value)}"><button type="button" class="icon-button" data-remove-attribute aria-label="移除這個屬性">×</button></div>`;}
+// 【說明】卡牌表單。有 id 是編輯，沒有是新增。版面由 card-face.js 的 arrangeCardForm 調整。
 function cardForm(id){
  if(!requireLogin())return;
  const card=state.cards.find(item=>item.id===id);
@@ -723,6 +809,7 @@ function cardForm(id){
    if(rows.children.length)$('#card-form .cf-more').open=true;};
   project.addEventListener('change',suggest);suggest();}
  $('#clear-card-image').onclick=()=>{$('#card-form [name="image"]').value='';$('#card-image-preview').innerHTML='<small>還沒有卡圖</small>';$('#clear-card-image').hidden=true;};
+ // 編輯時讀取這張卡的修改紀錄。
  if(card)apiJson(`api/works/${encodeURIComponent(card.id)}/history`).then(result=>{const box=$('#card-history');if(!box)return;box.innerHTML=result.items.length?`<ol class="history-list">${result.items.map(item=>`<li><time>${esc(new Date(item.changed_at).toLocaleString('zh-TW'))}</time>${item.reason?`<em>${esc(item.reason)}</em>`:''}<ul>${item.changes.map(change=>`<li>${esc(change.label)}：${esc(change.from||'（空白）')} → ${esc(change.to||'（空白）')}</li>`).join('')}</ul></li>`).join('')}</ol>`:'<p class="deck-hint">還沒有修改過。</p>';}).catch(error=>{const box=$('#card-history');if(box)box.textContent=`讀取失敗：${error.message}`;});
  $('#card-form').addEventListener('click',event=>{
   const add=event.target.closest('[data-add-attribute]'),remove=event.target.closest('[data-remove-attribute]');
@@ -732,6 +819,7 @@ function cardForm(id){
   $('#attr-rows').insertAdjacentHTML('beforeend',attributeRow({name:add.dataset.addAttribute,value:''}));
   const row=$('#attr-rows').lastElementChild;row.querySelector(add.dataset.addAttribute?'[name="attr-value"]':'[name="attr-name"]').focus();
  });
+ // 送出：整理屬性和關鍵字，再 POST 新增或 PATCH 修改，成功後重新讀取。
  $('#card-form').onsubmit=async event=>{
   event.preventDefault();const data=new FormData(event.currentTarget);const addNext=Boolean(event.submitter?.hasAttribute('data-next'));
   const attributes=[...document.querySelectorAll('#attr-rows .attr-row')].map(row=>({name:row.querySelector('[name="attr-name"]').value.trim(),value:row.querySelector('[name="attr-value"]').value.trim(),blank:row.classList.contains('is-suggested')})).filter(item=>item.blank?item.value:item.name||item.value).map(({name,value})=>({name,value}));
@@ -744,6 +832,7 @@ function cardForm(id){
    if(addNext){cardForm();const project=$('#card-form [name="project_id"]');project.value=body.project_id;project.dispatchEvent(new Event('change'));$('#type').value=body.card_type;$('#type').dispatchEvent(new Event('input'));$('#name').focus();}}
   catch(error){toast(`卡牌儲存失敗：${error.message}`);}
  };
+ // 刪除卡牌。
  if(card)$('#delete-card').onclick=async()=>{if(!confirm('確定刪除這張卡牌？牌組中的份數也會移除。'))return;try{await apiJson(`api/works/${encodeURIComponent(card.id)}`,{method:'DELETE'});closeModal();await refreshWorks();toast('卡牌已刪除。');}catch(error){toast(`刪除失敗：${error.message}`);}};
 }
 // 【停用】靈感畫布（整個編輯器）：恢復時選取這段按 Ctrl+/（後端同名區塊也要恢復）
@@ -1330,16 +1419,25 @@ function cardForm(id){
 // const shortTitle=text=>{const line=String(text).split('\n').find(item=>item.trim())?.trim()||'畫布上的想法';return line.slice(0,120);};
 // 【停用結束】靈感畫布（整個編輯器）
 // Delegate dynamic controls so rerendered cards keep working.
+// 【說明】整個頁面的點擊都在這裡處理，看按鈕的 data- 決定動作（事件委派）。
 document.addEventListener('click',e=>{document.querySelectorAll('details.canvas-menu[open]').forEach(menu=>{if(!menu.contains(e.target)||e.target.closest('.canvas-menu > div button'))menu.open=false;});const b=e.target.closest('button');if(!b)return;if(b.dataset.href){location.href=b.dataset.href;}else if(b.dataset.rootCategory){const category=rootCategories.find(item=>String(item.cid)===b.dataset.rootCategory);if(category)loadRootCategory(category);}else if(b.dataset.page){clearSearch();navigate(b.dataset.page);}else if(b.dataset.projectFilter){setFilter(b.dataset.projectFilter);}else if(b.dataset.deck)deckForm(b.dataset.deck);else if(b.dataset.card)cardForm(b.dataset.card);/* 【停用】靈感畫布 else if(b.dataset.board){boardId=b.dataset.board;selected=null;linkFrom=null;renderCanvas();}else if(b.dataset.canvas){b.closest('details')?.removeAttribute('open');canvasAction(b.dataset.canvas);} */});
+// 【說明】右上角的「新建」按鈕，以及公開範例開關、關閉對話框。
 $('#create-button').onclick=()=>({decks:()=>deckForm()/* 【停用】,canvas:boardForm */}[page]());
+// 【說明】公開範例的開關（目前隱藏）。
 $('#show-public').addEventListener('change',event=>{showPublicWorks=event.target.checked;render();});
 $('#close-modal').onclick=()=>closeModal();
 // Escape asks too when typed deck quantities are not saved; any close forgets the draft.
+// 【說明】對話框：按 Esc 時有未儲存的張數會先問；關閉時丟掉草稿；點外面可以關閉。
 $('#modal').addEventListener('cancel',e=>{if(deckDraftDirty()&&!confirm('牌組卡牌的數量還沒儲存，確定要關閉嗎？'))e.preventDefault();});
+// 【說明】對話框關閉時丟掉草稿。
 $('#modal').addEventListener('close',()=>{deckDraft=null;});
+// 【說明】點對話框外面就關閉。
 $('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();}});
+// 【說明】搜尋框：打字時立刻篩選畫面，按 Enter 才向後端查詢。
 $('#search').oninput=e=>{query=e.target.value.trim().toLowerCase();remoteSearch=null;searchGeneration++;render();};
+// 【說明】在搜尋框按 Enter，向後端查詢。
 $('#search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchData();}});
+// 【說明】快捷鍵：按 / 跳到搜尋框。
 document.addEventListener('keydown',e=>{
  const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
  if(e.key==='/'&&!typing&&!$('#modal').open){e.preventDefault();$('#search').focus();}
@@ -1355,7 +1453,9 @@ document.addEventListener('keydown',e=>{
  // if((e.key==='Delete'||e.key==='Backspace')&&!typing&&page==='canvas'&&edgeSelected&&!$('#modal').open){const board=currentBoard();if(board&&canEdit(board)){e.preventDefault();remember(board);board.edges=board.edges.filter(item=>edgeKey(item)!==edgeSelected);edgeSelected=null;drawEdges();renderNodeBar();scheduleCanvasSave(board,0);}}
  // 【停用結束】靈感畫布的快捷鍵
 });
+// 【說明】網址的 # 改變時重畫。
 window.addEventListener('hashchange',()=>{page=pageFromHash();render();});
+// 【說明】頁面打開時從這裡開始：先畫一次「載入中」，再去讀資料。
 page=pageFromHash();render();loadWorks();/* 【停用】公開專案分類 loadRootCategories(); */
 
 // 【停用】靈感畫布

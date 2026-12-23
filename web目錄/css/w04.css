@@ -1,3 +1,4 @@
+/* 【說明】w04.css：卡牌與牌組頁的版面與深色模式。@media 是依照螢幕寬度套用不同的樣式。 */
 /* W04: mobile-first layout and reusable theme tokens. */
 :root {
   color-scheme: light;

@@ -51,6 +51,7 @@ let progress = null;             // milestones, stage names, rounds, stats and t
 //   return (project?.genre === 'video' && VIDEO_TIPS[key]) || STAGE_TIPS[key];
 // }
 // 【停用結束】階段提醒的內容
+// 以下是這一頁共用的資料：workspace 是 GDD、project 是專案基本資料、workflow 有階段和版本時間、tasks 是任務。
 let workspace = null;
 let project = null;
 let workflow = null;
@@ -87,6 +88,7 @@ function setStatus(message, isError = false) {
   status.hidden = !message;
 }
 
+// 【說明】還沒登入時，顯示「前往登入」的連結。
 function showLoginPrompt() {
   const status = $('#workspace-status');
   status.replaceChildren(document.createTextNode('登入後才能查看與編輯專案工作區。 '));
@@ -163,6 +165,7 @@ function formContent() {
 
 // The same shape for what is on screen and what the server has, so "nothing changed" compares equal:
 // the default order and only the marks of sections that exist.
+// 【說明】把 GDD 整理成固定的格式。畫面上的和伺服器給的都經過它，才能直接比較有沒有改過。
 function normalizeWriting(data) {
   const keys = [...BUILT_IN_SECTIONS.map(([key]) => key), ...(data.sections || []).map(section => section.id)];
   const order = (data.order || []).filter(key => keys.includes(key));
@@ -205,12 +208,15 @@ function normalizeWriting(data) {
 // }
 // 【停用結束】版本控制：倉庫網址檢查
 
+// 【說明】目前表單上要儲存的內容。
 const contentToSave = () => ({ content: formContent(), problem: '' });  // 停用倉庫欄位後的版本
 
+// 【說明】變成 JSON 文字，方便比較兩份內容是否相同。
 function snapshotOf(saved) {
   return JSON.stringify(normalizeWriting(saved));
 }
 
+// 【說明】比較目前內容和上次儲存的內容，更新「儲存中／已儲存／失敗」的文字。
 function showSaveHints() {
   if (!workspace) return;
   const { content, problem } = contentToSave();
@@ -234,6 +240,7 @@ const BUILT_IN_SECTIONS = [['idea', '初步想法', 2000, '這個遊戲最想帶
 // const RULEBOOK_SECTIONS = ['配件', '遊戲準備', '範例回合', '常見問題'];
 const gddState = { hidden: new Set(), status: {}, preview: new Set() };
 
+// 【說明】建立一個 GDD 章節：標題、字數、預覽按鈕、文字框。
 function sectionElement(key, title, text, { custom = false, max = 8000, placeholder = '' } = {}) {
   const section = element('section', 'gdd-section');
   section.dataset.key = key;
@@ -281,6 +288,7 @@ function sectionElement(key, title, text, { custom = false, max = 8000, placehol
   return section;
 }
 
+// 【說明】依照順序畫出所有 GDD 章節和名詞表。
 function renderIdeas() {
   gddState.hidden = new Set(workspace.hidden || []);
   gddState.status = { ...(workspace.section_status || {}) };
@@ -293,6 +301,7 @@ function renderIdeas() {
   refreshGdd();
 }
 
+// 【說明】名詞表的一列。
 function glossaryRow(entry = { term: '', definition: '', avoid: [] }) {
   const row = element('div', 'glossary-row');
   const term = element('input');
@@ -318,18 +327,21 @@ function glossaryRow(entry = { term: '', definition: '', avoid: [] }) {
   return row;
 }
 
+// 【說明】畫出整個名詞表。
 function renderGlossary(entries) {
   $('#glossary-rows').replaceChildren(...entries.map(glossaryRow));
   $('#glossary-count').textContent = entries.length ? `${entries.length} 個名詞` : '';
 }
 
 // 需求 44: characters (a CJK character counts as one word) and reading time at about 400 words a minute.
+// 【說明】計算字數：中文一個字算一個，英文一個單字算一個。
 function wordCount(text) {
   const cjk = (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) || []).length;
   const latin = (text.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
   return cjk + latin;
 }
 
+// 【說明】打字時更新：每章字數、名詞用錯的提醒、隱藏了幾章。
 function refreshGdd() {
   const glossary = formContent().glossary;
   // let total = 0, done = 0, shown = 0;  // 【停用】GDD 字數統計
@@ -364,6 +376,8 @@ function refreshGdd() {
 // 需求 36、37、43: a small Markdown preview — headings, lists, bold, italics, tables, links, pictures from this
 // project's files, and [[卡牌名稱]] pointing at a card. Everything is built as elements, never as HTML.
 let projectCards = null;
+// 【說明】處理一行文字裡的 Markdown：粗體、斜體、連結、圖片、[[卡牌名稱]]。
+// pattern 是正規表示式，while 會一個一個找出符合的地方。
 function inline(text) {
   const nodes = [];
   const pattern = /(\*\*([^*]+)\*\*|\*([^*]+)\*|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\[\[([^\]]+)\]\])/g;
@@ -400,6 +414,7 @@ function inline(text) {
   return nodes;
 }
 
+// 【說明】把整段 Markdown 變成標題、清單、表格、段落。用建立元素的方式，不用 innerHTML，比較安全。
 function renderMarkdown(text) {
   const blocks = [];
   const lines = text.split('\n');
@@ -444,6 +459,7 @@ function renderMarkdown(text) {
   return blocks.length ? blocks : [element('p', 'empty-note', '（這一章還是空的）')];
 }
 
+// 【說明】需要時才讀取卡牌，讀過就不再讀。
 async function ensureCards() {
   if (projectCards) return;
   try {
@@ -451,17 +467,24 @@ async function ensureCards() {
   } catch { projectCards = []; }
 }
 
+// 【說明】以下是小工具：檔案網址、是不是圖片、短日期、檔案大小、是不是網址。
 const fileUrl = file => `api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`;
+// 【說明】是不是圖片。
 const isPicture = file => file.mime.startsWith('image/');
+// 【說明】2026-12-23 變成 12/23。
 const shortDate = value => (value ? value.slice(5).replace('-', '/') : '');
+// 【說明】檔案大小用 KB 或 MB 表示。
 const fileSize = bytes => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+// 【說明】是不是 http 或 https 開頭的網址。
 const webLink = value => /^https?:\/\/\S+$/i.test(value);
 
+// 【說明】取出網址的主機名稱。
 function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
 }
 
 // The first picture sits on top of the card, like a cover; a click opens it full size.
+// 【說明】任務卡片上方的圖片（附件功能已停用，舊資料還會顯示）。
 function taskThumb(task) {
   const picture = (task.attachments || []).find(isPicture);
   if (!picture) return null;
@@ -480,6 +503,7 @@ function taskThumb(task) {
 }
 
 // Reference links, PDF attachments, more pictures and the playtest the task came from.
+// 【說明】任務的網址、附件，以及來自哪場試玩。
 function taskExtras(task) {
   const box = element('div', 'task-extras');
   for (const link of task.links || []) {
@@ -582,16 +606,24 @@ const boardFilters = { query: '', stage: '', label: '', priority: '', archived: 
 // let canvasNodes = [];  // 【停用】引用畫布節點
 //    // this project's canvas nodes, for 「引用畫布節點」 (loaded when an editor opens)
 
+// 【說明】以下是看板的小工具：有哪些欄、任務在哪一欄、標籤顏色、今天日期、剩幾天、時間文字、還沒完成的前置任務。
 const boardColumns = () => (project?.columns?.length ? project.columns : DEFAULT_COLUMNS);
+// 【說明】任務在哪一欄：先看 column_id，沒有就看狀態。
 const columnOf = task => boardColumns().find(column => column.id === task.column_id)
   || boardColumns().find(column => column.status === task.status) || boardColumns()[0];
+// 【說明】用標籤文字算出固定的顏色，同一個標籤永遠同色。
 const labelClass = name => `label-chip label-${[...name].reduce((sum, char) => sum + char.codePointAt(0), 0) % LABEL_COLORS}`;
+// 【說明】今天的日期，格式是 2026-12-23。
 const todayIso = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
+// 【說明】距離到期日還有幾天，負數代表逾期。86400000 是一天的毫秒數。
 const daysUntil = due => Math.round((new Date(`${due}T00:00:00`) - new Date(`${todayIso()}T00:00:00`)) / 86400000);
+// 【說明】分鐘數變成「小時」或「分」。
 const hours = minutes => (minutes >= 60 ? `${+(minutes / 60).toFixed(1)} 小時` : `${minutes} 分`);
+// 【說明】還沒完成的前置任務（設定功能已停用，舊資料還會提醒）。
 const openBlockers = task => (task.blocked_by || []).map(id => tasks.find(item => item.id === id))
   .filter(item => item && item.status !== 'done');
 
+// 【說明】任務是否符合目前的搜尋和篩選。
 function taskMatches(task) {
   const { query, stage, label, priority, archived } = boardFilters;
   if (!archived && task.archived) return false;
@@ -607,14 +639,17 @@ function taskMatches(task) {
 }
 
 // Order inside a column: a dragged task keeps the position it was dropped at; others follow the list order.
+// 【說明】排序：拖拉過的用拖放的位置，其他照原本順序。
 function orderedTasks(list) {
   const index = new Map(tasks.map((task, position) => [task.id, position]));
   const key = task => (task.position ?? 1e6 + index.get(task.id) * 1000);
   return [...list].sort((a, b) => key(a) - key(b));
 }
 
+// 【說明】建立一個小標籤。
 function chip(text, className = 'task-chip') { return element('span', className, text); }
 
+// 【說明】到期日標籤：逾期、今天、三天內會用不同的樣式。
 function dueChip(task) {
   if (!task.due_date) return null;
   const days = daysUntil(task.due_date);
@@ -635,6 +670,7 @@ function dueChip(task) {
 // }
 // 【停用結束】任務引用標籤
 
+// 【說明】畫出一張任務卡片。
 function taskCard(task) {
   const card = element('article', `task-card${task.archived ? ' is-archived' : ''}${openBlockers(task).length ? ' is-blocked' : ''}`);
   card.draggable = true;
@@ -675,12 +711,14 @@ function taskCard(task) {
   return card;
 }
 
+// 【說明】建立「文字＋輸入元件」的一組。
 function field(labelText, control, wide = false) {
   const label = element('label', wide ? 'task-field-wide' : '', labelText);
   label.append(control);
   return label;
 }
 
+// 【說明】建立一個輸入框。
 function input(type, value, data, extra = {}) {
   const control = element('input');
   control.type = type;
@@ -690,6 +728,7 @@ function input(type, value, data, extra = {}) {
   return control;
 }
 
+// 【說明】建立一個下拉選單。options 是 [值, 文字] 的陣列。
 function select(options, value, data) {
   const control = element('select');
   Object.assign(control.dataset, data);
@@ -718,6 +757,7 @@ function select(options, value, data) {
 // }
 // 【停用結束】任務檢查清單
 
+// 【說明】任務卡片裡「編輯任務」展開後的欄位。由試玩建立的任務會多出問題嚴重程度等欄位。
 function taskEditor(task) {
   const edit = element('details', 'task-edit');
   edit.dataset.editor = task.id;
@@ -828,6 +868,7 @@ function taskEditor(task) {
 // }
 // 【停用結束】任務引用
 
+// 【說明】任務卡片下方的按鈕：移到上一欄、下一欄、刪除。
 function taskActions(task) {
   const actions = element('div', 'task-actions');
   const columnsList = boardColumns();
@@ -863,6 +904,7 @@ function taskActions(task) {
   return actions;
 }
 
+// 【說明】更新看板工具列（封存數量、目前的檢視方式）。
 function renderBoardToolbar() {
   // 【停用】看板標籤篩選
   // const labels = [...new Set(tasks.flatMap(task => task.labels || []))].sort();
@@ -921,6 +963,7 @@ function renderTasks() {
 }
 
 // 需求 56: a month calendar of due dates, and a timeline grouped by week.
+// 【說明】月曆檢視：把任務放在到期日的格子裡。
 function renderCalendar(board, shown) {
   const month = boardFilters.month || todayIso().slice(0, 7);
   const [year, monthIndex] = month.split('-').map(Number);
@@ -953,6 +996,7 @@ function renderCalendar(board, shown) {
   board.append(head, grid, element('p', 'form-hint', undated ? `另有 ${undated} 個未完成的任務沒有到期日。` : ''));
 }
 
+// 【說明】時間軸檢視：依到期日的那一週分組。
 function renderTimeline(board, shown) {
   const dated = shown.filter(task => task.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date));
   if (!dated.length) { board.append(element('p', 'empty-note', '還沒有設定到期日的任務。')); return; }
@@ -1010,6 +1054,7 @@ function renderTimeline(board, shown) {
 // }
 // 【停用結束】版本控制
 
+// 【說明】重畫 GDD，並記住「這是伺服器上的內容」。
 function renderWorkspaceParts() {
   renderIdeas();
   // renderRepository();  // 【停用】版本控制
@@ -1017,6 +1062,7 @@ function renderWorkspaceParts() {
   showSaveHints();
 }
 
+// 【說明】重畫整個工作區。
 function render() {
   renderStageNav();
   renderTasks();
@@ -1026,7 +1072,9 @@ function render() {
 
 // The three phases in the sidebar: the current one is marked, every other phase is one click away. Each button
 // carries the stage it switches to; the current one carries the project's own stage.
+// 【說明】階段的顯示名稱。
 const phaseLabel = phase => phaseNames(project?.genre, progress?.stage_labels)[phase];
+// 【說明】階段代號轉換。
 const taskStageValue = stage => PHASE_STAGE[phaseOf(stage)];
 // 【停用】階段名稱（提醒用）
 // // A phase by name in reminders: 「原型迭代」, 「發佈」, or 「已發佈」 once it is done.
@@ -1064,8 +1112,10 @@ const taskStageValue = stage => PHASE_STAGE[phaseOf(stage)];
 // }
 // 【停用結束】側欄三階段、任務的階段選單
 
+// 【說明】側欄階段切換（已停用）。
 function renderStageNav() { /* 側欄階段已停用，留空讓其他地方照常呼叫 */ }
 
+// 【說明】儲存中先鎖住任務的按鈕和輸入框，避免重複按。
 function setWorkflowControlsDisabled(disabled) {
   document.querySelectorAll(
     '#stage-nav button, #stage-reminder button, ' +
@@ -1073,11 +1123,13 @@ function setWorkflowControlsDisabled(disabled) {
   ).forEach(control => { control.disabled = disabled; });
 }
 
+// 【說明】記住「正在儲存」，並鎖住或解開。
 function setWorkflowBusy(value) {
   workflowBusy = value;
   setWorkflowControlsDisabled(value);
 }
 
+// 【說明】重新讀取任務和版本時間。
 async function reloadWorkflowAndTasks() {
   const [savedWorkflow, savedTasks] = await Promise.all([
     authJson(`api/projects/${encodeURIComponent(projectId)}/workflow`),
@@ -1092,6 +1144,7 @@ async function reloadWorkflowAndTasks() {
   renderTasks();
 }
 
+// 【說明】任務發生 409 衝突時：載入最新內容，請使用者再做一次。
 async function recoverWorkflowConflict() {
   try {
     await reloadWorkflowAndTasks();
@@ -1101,6 +1154,7 @@ async function recoverWorkflowConflict() {
   }
 }
 
+// 【說明】GDD 衝突時選「載入最新版」。
 async function loadLatestWorkspace() {
   try {
     workspace = await authJson(`api/projects/${encodeURIComponent(projectId)}/workspace`);
@@ -1113,6 +1167,7 @@ async function loadLatestWorkspace() {
 }
 
 // Keep this tab's text: take the newest version number, then save over it.
+// 【說明】GDD 衝突時選「保留這裡的內容」：先取得新的版本時間，再存一次。
 async function keepThisWorkspace() {
   try {
     workspace = await authJson(`api/projects/${encodeURIComponent(projectId)}/workspace`);
@@ -1125,6 +1180,7 @@ async function keepThisWorkspace() {
   }
 }
 
+// 【說明】顯示 GDD 衝突的提示和兩個選擇。
 function showWorkspaceConflict() {
   const status = $('#workspace-status');
   const latest = element('button', 'secondary', '載入最新版（取代目前輸入）');
@@ -1426,6 +1482,7 @@ async function autosave() {
 // 【停用結束】切換階段與提醒
 
 // The sidebar is a drawer on small screens, like the studio's.
+// 【說明】手機版打開或關閉側欄。
 function setSidebar(open, restoreFocus = false) {
   $('#sidebar').classList.toggle('is-open', open);
   $('#sidebar-backdrop').hidden = !open;
@@ -1434,34 +1491,43 @@ function setSidebar(open, restoreFocus = false) {
   if (open) ($('#project-nav').hidden ? $('#sidebar a') : $('#sidebar [role=tab][aria-selected=true]'))?.focus();
   else if (restoreFocus) $('#menu-toggle').focus();
 }
+// 【說明】選單按鈕、點背景、按 Esc、視窗變寬：都會開關側欄。
 $('#menu-toggle').addEventListener('click', () => setSidebar($('#menu-toggle').getAttribute('aria-expanded') !== 'true', true));
+// 【說明】點背景關閉側欄。
 $('#sidebar-backdrop').addEventListener('click', () => setSidebar(false, true));
+// 【說明】按 Esc 關閉側欄。
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && $('#sidebar').classList.contains('is-open')) setSidebar(false, true);
 });
+// 【說明】視窗變寬時收起手機版側欄。
 matchMedia('(min-width: 960px)').addEventListener('change', () => setSidebar(false));
 
+// 【說明】產生新任務的編號（由前端產生，後端會檢查有沒有重複）。
 function taskId() {
   return globalThis.crypto?.randomUUID?.() || `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 // 在 GDD 表單打字（input）就開始計時；離開欄位（change）就馬上儲存。
+// 【說明】GDD 表單：打字就排自動儲存，離開欄位馬上存。
 for (const form of [$('#ideas-form') /* 【停用】版本控制 , $('#source-form') */]) {
   form.addEventListener('input', scheduleAutosave);
   form.addEventListener('change', () => { void autosave(); });  // leaving a field saves right away
   form.addEventListener('submit', event => { event.preventDefault(); void autosave(); });
 }
 // Switching to another tab or app saves first, so a second tab starts from the newest text.
+// 【說明】切到別的分頁時馬上存。
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void autosave();
 });
 
+// 【說明】還有沒存的內容就關閉頁面時，瀏覽器會先詢問。
 window.addEventListener('beforeunload', event => {
   if (!workspaceDirty) return;
   event.preventDefault();
   event.returnValue = '';
 });
 
+// 【說明】衝突提示上的兩個按鈕。
 $('#workspace-status').addEventListener('click', event => {
   if (event.target.closest('[data-load-latest-workspace]')) void loadLatestWorkspace();
   else if (event.target.closest('[data-keep-workspace]')) void keepThisWorkspace();
@@ -1484,6 +1550,7 @@ $('#task-form').addEventListener('submit', async event => {
   if (saved) input.value = '';
 });
 
+// 【說明】一個任務的 API 網址。encodeURIComponent 把特殊符號轉成網址可以用的格式。
 const taskPath = id => `api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(id)}`;
 
 // Everything in a task's editor, as the API wants it (null when a link is not a web address).
@@ -1615,6 +1682,7 @@ $('#kanban-board').addEventListener('click', event => {
 // }
 // 【停用結束】點引用標籤
 
+// 【說明】跳到看板上的某個任務，展開並閃一下。
 function focusTask(id) {
   boardFilters.view = 'board';
   if (!taskMatches(tasks.find(task => task.id === id) || {})) Object.assign(boardFilters, { query: '', stage: '', label: '', priority: '', archived: true });
@@ -1816,6 +1884,7 @@ const STATUS_TEXT = { todo: '待辦', doing: '進行中', done: '已完成' };
 // 【停用結束】任務留言與紀錄、附件上傳
 
 // Deleting takes one click; the message at the bottom offers 「復原」 for a few seconds (需求 57).
+// 【說明】刪除任務，並提供「復原」。
 async function deleteTask(task) {
   if (!task) return;
   const deleted = await saveTask(`api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(task.id)}`,
@@ -1823,6 +1892,7 @@ async function deleteTask(task) {
   if (deleted) showToast(`已刪除任務「${task.title}」。`, { onAction: () => { void restoreTask(task); } });
 }
 
+// 【說明】等到沒有在儲存為止。
 function whenIdle() {
   return new Promise(resolve => {
     const check = () => (workflowBusy ? setTimeout(check, 100) : resolve());
@@ -1831,6 +1901,7 @@ function whenIdle() {
 }
 
 // 「復原」 creates the task again with the same id, title, column, stage and due date.
+// 【說明】復原刪掉的任務：用原本的內容重新新增一次。
 async function restoreTask(task) {
   const body = { id: task.id, title: task.title, status: task.status, stage: task.stage, due_date: task.due_date || null,
     description: task.description || '', labels: task.labels || [], column_id: task.column_id || '' };
@@ -1855,6 +1926,7 @@ async function restoreTask(task) {
 }
 
 let draggedTask = '';
+// 【說明】拖拉任務。dragstart：開始拖，記住是哪一張。
 $('#kanban-board').addEventListener('dragstart', event => {
   const card = event.target.closest('[data-task-id]');
   if (!card || workflowBusy) return;
@@ -1862,10 +1934,12 @@ $('#kanban-board').addEventListener('dragstart', event => {
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', draggedTask);
 });
+// 【說明】dragover：拖到欄位上方。要 preventDefault，瀏覽器才允許放下。
 $('#kanban-board').addEventListener('dragover', event => {
   if (event.target.closest('.kanban-column')) event.preventDefault();
 });
 // 需求 62: dropping onto a card puts the task just before it; dropping on the column puts it at the end.
+// 【說明】drop：放下。算出要排在哪兩張中間，再呼叫 moveToColumn 儲存。
 $('#kanban-board').addEventListener('drop', event => {
   const column = event.target.closest('.kanban-column');
   if (!column || !draggedTask || workflowBusy) return;
@@ -1884,16 +1958,19 @@ $('#kanban-board').addEventListener('drop', event => {
 
 // 需求 63: on a phone, swipe a card left or right to move it to the neighbouring column.
 let swipe = null;
+// 【說明】手機：左右滑動任務卡片可以換欄。記下手指開始的位置。
 $('#kanban-board').addEventListener('touchstart', event => {
   const card = event.target.closest('.task-card');
   if (!card || event.target.closest('.task-edit, input, textarea, select, button, a')) return;
   swipe = { id: card.dataset.taskId, x: event.touches[0].clientX, y: event.touches[0].clientY, card };
 }, { passive: true });
+// 【說明】滑動時卡片跟著移動一點。
 $('#kanban-board').addEventListener('touchmove', event => {
   if (!swipe) return;
   const dx = event.touches[0].clientX - swipe.x;
   if (Math.abs(dx) > Math.abs(event.touches[0].clientY - swipe.y)) swipe.card.style.transform = `translateX(${dx / 3}px)`;
 }, { passive: true });
+// 【說明】放開時，左右距離夠大才換欄，避免和上下捲動搞混。
 $('#kanban-board').addEventListener('touchend', event => {
   if (!swipe) return;
   const { id, x, y, card } = swipe;
@@ -1908,12 +1985,14 @@ $('#kanban-board').addEventListener('touchend', event => {
 });
 
 // Board toolbar: search, filters, views, 「封存已完成」 and the column settings.
+// 【說明】讓工具列上的欄位和目前的篩選一致。
 function syncBoardControls() {
   $('#filter-query').value = boardFilters.query;
   // $('#filter-stage').value = boardFilters.stage;  // 【停用】依階段篩選
   $('#filter-priority').value = boardFilters.priority;
   $('#filter-archived').checked = boardFilters.archived;
 }
+// 【說明】改變搜尋或篩選，只重畫畫面，不用連後端。
 $('#board-toolbar').addEventListener('input', event => {
   const target = event.target;
   if (target.id === 'filter-query') boardFilters.query = target.value.trim();
@@ -1926,6 +2005,7 @@ $('#board-toolbar').addEventListener('input', event => {
   else return;
   renderTasks();
 });
+// 【說明】切換看板／月曆／時間軸，以及封存已完成的任務。
 $('#board-toolbar').addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -2009,12 +2089,14 @@ $('#board-toolbar').addEventListener('click', async event => {
 // });
 // 【停用結束】看板欄位設定
 
+// 【說明】點側欄的分頁。
 $('#project-nav').addEventListener('click', event => {
   const tab = event.target.closest('[role=tab]');
   if (!tab) return;
   setTab(tab.dataset.panel);
   setSidebar(false);
 });
+// 【說明】用方向鍵切換分頁。
 $('#project-nav').addEventListener('keydown', event => {
   if (!event.target.closest('[role=tab]')) return;
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -2027,6 +2109,7 @@ $('#project-nav').addEventListener('keydown', event => {
   setTab(tabs[index].dataset.panel, true);
 });
 
+// 【說明】網址的 # 改變時切換分頁。
 window.addEventListener('hashchange', () => {
   const tab = location.hash.slice(1);
   if (document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`)) setTab(tab, false, false);
@@ -2072,6 +2155,7 @@ async function fetchProjectData() {
   project.updated_at = workflow.updated_at;
 }
 
+// 【說明】顯示專案名稱、類型和階段。
 function renderProjectHeader() {
   applyStageNames();
   // 【停用】匯出專案、下載 Word、列印、規則書、盲測包
@@ -2090,6 +2174,7 @@ function renderProjectHeader() {
   $('#project-meta').textContent = `${GENRES[project.genre] || project.genre} · ${STAGE_NAMES[project.stage] || project.stage}`;
 }
 
+// 【說明】打開網址指定的分頁，沒有指定就打開總覽。
 function openRequestedTab() {
   const tab = location.hash.slice(1);
   const requestedTab = document.querySelector(`[role=tab][data-panel="${CSS.escape(tab)}"]`);
@@ -2132,15 +2217,20 @@ async function load() {
 }
 
 // ── Playtest records (需求 89) and tasks made from their decisions (需求 92) ─────────────────────
+// 【說明】試玩紀錄的 API 網址，有 id 就是某一筆。
 const playtestPath = (id = '') => `api/projects/${encodeURIComponent(projectId)}/playtests${id ? `/${encodeURIComponent(id)}` : ''}`;
+// 【說明】「決定」一行一個，切成陣列。
 const decisionLines = item => item.decisions.split('\n').map(line => line.trim()).filter(Boolean);
+// 【說明】找出這個決定已經轉成哪個任務。
 const taskForDecision = (item, line) => tasks.find(task => task.playtest_id === item.id &&
   (task.playtest_decision ? task.playtest_decision === line : task.title === line.slice(0, 120)));
+// 【說明】這個決定轉成任務了嗎？
 const madeFrom = (item, line) => Boolean(taskForDecision(item, line));
 
 // let testers = [];  // 【停用】測試者名單
 //                // who tested which version (需求 95)
 let projectDecks = [];          // this project's decks, for 「使用的牌組」 (需求 89)
+// 【說明】把人數、時間、回合等組成一行字。
 function playtestFacts(item) {
   const deck = item.deck_id ? projectDecks.find(entry => entry.id === item.deck_id)?.name || '牌組' : '';
   return [item.players ? `${item.players} 人` : '', item.minutes ? `${item.minutes} 分鐘` : '',
@@ -2148,6 +2238,7 @@ function playtestFacts(item) {
     .filter(Boolean).join(' · ');
 }
 
+// 【說明】建立小按鈕，data 會變成按鈕上的 data- 屬性。
 function smallButton(text, data, className = 'secondary') {
   const button = element('button', className, text);
   button.type = 'button';
@@ -2155,6 +2246,7 @@ function smallButton(text, data, className = 'secondary') {
   return button;
 }
 
+// 【說明】畫出全部試玩紀錄，每個決定旁邊有「轉成任務」。
 function renderPlaytests() {
   const list = $('#playtest-list');
   if (!list) return;
@@ -2239,6 +2331,7 @@ function renderPlaytests() {
 }
 
 // 需求 94: from the seat scores, how often each seat wins (is going first too strong?), and the average game.
+// 【說明】平衡數據：平均時間、各座位的勝率。
 function renderBalance() {
   const box = $('#balance-box');
   if (!box) return;
@@ -2278,6 +2371,7 @@ function renderBalance() {
   }
 }
 
+// 【說明】一個座位的成績欄位。
 function seatRow(seat = { seat: 1, name: '', score: null, won: false }) {
   const row = element('div', 'seat-row');
   row.innerHTML = `<label>座位<input type="number" min="1" max="20" data-seat value="${seat.seat}"></label><label>玩家<input maxlength="20" data-seat-name></label><label>分數<input type="number" min="-99999" max="99999" data-seat-score></label><label class="check-field"><input type="checkbox" data-seat-won> 勝</label><button type="button" class="icon-button" data-remove-seat aria-label="移除這個座位">×</button>`;
@@ -2286,7 +2380,9 @@ function seatRow(seat = { seat: 1, name: '', score: null, won: false }) {
   row.querySelector('[data-seat-won]').checked = !!seat.won;
   return row;
 }
+// 【說明】填入全部座位。
 function setSeats(scores) { $('#score-rows').replaceChildren(...scores.map(seatRow)); }
+// 【說明】讀出座位成績，完全沒填的不算。
 function seatValues() {
   return [...document.querySelectorAll('#score-rows .seat-row')].map(row => ({
     seat: Math.max(1, Math.min(20, Number(row.querySelector('[data-seat]').value) || 1)),
@@ -2310,6 +2406,7 @@ function seatValues() {
 //   }));
 // }
 // 【停用結束】測試者名單
+// 【說明】「使用的牌組」下拉選單。
 function renderDeckOptions(value = '') {
   const select = $('#playtest-deck');
   select.replaceChildren(new Option('（沒有指定）', ''), ...projectDecks.map(deck => new Option(deck.name, deck.id)));
@@ -2331,6 +2428,7 @@ function renderDeckOptions(value = '') {
 //   if (!$('#playtest-form').dataset.editing) renderTesterChecks([...document.querySelectorAll('#playtest-testers input:checked')].map(box => box.value));
 // }
 // 【停用結束】測試者名單
+// 【說明】讀取這個專案的牌組，給試玩表單使用。
 async function loadPlaytestExtras() {
   try {
     // 【停用】測試者名單
@@ -2347,15 +2445,18 @@ async function loadPlaytestExtras() {
   }
 }
 
+// 【說明】新的紀錄排前面。
 function sortPlaytests() {
   playtests.sort((a, b) => b.played_on.localeCompare(a.played_on) || b.created_at.localeCompare(a.created_at));
 }
 
+// 【說明】今天的日期，格式是 2026-12-23。
 function today() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+// 【說明】清空試玩表單。
 function resetPlaytestForm(open = false) {
   const form = $('#playtest-form');
   form.reset();
@@ -2370,6 +2471,7 @@ function resetPlaytestForm(open = false) {
   $('#playtest-new').open = open;
 }
 
+// 【說明】把一筆紀錄填回表單，進入編輯。dataset.editing 記住正在編輯哪一筆。
 function editPlaytest(id) {
   const item = playtests.find(entry => entry.id === id);
   if (!item) return;
@@ -2390,6 +2492,7 @@ function editPlaytest(id) {
 
 const FOLLOWUP_OUTCOMES = { resolved: '已解決', improved: '有改善', unchanged: '沒有改善', worse: '變得更差' };
 
+// 【說明】加一列「前次修改的驗證結果」。
 function addFollowup(followup = {}) {
   const row = element('div', 'followup-row');
   const choices = tasks.filter(task => task.playtest_id && task.status === 'done');
@@ -2413,6 +2516,7 @@ function addFollowup(followup = {}) {
   $('#playtest-followups').append(row);
 }
 
+// 【說明】按「新增驗證結果」。
 $('#add-followup').addEventListener('click', () => {
   if (!tasks.some(task => task.playtest_id && task.status === 'done')) { showToast('先完成一項由試玩決定建立的任務，再記錄驗證結果。'); return; }
   if ($('#playtest-followups').children.length < 30) addFollowup();
@@ -2432,6 +2536,7 @@ async function taskFromPlaytest(item, line) {
   }, { quiet: true });
 }
 
+// 【說明】打開新增表單時，自動填今天日期和目前版本。
 $('#playtest-new').addEventListener('toggle', () => {
   const form = $('#playtest-form');
   if ($('#playtest-new').open && !form.dataset.editing && !form.elements.namedItem('played_on').value) {
@@ -2443,6 +2548,7 @@ $('#playtest-new').addEventListener('toggle', () => {
   }
 });
 
+// 【說明】取消編輯。
 $('#playtest-cancel').addEventListener('click', () => resetPlaytestForm(false));
 
 // 【說明】儲存試玩紀錄。新增用 POST，編輯用 PATCH。
@@ -2492,6 +2598,7 @@ $('#playtest-form').addEventListener('submit', async event => {
   }
 });
 
+// 【說明】試玩清單上的按鈕：查看任務、重新開啟、編輯、刪除、轉成任務。
 $('#playtest-list').addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
@@ -2539,11 +2646,13 @@ $('#playtest-list').addEventListener('click', async event => {
   }
 });
 
+// 【說明】新增或移除一個座位。
 $('#add-seat').addEventListener('click', () => {
   const next = document.querySelectorAll('#score-rows .seat-row').length + 1;
   if (next > 20) return;
   $('#score-rows').append(seatRow({ seat: next, name: '', score: null, won: false }));
 });
+// 【說明】移除一個座位。
 $('#score-rows').addEventListener('click', event => { event.target.closest('[data-remove-seat]')?.closest('.seat-row').remove(); });
 // 【停用】測試者名單、現場模式
 // $('#tester-form').addEventListener('submit', async event => {
@@ -2604,6 +2713,7 @@ $('#score-rows').addEventListener('click', event => { event.target.closest('[dat
 // });
 // 【停用結束】測試者名單、現場模式
 
+// 【說明】檔案載入後執行：先清空表單，再由 load() 開始讀取整個工作區。
 resetPlaytestForm(false);
 void load();
 
@@ -2776,6 +2886,7 @@ void load();
 // let assetRefs = {};   // file id → where it is used (api …/files/refs)
 const FACTS = ['players_min', 'players_max', 'play_minutes', 'platform' /* 【停用】, 'age_min', 'target_date' */];
 
+// 【說明】把專案資料填進表單。
 function fillInfoForm() {
   const form = $('#info-form');
   // form.summary.value = project.summary || '';  // 【停用】簡介
@@ -2784,6 +2895,7 @@ function fillInfoForm() {
   form.players.value = formatPlayers(project.players_min, project.players_max);
 }
 
+// 【說明】儲存專案資料（標籤、人數、時長、平台）：PATCH api/projects/編號。
 $('#info-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
@@ -2951,11 +3063,14 @@ $('#info-form').addEventListener('submit', async event => {
 
 // ── Player feedback (需求 90、91、111) ─────────────────────────────────────────────────────────
 let feedback = { ref: '', items: [], summary: {} };
+// 【說明】回饋的 API 網址，以及給玩家的回饋表連結。
 const feedbackPath = (id = '') => `api/projects/${encodeURIComponent(projectId)}/feedback${id ? `/${encodeURIComponent(id)}` : ''}`;
+// 【說明】給玩家的回饋表網址。
 const feedbackUrl = ref => new URL(`feedback.html?p=${encodeURIComponent(ref)}`, location.href).href;
 // 【停用】回饋的公開狀態
 // const FEEDBACK_STATUS = { pending: '待審', approved: '已公開', hidden: '不公開' };
 
+// 【說明】讀取玩家回饋。
 async function loadFeedback() {
   try {
     feedback = await authJson(feedbackPath());
@@ -2964,8 +3079,10 @@ async function loadFeedback() {
 }
 
 // What the player wrote. Older answers came in three boxes (喜歡／卡住／想說): they are joined into one text.
+// 【說明】把玩家填的幾個欄位接成一段文字。
 const feedbackText = item => [item.liked, item.stuck, item.message].filter(Boolean).join('\n');
 
+// 【說明】畫出回饋清單和統計。
 function renderFeedback() {
   queueMicrotask(renderToday);   // 「今天」 shows feedback still waiting for review
   const { summary, items } = feedback;
@@ -3021,6 +3138,7 @@ function renderFeedback() {
 // });
 // 【停用結束】改用 Google 表單
 
+// 【說明】複製回饋表連結；瀏覽器不允許時改成選取文字。
 $('#copy-feedback-link').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#feedback-link').value); showToast('回饋表連結已複製。'); }
   catch { $('#feedback-link').select(); }
@@ -3038,6 +3156,7 @@ $('#copy-feedback-link').addEventListener('click', async () => {
 // });
 // 【停用結束】換一個回饋連結
 
+// 【說明】刪除一則回饋。
 $('#feedback-list').addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -3086,10 +3205,14 @@ $('#feedback-list').addEventListener('click', async event => {
 // 【停用結束】GDD 選取文字轉成任務
 
 // GDD editing: marks, preview, order, hide/delete, pictures, own sections, glossary, versions (需求 35–44).
+// 【說明】用章節代號找出畫面上的那一章。
 const gddSection = key => $(`#gdd-sections .gdd-section[data-key="${CSS.escape(key)}"]`);
+// 【說明】GDD 有改變：更新字數，並排自動儲存。
 function gddChanged() { refreshGdd(); scheduleAutosave(); }
 
+// 【說明】打字時更新字數。
 $('#ideas-form').addEventListener('input', () => refreshGdd());
+// 【說明】GDD 的按鈕：預覽、隱藏、刪除章節、名詞表。
 $('#ideas-form').addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -3150,6 +3273,7 @@ $('#ideas-form').addEventListener('click', async event => {
   }
 });
 
+// 【說明】新增一個自己的章節。
 function addSection(title) {
   const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const section = sectionElement(id, title, '', { custom: true });
@@ -3157,6 +3281,7 @@ function addSection(title) {
   return section;
 }
 
+// 【說明】按「新增章節」。
 $('#add-section').addEventListener('click', () => {
   if (document.querySelectorAll('.gdd-section[data-custom]').length >= 30) { showToast('最多 30 個自訂章節。'); return; }
   const section = addSection('新章節');
@@ -3173,6 +3298,7 @@ $('#add-section').addEventListener('click', () => {
 //   showToast(missing.length ? `已加入：${missing.join('、')}。` : '規則書章節都已經在了。');
 // });
 // 【停用結束】規則書章節
+// 【說明】按「顯示隱藏的章」。
 $('#gdd-summary').addEventListener('click', event => {
   if (!event.target.closest('[data-show-hidden]')) return;
   gddState.hidden.clear();
@@ -3254,6 +3380,7 @@ $('#gdd-summary').addEventListener('click', event => {
 // The loop of 原型迭代 is 做 → 測 → 改; one turn of it is a version (v0.1, v0.2 …). Which step this version is
 // at comes from what already exists: playtests since the version started, decisions not yet turned into
 // tasks, and open tasks. Nothing here needs to be switched by hand.
+// 【說明】版本的 API 網址。
 const versionPath = (part = '') => `api/projects/${encodeURIComponent(projectId)}/versions${part}`;
 // 【停用】開發歷程：恢復時選取這段按 Ctrl+/（後端同名區塊也要恢復）
 // const HISTORY_KIND = { gdd: 'GDD', task: '任務', playtest: '試玩', devlog: '開發日誌', card: '卡牌修改', canvas: '畫布快照', deck: '牌組版本', version: '完成版本' };
@@ -3304,16 +3431,21 @@ async function loadVersions() {
   renderToday();
 }
 
+// 【說明】下一版的名稱，規則和後端 version_api.py 相同。
 function nextVersionName(name, number) {
   const found = /^(v?)(\d+)\.(\d+)$/.exec(name || '');
   return found ? `${found[1]}${found[2]}.${Number(found[3]) + 1}` : `v0.${number}`;
 }
 
+// 【說明】以下是總覽用的小工具：這一版才發生的、還沒完成的任務、還沒轉成任務的決定。
 const inThisVersion = item => !versions || (item.created_at || '') >= versions.current.started_at;
+// 【說明】還沒完成、也沒有封存的任務。
 const openTasks = (phase = null) => tasks.filter(task => task.status !== 'done' && !task.archived
   && (!phase || phaseOf(task.stage) === phase));
+// 【說明】試玩的決定裡，還沒轉成任務的。
 const pendingDecisions = () => playtests.flatMap(item => decisionLines(item)
   .filter(line => !madeFrom(item, line)).map(line => ({ item, line })));
+// 【說明】這個任務完成後，最近一次試玩的驗證結果。
 function latestFollowup(task) {
   const completedAt = task.last_completed_at || task.created_at;
   return playtests.filter(test => test.created_at >= completedAt)
@@ -3321,9 +3453,12 @@ function latestFollowup(task) {
     .sort((a, b) => b.test.created_at.localeCompare(a.test.created_at))[0];
 }
 
+// 【說明】改完了但還沒試玩驗證的任務，以及驗證後還是沒改善的任務。
 const unverifiedTasks = () => tasks.filter(task => task.status === 'done' && task.playtest_id && !latestFollowup(task));
+// 【說明】改完後再試玩，結果還是沒改善的任務。
 const failedVerification = () => tasks.filter(task => task.status === 'done' && task.playtest_id &&
   ['unchanged', 'worse'].includes(latestFollowup(task)?.followup.outcome));
+// 【說明】時間變成「12/23」。
 const localDay = iso => { const day = new Date(iso); return `${day.getMonth() + 1}/${day.getDate()}`; };
 
 // 【停用】總覽的「下一步」卡片
@@ -3395,6 +3530,7 @@ const localDay = iso => { const day = new Date(iso); return `${day.getMonth() + 
 // const NAVIGATION = new Set(['gdd', 'canvas', 'decks', 'playtests', 'playtest-new', 'kanban', 'retro', 'devlog']);
 // 【停用結束】總覽的「下一步」卡片
 
+// 【說明】畫出「總覽」：快到期的任務、等待處理的回饋、這一版的數字。
 function renderToday() {
   if (!$('#panel-today') || !workflow || !project) return;
   // 【停用】總覽的「下一步」卡片
@@ -3475,6 +3611,7 @@ function renderToday() {
   if (milestone) $('#today-milestone').textContent = `◎ ${milestone.name}：${countdown(daysUntil(milestone.due_date))}`;
 }
 
+// 【說明】總覽上的按鈕：跳到對應的分頁。
 async function todayAction(action) {
   if (action === 'gdd') { setTab('ideas'); $('#ideas-form [name="premise"]')?.focus(); }
   // else if (action === 'canvas') setTab('canvas');  // 【停用】靈感畫布
@@ -3509,6 +3646,7 @@ async function todayAction(action) {
   renderToday();
 }
 
+// 【說明】總覽上的點擊：關閉導覽、前往分頁、打開任務、把決定轉成任務。
 $('#panel-today').addEventListener('click', async event => {
   if (event.target.id === 'close-sample-guide') {
     $('#sample-guide').hidden = true;
@@ -3534,6 +3672,7 @@ $('#panel-today').addEventListener('click', async event => {
 });
 
 // 「完成這一版」 asks for a note and the next name, and says what is still open (it stays for the next version).
+// 【說明】打開「完成這一版」對話框，列出這一版做了什麼、還有什麼沒完成。
 function openFinish() {
   if (!versions) { setStatus('這個伺服器還不支援版本，請先更新伺服器。', true); return; }
   const form = $('#finish-form');
@@ -3593,10 +3732,12 @@ $('#finish-form').addEventListener('submit', async event => {
   }
 });
 
+// 【說明】把統計數字組成一行字。
 function countsText(c) {
   return c ? `完成 ${c.tasks_done} 個任務 · 試玩 ${c.playtests} 場 · 卡牌修改 ${c.card_changes} 次` : '';
 }
 
+// 【說明】畫出目前版本和過去的版本。
 function renderVersions() {
   const box = $('#version-current');
   if (!box) return;
@@ -3625,11 +3766,13 @@ function renderVersions() {
   if (!versions.items.length) list.append(element('li', 'empty-note', '還沒有完成過版本。做完一輪「做 → 測 → 改」，就按上面的按鈕完成這一版。'));
 }
 
+// 【說明】按「完成 v0.x」。
 $('#version-current').addEventListener('click', event => {
   if (event.target.closest('[data-today-action="finish"]')) openFinish();
 });
 
 // A finished version: what was done, and the GDD, cards and decks as they were.
+// 【說明】按「查看」：讀取舊版本的完整內容。
 $('#version-list').addEventListener('click', async event => {
   const id = event.target.closest('[data-version-open]')?.dataset.versionOpen;
   if (!id) return;
@@ -3641,6 +3784,7 @@ $('#version-list').addEventListener('click', async event => {
   }
 });
 
+// 【說明】建立「標題＋清單」的區塊。
 function listBlock(title, items) {
   const block = element('section', 'version-block');
   block.append(element('h3', '', title));
@@ -3650,14 +3794,17 @@ function listBlock(title, items) {
   return block;
 }
 
+// 【說明】比較兩個版本：GDD、卡牌、牌組各自新增、刪除、修改了什麼。
 function versionDifferences(before, after) {
   const result = [];
+  // 【說明】把值變成可以閱讀的文字。
   const describe = value => {
     if (typeof value === 'string') return value || '（空白）';
     if (value === null || value === undefined) return '（空白）';
     if (Array.isArray(value)) return value.length ? value.map(item => typeof item === 'object' ? Object.values(item).join(' ') : String(item)).join('、') : '（空白）';
     return String(value);
   };
+  // 【說明】共用的比較方法：用編號配對，再逐一比較欄位。
   const compare = (title, oldItems, newItems, identity, fields) => {
     const old = new Map(oldItems.map(item => [identity(item), item]));
     const next = new Map(newItems.map(item => [identity(item), item]));
@@ -3687,6 +3834,7 @@ function versionDifferences(before, after) {
   return result;
 }
 
+// 【說明】「和另一個版本比較」的選單。
 function renderVersionComparison(item) {
   const box = $('#version-comparison');
   const others = versions.items.filter(version => version.id !== item.id);
@@ -3717,6 +3865,7 @@ function renderVersionComparison(item) {
   });
 }
 
+// 【說明】顯示一個舊版本的完整內容。
 function showVersion(item) {
   $('#version-title').textContent = `${item.name}（${localDay(item.started_at)}–${localDay(item.finished_at)}）`;
   const { summary, snapshot } = item;
@@ -3779,17 +3928,21 @@ function showVersion(item) {
   $('#version-dialog').showModal();
 }
 
+// 【說明】兩個對話框的關閉按鈕。
 for (const id of ['finish-dialog', 'version-dialog']) {
   $(`#${id}`).addEventListener('click', event => { if (event.target.closest('[data-close]')) $(`#${id}`).close(); });
 }
 
 // ── Progress: milestones, statistics, phase names, retrospective (需求 66–70) ─────────────
+// 【說明】進度的 API 網址。
 const progressPath = (part = 'progress') => `api/projects/${encodeURIComponent(projectId)}/${part}`;
 
+// 【說明】依照遊戲類型和自訂名稱，更新階段的顯示文字。
 function applyStageNames() {
   for (const stage of STAGES) STAGE_NAMES[stage] = stageLabel(stage, project?.genre, progress?.stage_labels);
 }
 
+// 【說明】讀取進度（GET progress）。
 async function loadProgress() {
   try {
     progress = await authJson(progressPath());
@@ -3803,6 +3956,7 @@ async function loadProgress() {
   }
 }
 
+// 【說明】把天數變成「還有 3 天」。
 function countdown(days) {
   if (days === 0) return '就是今天';
   return days > 0 ? `還有 ${days} 天` : `已過 ${-days} 天`;
@@ -3823,6 +3977,7 @@ function countdown(days) {
 // }
 // 【停用結束】統計圖表
 
+// 【說明】更新里程碑倒數（其他進度功能已停用）。
 function renderProgress() {
   if (!progress) return;
   // 【停用】統計
@@ -4143,6 +4298,7 @@ function renderProgress() {
 
 
 // ── Team (需求 102–107): members, invites, read-only link, activity, presence; read-only for viewers ────────
+// 【說明】我在這個專案的角色。
 const myRole = () => project?.role || 'owner';
 // 【停用】團隊、唯讀分享、在線狀態：恢復時選取這段按 Ctrl+/（後端同名區塊也要恢復）
 // const ROLE_NAMES = { owner: '擁有者', editor: '可以編輯', viewer: '只能看' };
@@ -4280,6 +4436,7 @@ const myRole = () => project?.role || 'owner';
 // 【停用結束】團隊、唯讀分享、在線狀態
 
 // A viewer can look at everything but change nothing.
+// 【說明】只能檢視的隊友：把輸入框和按鈕鎖住。後端也會擋，這裡只是讓畫面一致（團隊功能已停用）。
 function applyReadOnly() {
   const viewer = myRole() === 'viewer';
   document.body.classList.toggle('is-viewer', viewer);

@@ -1,3 +1,4 @@
+/* 【說明】studio.css：工作室的主要樣式：顏色變數、頁首、側欄、專案卡片。--名稱 是變數，改一個地方就全部一起變。 */
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap');
 
 /* Design tokens (W04). Layout sizes live here too, so header, sidebar and main stay aligned.

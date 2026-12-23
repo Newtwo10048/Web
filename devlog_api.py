@@ -1,3 +1,4 @@
+# 【說明】devlog_api.py：開發日誌。【這個功能已停用】下面的 API 都在註解裡，留著是為了以後可以恢復。
 """Development log (需求 112): short dated updates per project, written e.g. right after a stage switch.
 
 Entries are private until marked public; public entries of a public project appear on the designer's
@@ -23,6 +24,7 @@ Title = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(single
 Text = Annotated[str, Field(max_length=4000), AfterValidator(no_control_characters)]
 
 
+# 【說明】新增日誌的欄位。
 class DevlogInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     title: Title
@@ -30,12 +32,14 @@ class DevlogInput(BaseModel):
     is_public: bool = False
 
 
+# 【說明】修改日誌的欄位。
 class DevlogUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     title: Title | None = None
     text: Text | None = None
     is_public: bool | None = None
 
+    # 【說明】至少要改一個欄位。
     @model_validator(mode='after')
     def something_to_change(self):
         changes = self.model_dump(exclude_unset=True)
@@ -44,6 +48,7 @@ class DevlogUpdate(BaseModel):
         return self
 
 
+# 【說明】現在的時間文字；和上一次相同時會往後推一點，確保版本時間不重複。
 def now_iso(previous=None):
     current = datetime.now(timezone.utc)
     if previous:
@@ -53,17 +58,20 @@ def now_iso(previous=None):
     return current.isoformat(timespec='microseconds')
 
 
+# 【說明】整理一筆日誌。
 def entry(row):
     item = dict(row)
     item['is_public'] = bool(item['is_public'])
     return item
 
 
+# 【說明】組裝日誌的 API（現在裡面是空的）。
 def create_devlog_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     rate_limiter = FixedWindowRateLimiter()
     router = APIRouter(prefix='/api/projects/{project_id}/devlogs', tags=['Development log'])
 
+    # 【說明】開資料庫。
     @contextmanager
     def database():
         connection = sqlite3.connect(database_path, timeout=10)
@@ -75,9 +83,11 @@ def create_devlog_router(database_path: Path, auth) -> APIRouter:
         finally:
             connection.close()
 
+    # 【說明】讀取：要登入。
     def reader(request):
         return auth.owner_key(auth.require_session(request).user_id)
 
+    # 【說明】修改：要登入、CSRF、限制次數。
     def writer(request):
         key = auth.owner_key(auth.require_session(request, csrf=True).user_id)
         retry_after = rate_limiter.retry_after(request, f'devlog-write:{key}', limit=60)
@@ -85,10 +95,12 @@ def create_devlog_router(database_path: Path, auth) -> APIRouter:
             raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited', {'Retry-After': str(retry_after)})
         return key
 
+    # 【說明】確認權限並讀出專案。
     def own_project(db, project_id, key):
         resolve(db, project_id, key)   # owner or teammate (需求 102); viewers only read
         return db.execute('SELECT stage FROM projects WHERE id = ?', (project_id,)).fetchone()['stage']
 
+    # 【說明】讀取一筆日誌。
     def one(db, project_id, log_id):
         row = db.execute('SELECT * FROM project_devlogs WHERE project_id = ? AND id = ?', (project_id, log_id)).fetchone()
         if not row:

@@ -1,3 +1,4 @@
+// 【說明】account-menu.js：右上角的帳號區，每一頁都會載入。沒登入顯示「登入」，登入後顯示頭像選單。
 // Header account area shared by every page:
 // signed out → 「登入」; signed in → avatar button that opens 我的工作室 / 我的展示頁 / 個人設定 / 登出.
 import { authState, onAuthChange, refreshAuth, logout, safeAvatar, providerLabel } from './auth.js';
@@ -10,6 +11,7 @@ import './preferences.js';
 const slot = document.querySelector('#account-slot');
 let dialog;
 
+// 【說明】用程式建立「確定要登出嗎」的對話框。只建一次，之後重複使用。
 function confirmLogoutDialog() {
   if (dialog) return dialog;
   dialog = element('dialog', 'confirm-dialog');
@@ -29,6 +31,7 @@ function confirmLogoutDialog() {
   const confirm = element('button', 'primary', '登出');
   confirm.type = 'button';
   confirm.id = 'confirm-logout';
+  // 按下確認：呼叫後端登出，成功就重新整理頁面；失敗則顯示原因並讓按鈕可以再按。
   confirm.addEventListener('click', async () => {
     confirm.disabled = true;
     confirm.textContent = '登出中…';
@@ -53,6 +56,7 @@ function confirmLogoutDialog() {
 
 // A demo identity is deleted when it logs out, together with everything it made (需求 120):
 // say so before logging out, and offer a download first.
+// 【說明】示範帳號登出會刪除資料，所以先提醒，並提供下載和轉成正式帳號。
 function demoWarning() {
   const warning = element('p', 'logout-warning',
     '你現在用的是示範身分。登出後，這個身分建立的專案、任務、GDD、畫布、卡牌、牌組和展示頁都會刪除，無法復原。');
@@ -84,6 +88,7 @@ function demoWarning() {
   return [warning, row, claimRow];
 }
 
+// 【說明】打開登出對話框。依照示範帳號或 Google 帳號，顯示不同的文字。
 export function askLogout() {
   const confirm = confirmLogoutDialog();
   const demo = authState().user?.provider !== 'google';
@@ -100,6 +105,7 @@ export function askLogout() {
   (demo ? confirm.querySelector('#logout-download') : button).focus();
 }
 
+// 【說明】頭像：有 Google 大頭貼就顯示圖片，沒有或載入失敗就顯示名字的第一個字。
 function avatar(user) {
   const initial = element('span', 'account-avatar', Array.from(user.name || '?')[0]);
   initial.setAttribute('aria-hidden', 'true');
@@ -113,10 +119,12 @@ function avatar(user) {
   return image;
 }
 
+// 【說明】找出選單的按鈕和內容。
 function menuParts() {
   return { button: slot.querySelector('#account-button'), menu: slot.querySelector('#account-menu') };
 }
 
+// 【說明】打開或關閉選單。aria-expanded 是告訴螢幕報讀器目前開著還是關著。
 function setMenu(open, restoreFocus = false) {
   const { button, menu } = menuParts();
   if (!button || !menu) return;
@@ -126,6 +134,7 @@ function setMenu(open, restoreFocus = false) {
   else if (restoreFocus) button.focus();
 }
 
+// 【說明】依照登入狀態畫出帳號區：確認中、未登入、已登入三種。
 function render(state) {
   if (!slot) return;
   if (state.status === 'unknown') {
@@ -174,6 +183,7 @@ function render(state) {
   slot.replaceChildren(button, menu);
 }
 
+// 頁面上有帳號區才執行：點外面或按 Esc 關閉選單，並在登入狀態改變時重畫。
 if (slot) {
   document.addEventListener('click', event => {
     if (!slot.contains(event.target)) setMenu(false);

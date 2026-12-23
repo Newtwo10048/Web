@@ -1,3 +1,4 @@
+// 【說明】phases.js：階段名稱對照。資料庫有五個階段代號，畫面只顯示三個：探索、原型迭代、發佈。
 // Three phases instead of five stages: 探索 → 原型迭代 (做 → 測 → 改, one version per turn) → 發佈.
 // The server keeps its five stage keys (idea, prototype, playtest, production, done); every page shows
 // them through this file, so the API and older data stay as they are:
@@ -14,11 +15,13 @@ const DEFAULT_NAMES = {
   video: { explore: '探索', iterate: '開發迭代', release: '上線' }
 };
 
+// 【說明】五個代號中的一個 → 屬於哪個大階段。
 export function phaseOf(stage) {
   return PHASE_OF[stage] || 'explore';
 }
 
 // Phase names for a project: its game type's words, then any names the project chose itself.
+// 【說明】依照遊戲類型決定階段的叫法，專案有自訂名稱就用自訂的。
 export function phaseNames(genre, custom = {}) {
   const names = { ...(DEFAULT_NAMES[genre] || DEFAULT_NAMES.default) };
   for (const phase of PHASES) {
@@ -28,11 +31,13 @@ export function phaseNames(genre, custom = {}) {
   return names;
 }
 
+// 【說明】不看自訂名稱，只給預設的叫法。
 export function defaultPhaseNames(genre) {
   return { ...(DEFAULT_NAMES[genre] || DEFAULT_NAMES.default) };
 }
 
 // What a stage is called on a card, a filter or the showcase: 「原型迭代」, 「發佈準備中」, 「已發佈」.
+// 【說明】一個階段代號在畫面上要顯示什麼字。
 export function stageLabel(stage, genre, custom = {}) {
   const names = phaseNames(genre, custom);
   if (stage === 'production') return `${names.release}準備中`;

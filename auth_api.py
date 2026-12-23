@@ -35,7 +35,9 @@ from db import open_database
 
 STUDENT_NO = 's112321008'
 APP_ID = 'playground'
+# 只讀取、不改資料的請求方法。
 SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
+# 有個人資料的回應都加這個，瀏覽器就不會把它存進快取。
 NO_STORE = {'Cache-Control': 'no-store'}
 GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -45,6 +47,7 @@ OAUTH_STATE_SECONDS = 600
 LOGIN_PAGE = '../../../studio.html'
 
 
+# 【說明】讀取 .env，把每一行「名稱=值」放進環境變數。setdefault：已經有的不會被蓋掉。
 def load_env_file(path):
     """Read KEY=VALUE lines from .env without extra packages. Existing environment variables win."""
     try:
@@ -53,6 +56,7 @@ def load_env_file(path):
         return
     for line in lines:
         line = line.strip()
+        # 空行、# 開頭的註解、沒有等號的行都跳過。
         if not line or line.startswith('#') or '=' not in line:
             continue
         key, value = (part.strip() for part in line.split('=', 1))
@@ -64,12 +68,14 @@ def load_env_file(path):
             os.environ.setdefault(key, value)
 
 
+# 【說明】把 .env 的文字變成 True／False。沒填就用預設值；0、false、no、off 都算關閉。
 def _flag(value, default):
     if value is None or not str(value).strip():
         return default
     return str(value).strip().lower() not in {'0', 'false', 'no', 'off'}
 
 
+# 【說明】整理 Cookie 的路徑，確保頭尾都有斜線，例如 /s112321008/。
 def _cookie_path(value):
     path = value.strip() or '/'
     if not path.startswith('/'):
@@ -94,27 +100,33 @@ class AuthSettings:
     cookie_prefix: str = f'{STUDENT_NO}_{APP_ID}'
 
     # @property：讓方法可以當成變數使用，寫 settings.session_cookie，不用加括號。
+    # 【說明】@property：可以寫成 settings.session_cookie，不用加括號。這是登入 Cookie 的名稱，前面加學號避免和同學的網站撞名。
     @property
     def session_cookie(self):
         return f'{self.cookie_prefix}_session'
 
+    # 【說明】Google 登入途中使用的短期 Cookie 名稱。
     @property
     def oauth_cookie(self):
         return f'{self.cookie_prefix}_oauth'
 
+    # 【說明】記住「這次登入是要把示範帳號轉成正式帳號」的 Cookie 名稱。
     @property
     def claim_cookie(self):
         return f'{self.cookie_prefix}_claim'
 
+    # 【說明】上面兩個 Cookie 只在 Google 登入的網址才送出，範圍越小越安全。
     @property
     def oauth_cookie_path(self):
         # Least privilege: the state-binding cookie is only sent to /api/auth/google/*.
         return f'{self.cookie_path}api/auth/google/'
 
+    # 【說明】.env 有填 Google 的 ID 和密鑰，才算啟用 Google 登入。
     @property
     def google_enabled(self):
         return bool(self.google_client_id and self.google_client_secret)
 
+    # 【說明】從網站網址取出來源（協定＋網域），檢查 Origin 時要用。
     @property
     def public_origin(self):
         if not self.public_url:
@@ -123,6 +135,7 @@ class AuthSettings:
         return f'{parts.scheme}://{parts.netloc}'
 
     # @classmethod：不用先建立物件就能呼叫，寫法是 AuthSettings.from_env()。這裡用來從 .env 讀設定。
+    # 【說明】從環境變數建立設定。@classmethod：直接用 AuthSettings.from_env() 呼叫，不用先建立物件。
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
@@ -142,9 +155,11 @@ class AuthSettings:
         )
 
 
+# 【說明】自訂的錯誤：除了文字，還帶狀態碼和固定代號，前端就能分辨「沒登入」和「CSRF 失敗」。
 class ApiProblem(Exception):
     """An HTTP error with a stable `code`, so the frontend can tell 401 login / 403 CSRF apart."""
 
+    # 【說明】__init__ 是建立物件時自動執行的函式，把傳進來的值存到 self。
     def __init__(self, status, detail, code, headers=None):
         super().__init__(detail)
         self.status, self.detail, self.code, self.headers = status, detail, code, headers or {}
@@ -153,16 +168,19 @@ class ApiProblem(Exception):
 # 【說明】限制請求次數：同一個來源，一分鐘內超過 limit 次就回 429。
 # 次數記在記憶體裡，所以伺服器重啟就會歸零。
 class FixedWindowRateLimiter:
+    # 【說明】window_seconds：每 60 秒算一輪。Lock 是鎖，避免兩個請求同時修改次數。
     def __init__(self, window_seconds=60):
         self.window_seconds = window_seconds
         self._requests: dict[tuple[str, str], tuple[int, float]] = {}
         self._next_cleanup = 0.0
         self._lock = Lock()
 
+    # 【說明】這次可以做就回傳 None；太頻繁就回傳還要等幾秒。
     def retry_after(self, request: Request, bucket: str, limit: int):
         now = monotonic()
         client = request.client.host if request.client else 'unknown'
         key = (bucket, client)
+        # 拿到鎖才能改次數；離開 with 會自動放開。
         with self._lock:
             if now >= self._next_cleanup:
                 self._requests = {key: value for key, value in self._requests.items() if value[1] > now}
@@ -175,6 +193,7 @@ class FixedWindowRateLimiter:
             self._requests[key] = (count + 1, expires_at)
         return None
 
+    # 【說明】超過次數就直接回 429（請求太多）。
     def enforce(self, request: Request, bucket: str, limit: int, message='操作過於頻繁，請稍後再試。'):
         """Count this request, or answer 429 with Retry-After once the limit is used up."""
         retry_after = self.retry_after(request, bucket, limit)
@@ -182,19 +201,24 @@ class FixedWindowRateLimiter:
             raise ApiProblem(429, message, 'rate_limited', {'Retry-After': str(retry_after)})
 
 
+# 【說明】告訴 FastAPI：遇到 ApiProblem 要怎麼變成回應。
 def register_auth_errors(app):
+    # 【說明】把 ApiProblem 轉成 JSON 回應。
     @app.exception_handler(ApiProblem)
     async def api_problem(request, exc):
         return JSONResponse({'detail': exc.detail, 'code': exc.code}, status_code=exc.status,
                             headers={**NO_STORE, **exc.headers})
 
 
+# 【說明】Google 登入途中的錯誤，reason 是代號，前端 login.js 會換成中文說明。
 class GoogleLoginError(Exception):
+    # 【說明】記下失敗原因。
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
 
 
+# 【說明】一筆登入紀錄的內容。@dataclass 會自動產生建立物件的程式。
 @dataclass
 class Session:
     id_hash: str
@@ -210,6 +234,7 @@ class Session:
     last_login_at: str
 
 
+# 三張表：users 使用者、sessions 登入紀錄、oauth_states Google 登入途中的暫存資料。
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject_hash TEXT NOT NULL UNIQUE,
@@ -229,30 +254,36 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 _MISSING = object()
 
 
+# 【說明】SHA-256 雜湊：只能單向計算。資料庫只存雜湊值，就算外洩也沒有能用的 Cookie。
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+# 【說明】把時間變成固定長度的文字，這樣用文字比大小就等於比先後。
 def iso(moment):
     """Fixed-width UTC timestamps, so SQLite string comparison follows time order."""
     return moment.astimezone(timezone.utc).isoformat(timespec='microseconds')
 
 
+# 【說明】比對兩個密鑰。用 compare_digest 讓比對時間固定，別人無法從快慢猜內容。
 def same_secret(given, expected):
     """Constant-time comparison that also accepts non-ASCII input from headers or query strings."""
     return hmac.compare_digest(given.encode('utf-8', 'surrogatepass'), expected.encode('utf-8', 'surrogatepass'))
 
 
+# 【說明】把位元組變成可以放在網址裡的文字。
 def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
 
 
+# 【說明】上面的相反：把文字變回位元組。
 def b64url_decode(segment):
     if not re.fullmatch(r'[A-Za-z0-9_-]*', segment):
         raise ValueError('not base64url')
     return base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4))
 
 
+# 【說明】檢查 Google 回傳的身分資料：是不是 Google 發的、是不是給本站的、過期了沒、nonce 對不對、Email 有沒有驗證。
 def verify_google_id_token(id_token, client_id, nonce, now):
     """Validate claims of an ID token received directly from Google's token endpoint.
 
@@ -282,6 +313,7 @@ def verify_google_id_token(id_token, client_id, nonce, now):
     return claims
 
 
+# 【說明】用 Google 給的一次性 code 換身分資料。由後端直接連 Google，所以密鑰不會出現在瀏覽器。
 def exchange_google_code(code, code_verifier, redirect_uri, settings):
     """Server-to-server request: the client secret never reaches the browser."""
     import httpx
@@ -298,11 +330,13 @@ def exchange_google_code(code, code_verifier, redirect_uri, settings):
     return data
 
 
+# 【說明】去掉控制字元並限制長度。
 def clean_text(value, limit):
     text = re.sub(r'[\x00-\x1f\x7f]', '', str(value or '')).strip()
     return text[:limit]
 
 
+# 【說明】大頭貼網址只接受 https 的 Google 圖片主機，其他都不用。
 def safe_picture(value):
     try:
         url = urlsplit(str(value or ''))
@@ -316,28 +350,34 @@ def safe_picture(value):
 
 # 【說明】登入的核心：建立 Session、讀 Cookie、檢查 CSRF。其他檔案的 API 都會用到它。
 class AuthService:
+    # 【說明】google_exchange、clock 可以換成假的，測試時就不用真的連 Google 或等時間過去。
     def __init__(self, database_path, settings, google_exchange=None, clock=None):
         self.path = Path(database_path)
         self.settings = settings
         self.google_exchange = google_exchange or exchange_google_code
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        # 其他檔案會把自己的清理函式加進來；刪除帳號時全部執行一次。
         self.account_cleanups: list[Callable] = []
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.database() as db:
             db.executescript(SCHEMA)
 
+    # 【說明】開資料庫連線（寫在 db.py）。
     def database(self):
         return open_database(self.path)
 
+    # 【說明】現在時間。
     def now(self):
         return self.clock()
 
     # @staticmethod：放在 class 裡的普通函式，不需要 self。
+    # 【說明】把使用者編號雜湊成 owner_key。專案、卡牌都用它記「是誰的」，不直接存使用者編號。
     @staticmethod
     def owner_key(user_id):
         """Owner key for data saved while signed in, e.g. design projects (never the raw user ID)."""
         return digest(f'user:{user_id}')
 
+    # 【說明】刪除使用者和他的所有資料：先跑每個模組登記的清理函式，再刪帳號。
     def forget_user(self, db, user_id):
         """Delete a user and everything other modules saved for them (their projects, ...)."""
         owner = self.owner_key(user_id)
@@ -345,6 +385,7 @@ class AuthService:
             cleanup(db, owner)
         db.execute('DELETE FROM users WHERE id = ?', (user_id,))  # sessions cascade
 
+    # 【說明】示範帳號轉成 Google 帳號：把每張表裡屬於舊帳號的資料改成新帳號的，再刪掉示範帳號。
     def transfer_user(self, db, old_user_id, new_user_id):
         """需求 119: move what a demo identity made to a real account, then forget the demo identity.
 
@@ -365,11 +406,13 @@ class AuthService:
         self.forget_user(db, old_user_id)
         return moved
 
+    # 【說明】清掉過期的登入紀錄，以及已經沒有人在用的示範帳號。
     def cleanup(self, db):
         now = iso(self.now())
         db.execute('DELETE FROM sessions WHERE expires_at <= ?', (now,))
         db.execute('DELETE FROM oauth_states WHERE expires_at <= ?', (now,))
         # Demo identities are throwaway: once no session remains, remove them and what they created.
+        # 沒有任何登入紀錄的示範帳號，等於再也進不去，所以刪除。
         stale = db.execute("SELECT id FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions)")
         for row in stale.fetchall():
             self.forget_user(db, row['id'])
@@ -425,6 +468,7 @@ class AuthService:
         db.execute('UPDATE users SET last_login_at = ? WHERE id = ?', (iso(now), user_id))
         return session_id
 
+    # 【說明】重新登入時，先刪掉這個瀏覽器原本的登入紀錄。
     def drop_request_sessions(self, db, request):
         # Rotate on every login: an old (possibly planted) session ID never becomes authenticated.
         for value in self.session_cookie_values(request):
@@ -436,11 +480,13 @@ class AuthService:
         response.set_cookie(name, value, max_age=max_age, path=path or self.settings.cookie_path,
                             secure=self.settings.cookie_secure, httponly=True, samesite='Lax')
 
+    # 【說明】請瀏覽器刪除 Cookie。名稱和路徑都要和建立時一樣。
     def clear_cookie(self, response, name, path=None):
         # Delete with the same name/Path/attributes that created it, or the browser keeps the old one.
         response.delete_cookie(name, path=path or self.settings.cookie_path,
                                secure=self.settings.cookie_secure, httponly=True, samesite='Lax')
 
+    # 【說明】允許的來源網址：目前的主機，加上 .env 設定的公開網址。
     def allowed_origins(self, request):
         origins = {f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"}
         if self.settings.public_origin:
@@ -474,6 +520,7 @@ class AuthService:
         return session
 
     # 回傳給前端的使用者資料。csrf_token 也從這裡給前端，前端只存在記憶體。
+    # 【說明】要給前端看的使用者資料。csrf_token 也在這裡，前端之後改資料時要帶回來。
     def profile(self, session):
         return {
             'name': session.display_name, 'email': session.email, 'picture': session.picture,
@@ -482,6 +529,7 @@ class AuthService:
             'session_expires_at': session.expires_at, 'csrf_token': session.csrf_token,
         }
 
+    # 【說明】Google 登入後要回來的網址，必須和 Google 後台登記的完全相同。
     def redirect_uri(self, request):
         if self.settings.public_url:
             return f'{self.settings.public_url}api/auth/google/callback'
@@ -494,11 +542,13 @@ class DemoLogin(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
     # 檢查單一欄位。mode='before' 是在型別檢查之前先執行，這裡用來去掉前後空白。
+    # 【說明】檢查前先去掉頭尾空白。
     @field_validator('email', mode='before')
     @classmethod
     def trim_email(cls, value):
         return value.strip() if isinstance(value, str) else value
 
+    # 【說明】Email 格式不對就丟出錯誤，變成 422。
     @field_validator('email')
     @classmethod
     def valid_email(cls, value):
@@ -506,6 +556,7 @@ class DemoLogin(BaseModel):
             raise ValueError('invalid email')
         return value
 
+    # 【說明】密碼不能全部是空白。
     @field_validator('password')
     @classmethod
     def not_blank(cls, value):
@@ -514,15 +565,18 @@ class DemoLogin(BaseModel):
         return value
 
 
+# 【說明】修改顯示名稱時可以送的欄位。
 class ProfileUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     display_name: str = Field(min_length=1, max_length=30)
 
+    # 【說明】先去掉頭尾空白。
     @field_validator('display_name', mode='before')
     @classmethod
     def trim_name(cls, value):
         return value.strip() if isinstance(value, str) else value
 
+    # 【說明】名稱不能有換行之類看不見的字元。
     @field_validator('display_name')
     @classmethod
     def printable(cls, value):
@@ -531,10 +585,12 @@ class ProfileUpdate(BaseModel):
         return value
 
 
+# 【說明】請瀏覽器回到登入頁，並在網址帶上結果。303 是「請改用 GET 打開另一個網址」。
 def login_redirect(query):
     return RedirectResponse(f'{LOGIN_PAGE}?{query}#auth', status_code=303, headers=NO_STORE)
 
 
+# 【說明】Google 身分驗證通過後：找到或建立帳號，再建立登入紀錄。
 def start_google_session(auth, request, claims, demo=None):
     """Find or create the account for verified Google claims and sign it in.
 
@@ -545,6 +601,7 @@ def start_google_session(auth, request, claims, demo=None):
     name = clean_text(claims.get('name'), 30) or clean_text(email.split('@')[0], 30) or 'Google 使用者'
     now = iso(auth.now())
     with auth.database() as db:
+        # Google 帳號的識別碼先雜湊再存，用來認出下次還是同一個人。
         subject = digest(f"google:{claims['sub']}")  # pseudonymous; still personal data under the PDPA
         user = db.execute('SELECT id FROM users WHERE subject_hash = ?', (subject,)).fetchone()
         user_id = user['id'] if user else uuid4().hex
@@ -563,6 +620,7 @@ def start_google_session(auth, request, claims, demo=None):
 def add_session_routes(router, auth, rate_limiter):
     settings = auth.settings
 
+    # 【說明】GET api/auth/config：告訴前端有沒有開放 Google 登入、示範登入。不用登入，也不含密鑰。
     @router.get('/api/auth/config')
     def config():
         return {'google_enabled': settings.google_enabled, 'demo_login': settings.demo_login,
@@ -623,6 +681,7 @@ def add_session_routes(router, auth, rate_limiter):
 def add_google_login_route(router, auth, rate_limiter):
     settings = auth.settings
 
+    # 【說明】GET api/auth/google/login：產生隨機的 state、nonce、verifier 並存起來，再把瀏覽器送去 Google。
     @router.get('/api/auth/google/login')
     def google_login(request: Request):
         rate_limiter.enforce(request, 'google-login', limit=10)
@@ -654,8 +713,10 @@ def add_google_login_route(router, auth, rate_limiter):
 def add_google_callback_route(router, auth):
     settings = auth.settings
 
+    # 【說明】GET api/auth/google/callback：Google 送使用者回來時執行。
     @router.get('/api/auth/google/callback', name='google_callback')
     def google_callback(request: Request, code: str = '', state: str = '', error: str = ''):
+        # 【說明】登入失敗時統一處理：帶著原因回登入頁，並清掉途中的 Cookie。
         def fail(reason):
             response = login_redirect(f'login_error={reason}')
             auth.clear_cookie(response, settings.oauth_cookie, settings.oauth_cookie_path)
@@ -664,6 +725,7 @@ def add_google_callback_route(router, auth):
 
         if not settings.google_enabled:
             return fail('google_not_configured')
+        # 用 Cookie 找出剛才存的那筆資料，取出後馬上刪除，只能用一次。
         binding = request.cookies.get(settings.oauth_cookie, '')
         row = None
         if binding:
@@ -684,6 +746,7 @@ def add_google_callback_route(router, auth):
         except GoogleLoginError as problem:
             return fail(problem.reason)
         demo = auth.session_from_request(request) if request.cookies.get(settings.claim_cookie) == '1' else None
+        # 全部通過，建立登入紀錄，再用 Cookie 把登入編號交給瀏覽器。
         session_id, claimed = start_google_session(auth, request, claims, demo)
         response = login_redirect('login=claimed' if claimed else 'login=google')
         auth.set_cookie(response, settings.session_cookie, session_id, settings.session_seconds)
@@ -692,9 +755,11 @@ def add_google_callback_route(router, auth):
         return response
 
 
+# 【說明】修改名稱、刪除帳號。
 def add_account_routes(router, auth):
     settings = auth.settings
 
+    # 【說明】PATCH api/auth/profile：修改顯示名稱，回傳更新後的資料。
     @router.patch('/api/auth/profile')
     def update_profile(body: ProfileUpdate, request: Request):
         session = auth.require_session(request, csrf=True)

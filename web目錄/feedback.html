@@ -22,12 +22,14 @@
     <div class="header-actions"><button id="theme-toggle" class="theme-toggle" type="button">☾ 深色模式</button></div>
   </header>
   <!-- 需求 90、111: players answer without logging in and without a name; only what they write is kept. -->
+  <!-- 【說明】玩家填的回饋表，程式在 js/feedback.js。表單先隱藏，確認連結有效後才顯示。 -->
   <main id="main" class="feedback-main">
     <p id="feedback-status" class="notice" role="status">正在載入回饋表…</p>
     <form id="feedback-form" class="feedback-form" hidden>
       <h1 id="feedback-title">試玩回饋</h1>
       <!-- 【停用】回饋頁說明：<p class="section-description">謝謝你試玩！不用登入，回饋是匿名的：設計者只會看到你寫的內容，可能會挑幾則放在展示頁。請不要寫電話、Email 等個人資料。</p> -->
       <label>你的回饋<textarea name="message" rows="7" maxlength="1000" required placeholder="喜歡的地方、哪裡卡住或看不懂、想對設計者說的話…"></textarea></label>
+      <!-- 【說明】陷阱欄位：用 CSS 藏起來，人看不到；有填的多半是機器人，後端會直接丟掉。 -->
       <label class="trap" aria-hidden="true">網站<input name="website" tabindex="-1" autocomplete="off"></label>
       <p id="feedback-error" class="notice error" role="alert" hidden></p>
       <button class="primary" type="submit">送出回饋</button>

@@ -26,6 +26,7 @@
   <!-- W04 page layout: full-width header (login on the right), sidebar + main, full-width footer. -->
 
   <!-- ===== Header ===== -->
+  <!-- 【說明】頁首：搜尋框、深色模式、帳號。帳號區是空的 div，由 js/account-menu.js 填入。 -->
   <header class="topbar site-header">
     <a class="brand" href="#decks"><span class="brand-icon">pg</span> PLAYGROUND<sup>®</sup></a>
     <div class="breadcrumb">工具箱 <span>/</span> <b id="breadcrumb">卡牌與牌組</b></div>
@@ -45,12 +46,14 @@
   </header>
 
   <!-- ===== Sidebar ===== -->
+  <!-- 【說明】左側導覽：項目由 js/site-nav.js 產生。 -->
   <aside class="sidebar" aria-label="網站導覽" data-resizable-from="900">
     <p class="nav-caption" id="nav-global">總功能</p>
     <nav class="site-nav" id="memberNavigation" data-site-nav="toolbox" aria-labelledby="nav-global"></nav>
   </aside>
 
   <!-- ===== Main ===== -->
+  <!-- 【說明】主要內容。大部分是空的容器，由 js/app.js 讀取資料後用 render() 填入。 -->
   <main id="main">
     <h1 class="visually-hidden">PLAYGROUND 遊戲設計工具箱</h1>
     <section class="root-detail" id="rootDetail" aria-live="polite" hidden>
@@ -87,6 +90,7 @@
         <p class="scope-label" id="scopeLabel" role="status"></p>
         <label class="public-toggle" id="publicToggle" hidden><input type="checkbox" id="show-public"> 也顯示別人的公開範例<span id="publicCount"></span></label>
       </div>
+      <!-- 【說明】卡牌與牌組清單畫在這裡（app.js 的 renderDecks）。 -->
       <div id="content"></div>
     </section>
   </main>
@@ -95,6 +99,7 @@
   <footer class="page-footer site-footer">PLAYGROUND © 2026 · 輔助遊戲設計的工具箱。<span>SKETCH. BUILD. PLAYTEST.</span></footer>
 
   <!-- ===== Modal & Toast ===== -->
+  <!-- 【說明】共用的對話框：新增卡牌、編輯牌組、匯入 CSV 都用它，內容由 app.js 的 openModal() 放入。 -->
   <dialog id="modal">
     <div class="modal-heading">
       <h2 id="modal-title"></h2>

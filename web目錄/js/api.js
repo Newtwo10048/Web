@@ -5,6 +5,7 @@
 // let 是之後可以改的變數，const 是不能重新指定的變數。
 let csrfToken = '';
 
+// 【說明】記住後端給的 CSRF Token，之後改資料的請求都會帶上。
 export function setCsrfToken(token) {
   csrfToken = token || '';
 }

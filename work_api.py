@@ -1,3 +1,4 @@
+# 【說明】work_api.py：卡牌與牌組的 API，網址都是 api/works 開頭。前端是 app.js（index.html）。
 """Account-owned canvas, card and deck data with public read-only sharing.
 
 Works belong to one of the owner's projects (project_id) or to none; the old fixed games A/B/C stay in the
@@ -20,6 +21,7 @@ from db import now_iso, open_database
 from work_schema import init_work_database
 
 
+# 舊版的遊戲分類 A／B／C，現在改用專案分類，留著是為了相容舊資料。
 Game = Literal['A', 'B', 'C']
 WorkKind = Literal['canvas', 'card', 'deck']
 SINGLE_LINE_CONTROL = re.compile(r'[\x00-\x1f\x7f]')
@@ -28,12 +30,14 @@ CARD_TYPES = ('角色', '法術', '道具', '事件', '資源', '地點')  # sug
 MAX_ATTRIBUTES = 12
 
 
+# 【說明】單行文字不能有換行或控制字元。
 def single_line(value: str) -> str:
     if SINGLE_LINE_CONTROL.search(value):
         raise ValueError('control characters')
     return value
 
 
+# 【說明】多行文字可以換行，其他控制字元不行。
 def multi_line(value: str) -> str:
     if TEXT_CONTROL.search(value):
         raise ValueError('control characters')
@@ -46,6 +50,7 @@ CardEffect = Annotated[str, Field(max_length=500), AfterValidator(multi_line)]
 ProjectRef = Annotated[str, Field(max_length=64, pattern=r'^[A-Za-z0-9_-]*$')]
 
 
+# 【說明】卡牌的一個屬性，例如「攻擊 3」。
 class CardAttribute(BaseModel):
     """需求 72: e.g. {"name": "攻擊", "value": "3"} or {"name": "陣營", "value": "森林"}."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -58,6 +63,7 @@ FileId = Annotated[str, Field(max_length=64, pattern=r'^[A-Za-z0-9_-]*$')]
 MAX_KEYWORDS, MAX_RELATIONS = 10, 20
 
 
+# 【說明】卡牌之間的組合或互斥（這個功能已停用）。
 class CardRelation(BaseModel):
     """需求 85: a combo with another card, or two cards that should not be played together."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -66,6 +72,7 @@ class CardRelation(BaseModel):
     note: Annotated[str, Field(max_length=60), AfterValidator(single_line)] = ''
 
 
+# 【說明】新增卡牌或牌組時可以送的欄位。kind 決定是哪一種。
 class WorkCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     # 【停用】靈感畫布：不能再新增 canvas。原本是 kind: WorkKind
@@ -86,6 +93,7 @@ class WorkCreate(BaseModel):
     # relations: list[CardRelation] = Field(default_factory=list, max_length=MAX_RELATIONS)
 
 
+# 【說明】修改時的欄位，只要送有改的。reason 是修改原因，會寫進修改紀錄。
 class WorkUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: str | None = Field(default=None, min_length=1, max_length=60)
@@ -104,6 +112,7 @@ class WorkUpdate(BaseModel):
     # relations: list[CardRelation] | None = Field(default=None, max_length=MAX_RELATIONS)
     reason: Annotated[str, Field(max_length=120), AfterValidator(single_line)] | None = None  # 需求 78: why it changed
 
+    # 【說明】除了原因以外，至少要改一個欄位，而且不能是空值。
     @model_validator(mode='after')
     def changes_required(self):
         if not self.model_fields_set - {'reason'} or any(getattr(self, field) is None for field in self.model_fields_set):
@@ -111,6 +120,7 @@ class WorkUpdate(BaseModel):
         return self
 
 
+# 【說明】批次修改：選幾張卡一起改費用、類型或加關鍵字。
 class CardBatch(BaseModel):
     """需求 77: one change to many cards at once, e.g. every cost +1."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -122,6 +132,7 @@ class CardBatch(BaseModel):
     reason: Annotated[str, Field(max_length=120), AfterValidator(single_line)] = ''
 
 
+# 【說明】CSV 匯入的一張卡。
 class CardImportRow(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: str = Field(min_length=1, max_length=60)
@@ -133,6 +144,7 @@ class CardImportRow(BaseModel):
     keywords: list[Keyword] = Field(default_factory=list, max_length=MAX_KEYWORDS)
 
 
+# 【說明】一次匯入最多 200 張。
 class CardImport(BaseModel):
     """需求 76: cards from a CSV file or a spreadsheet, made in one request."""
     model_config = ConfigDict(extra='forbid')
@@ -140,6 +152,7 @@ class CardImport(BaseModel):
     cards: list[CardImportRow] = Field(min_length=1, max_length=200)
 
 
+# 【說明】牌組版本名稱（這個功能已停用）。
 class DeckVersionInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     name: Annotated[str, Field(min_length=1, max_length=40), AfterValidator(single_line)]
@@ -148,6 +161,7 @@ class DeckVersionInput(BaseModel):
 NODE_CATEGORIES = Literal['', 'mechanic', 'character', 'world', 'question', 'art', 'rule']
 
 
+# 【說明】畫布節點的網址檢查（畫布已停用）。
 def node_link(value: str) -> str:
     """A node's web link: http(s) only, no user name or password."""
     from urllib.parse import urlparse
@@ -157,6 +171,7 @@ def node_link(value: str) -> str:
     return value
 
 
+# 【說明】畫布上的一個節點（畫布已停用）。
 class CanvasNodeInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     id: str = Field(min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
@@ -171,6 +186,7 @@ class CanvasNodeInput(BaseModel):
     image: str | None = Field(default=None, min_length=1, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
 
 
+# 【說明】儲存整張畫布的格式（畫布已停用）。
 class CanvasInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     nodes: list[CanvasNodeInput] = Field(max_length=200)
@@ -178,6 +194,7 @@ class CanvasInput(BaseModel):
     edges: list[tuple[str, str] | tuple[str, str, str]] = Field(max_length=1000)
     updated_at: str = Field(min_length=1)
 
+    # 【說明】檢查節點不重複、連線兩端都存在。
     @model_validator(mode='after')
     def valid_graph(self):
         node_ids = [node.id for node in self.nodes]
@@ -198,17 +215,20 @@ class CanvasInput(BaseModel):
         return self
 
 
+# 【說明】牌組裡的一種卡和張數（1 到 99）。
 class DeckCardInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     card_id: str = Field(min_length=1, max_length=64)
     quantity: int = Field(ge=1, le=99)
 
 
+# 【說明】儲存牌組內容：整份卡牌清單，加上版本時間。
 class DeckInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     cards: list[DeckCardInput] = Field(max_length=100)
     updated_at: str = Field(min_length=1)
 
+    # 【說明】同一張卡在清單裡只能出現一次，張數用 quantity 表示。
     @model_validator(mode='after')
     def unique_cards(self):
         ids = [card.card_id for card in self.cards]
@@ -220,34 +240,42 @@ class DeckInput(BaseModel):
 CARD_FIELDS = ('cost', 'card_type', 'symbol', 'effect', 'attributes', 'image', 'keywords', 'relations')
 
 
+# 【說明】把關係清單轉成 JSON 文字。
 def relations_json(relations):
     return json.dumps([relation.model_dump() for relation in relations or []], ensure_ascii=False)
 
 
+# 【說明】把屬性清單轉成 JSON 文字，存進資料庫的一個欄位。
 def attributes_json(attributes):
     return json.dumps([attribute.model_dump() for attribute in attributes or []], ensure_ascii=False)
 
 
 
 
+# 【說明】檢查這個請求是誰。三種用法：訪客也可以、要登入、要登入而且能修改。
 class WorkAccess:
     """Turns a request into an owner key; visitors (None) may read public works."""
 
+    # 【說明】記住 auth，後面的方法才能用。
     def __init__(self, auth):
         self.auth = auth
 
+    # 【說明】有登入就回傳 owner_key，沒登入回傳 None，不會擋下來。
     def viewer(self, request):
         session = self.auth.session_from_request(request)
         return self.auth.owner_key(session.user_id) if session else None
 
+    # 【說明】一定要登入，否則 401。讀取用，所以不檢查 CSRF。
     def member(self, request):
         """A signed-in reader (no CSRF check: GET requests)."""
         return self.auth.owner_key(self.auth.require_session(request).user_id)
 
+    # 【說明】一定要登入，還要通過 CSRF 檢查。修改資料的 API 都用這個。
     def writer(self, request):
         return self.auth.owner_key(self.auth.require_session(request, csrf=True).user_id)
 
 
+# 【說明】卡圖必須是自己專案裡的圖片，不能填別人的檔案編號。
 def check_image(db, file_id, owner_key):
     if file_id and not db.execute("SELECT 1 FROM project_files WHERE id = ? AND owner_key = ? AND mime LIKE 'image/%'",
                                   (file_id, owner_key)).fetchone():
@@ -256,6 +284,7 @@ def check_image(db, file_id, owner_key):
 HISTORY_FIELDS = (('name', '名稱'), ('cost', '費用'), ('type', '類型'), ('effect', '效果'), ('attributes', '屬性'),
                   ('keywords', '關鍵字'))
 
+# 【說明】比較卡牌修改前後，把不同的地方記下來（例如費用 3 → 2）。
 def record_history(db, before, after, reason=''):
     changes = []
     for field, label in HISTORY_FIELDS:
@@ -267,6 +296,7 @@ def record_history(db, before, after, reason=''):
         db.execute('INSERT INTO card_history (work_id, changed_at, changes_json, reason) VALUES (?, ?, ?, ?)',
                    (after['id'], now_iso(), json.dumps(changes, ensure_ascii=False), reason or ''))
 
+# 【說明】作品要放進的專案必須是自己的；空字串表示不放進任何專案。
 def project_for(db, project_id, owner_key):
     """'' (no project) or one of the owner's projects; anything else is refused."""
     if not project_id:
@@ -275,6 +305,7 @@ def project_for(db, project_id, owner_key):
         raise HTTPException(404, '找不到你的這個專案，作品無法放進去。')
     return project_id
 
+# 【說明】如果是隊友的作品，回傳我的角色（團隊功能已停用，現在通常是 None）。
 def team_role(db, row, owner_key):
     """The viewer's role on the work's project when they are a teammate (需求 102), else None."""
     if not owner_key or not row['project_id'] or row['owner_key'] == owner_key:
@@ -286,6 +317,7 @@ def team_role(db, row, owner_key):
         return None
     return member['role'] if member else None
 
+# 【說明】作品在共用專案裡時，以擁有者的身分操作；不是隊友就維持自己的身分。
 def as_owner(database, owner_key, work_id):
     """A teammate edits (editor) or reads (viewer) a work of a shared project as if they were its owner."""
     with database() as db:
@@ -297,6 +329,7 @@ def as_owner(database, owner_key, work_id):
         except HTTPException:
             return owner_key   # not a teammate: the usual "not yours" answer follows
 
+# 【說明】找出我可以看的作品，看不到就回 404。
 def visible_work(db, work_id, owner_key):
     # 【停用】公開作品：原本是 AND (is_public = 1 OR owner_key = ?)
     row = db.execute('SELECT * FROM works WHERE id = ? AND owner_key = ?',
@@ -309,6 +342,7 @@ def visible_work(db, work_id, owner_key):
         raise HTTPException(404, '找不到這項公開作品。')
     return row
 
+# 【說明】把資料庫的內容組成前端要的物件。畫布、卡牌、牌組各多帶不同的欄位。
 def serialize_work(db, row, owner_key):
     item = {
         'id': row['id'], 'kind': row['kind'], 'name': row['name'], 'game': row['game'],
@@ -344,6 +378,7 @@ def serialize_work(db, row, owner_key):
                     keywords=json.loads(card['keywords_json'] or '[]') if 'keywords_json' in card.keys() else [],
                     relations=json.loads(card['relations_json'] or '[]') if 'relations_json' in card.keys() else [])
         # Where the picture can be fetched: the owner's own file route, or the public route for everyone else.
+        # 有卡圖就附上可以讀取圖片的網址。
         item['image_url'] = ''
         if item['image']:
             if item['is_owner'] or role:
@@ -352,6 +387,7 @@ def serialize_work(db, row, owner_key):
             else:
                 item['image_url'] = f"api/public-files/{item['image']}"
     else:
+        # 牌組的內容：「卡牌編號 → 張數」的字典。
         item['cards'] = {
             card['card_id']: card['quantity'] for card in db.execute('''
                 SELECT dc.card_id, dc.quantity FROM deck_cards dc
@@ -362,7 +398,9 @@ def serialize_work(db, row, owner_key):
     return item
 
 
+# 【說明】作品的新增、讀取、修改、刪除。
 def add_work_routes(router, database, access):
+    # 【說明】GET api/works：我的全部作品。前端再依 kind 分成卡牌和牌組。
     @router.get('')
     def list_works(request: Request):
         owner_key = access.viewer(request)
@@ -377,6 +415,7 @@ def add_work_routes(router, database, access):
                                   (owner_key or '',)).fetchall()
             return {'items': [serialize_work(db, row, owner_key) for row in rows]}
 
+    # 【說明】POST api/works：新增卡牌或牌組。先寫 works，再寫各自的細節表。
     @router.post('', status_code=201)
     def create_work(body: WorkCreate, request: Request):
         owner_key = access.writer(request)
@@ -404,6 +443,7 @@ def add_work_routes(router, database, access):
             row = db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone()
             return serialize_work(db, row, owner_key)
 
+    # 【說明】GET api/works/{編號}：讀取一件作品。
     @router.get('/{work_id}')
     def get_work(work_id: str, request: Request):
         owner_key = access.viewer(request)
@@ -411,6 +451,7 @@ def add_work_routes(router, database, access):
             row = visible_work(db, work_id, owner_key)
             return serialize_work(db, row, owner_key)
 
+    # 【說明】PATCH api/works/{編號}：修改名稱、費用、效果等。
     @router.patch('/{work_id}')
     def update_work(work_id: str, body: WorkUpdate, request: Request):
         owner_key = access.writer(request)
@@ -421,6 +462,7 @@ def add_work_routes(router, database, access):
             row = db.execute('SELECT * FROM works WHERE id = ? AND owner_key = ?', (work_id, owner_key)).fetchone()
             if not row:
                 raise HTTPException(404, '找不到你擁有的這項作品。')
+            # 先記住修改前的樣子，最後才能寫修改紀錄。
             before = serialize_work(db, row, owner_key)
             if any(field in changes for field in CARD_FIELDS) and row['kind'] != 'card':
                 raise HTTPException(422, '只有卡牌可以修改費用、類型、符號、效果與屬性。')
@@ -459,8 +501,10 @@ def add_work_routes(router, database, access):
                     WHERE dc.deck_id = ? AND c.is_public = 0 LIMIT 1''', (work_id,)).fetchone()
                 if private_card:
                     raise HTTPException(409, '牌組包含私人卡牌，請先公開或移除後再公開牌組。')
+            # 名稱、專案存在 works 表，其他欄位存在 work_cards 表，所以要分兩次更新。
             core = {key: changes.pop(key) for key in ('name', 'game', 'is_public', 'project_id') if key in changes}
             if core:
+                # 組出「欄位 = :欄位」。欄位名稱只會來自上面檢查過的清單，值仍用參數帶入，所以安全。
                 assignments = ', '.join(f'{key} = :{key}' for key in core)
                 db.execute(f'UPDATE works SET {assignments}, updated_at = :stamp WHERE id = :id',
                            {**core, 'stamp': now_iso(), 'id': work_id})
@@ -475,6 +519,7 @@ def add_work_routes(router, database, access):
                 record_history(db, before, after, reason)
             return after
 
+    # 【說明】GET history：這張卡改過什麼、什麼時候改、為什麼改。
     @router.get('/{work_id}/history')
     def card_history(work_id: str, request: Request):
         """需求 78: what changed on a card, from what to what, and why."""
@@ -487,6 +532,7 @@ def add_work_routes(router, database, access):
                                'changes': json.loads(item['changes_json'])} for item in db.execute(
                 'SELECT * FROM card_history WHERE work_id = ? ORDER BY id DESC LIMIT 100', (work_id,))]}
 
+    # 【說明】POST cards/batch：批次修改。有一張不是自己的，就全部不改。
     @router.post('/cards/batch')
     def batch_cards(body: CardBatch, request: Request):
         owner_key = access.writer(request)
@@ -501,6 +547,7 @@ def add_work_routes(router, database, access):
                 before = serialize_work(db, row, owner_key)
                 keywords = before['keywords'] + ([body.add_keyword] if body.add_keyword and body.add_keyword not in before['keywords'] else [])
                 db.execute('UPDATE work_cards SET cost = ?, card_type = ?, keywords_json = ? WHERE work_id = ?',
+                           # max、min 把費用限制在 0 到 99。
                            (max(0, min(99, before['cost'] + body.cost_delta)), body.card_type or before['type'],
                             json.dumps(keywords[:MAX_KEYWORDS], ensure_ascii=False), row['id']))
                 db.execute('UPDATE works SET updated_at = ?, project_id = ? WHERE id = ?',
@@ -510,6 +557,7 @@ def add_work_routes(router, database, access):
             return {'items': [serialize_work(db, db.execute('SELECT * FROM works WHERE id = ?', (row['id'],)).fetchone(), owner_key)
                               for row in rows]}
 
+    # 【說明】POST cards/import：把 CSV 解析好的卡一次新增。
     @router.post('/cards/import', status_code=201)
     def import_cards(body: CardImport, request: Request):
         owner_key = access.writer(request)
@@ -529,6 +577,7 @@ def add_work_routes(router, database, access):
             return {'items': [serialize_work(db, db.execute('SELECT * FROM works WHERE id = ?', (work_id,)).fetchone(), owner_key)
                               for work_id in made]}
 
+    # 【說明】找出自己的牌組，找不到就 404。
     def own_deck(db, work_id, owner_key):
         row = db.execute('''SELECT w.* FROM work_decks d JOIN works w ON w.id = d.work_id
             WHERE d.work_id = ? AND w.owner_key = ?''', (work_id, owner_key)).fetchone()
@@ -575,6 +624,7 @@ def add_work_routes(router, database, access):
     #         return {'id': version_id, 'deleted': True}
     # 【停用結束】牌組版本與比較
 
+    # 【說明】DELETE：刪除作品。細節表設了 CASCADE，會跟著一起刪。
     @router.delete('/{work_id}')
     def delete_work(work_id: str, request: Request):
         owner_key = access.writer(request)
@@ -586,6 +636,7 @@ def add_work_routes(router, database, access):
         return {'id': work_id, 'deleted': True}
 
 
+# 【說明】作品「內容」的 API：現在是牌組裡的卡牌（畫布的部分已停用）。
 def add_content_routes(router, database, access):
     # 【停用】靈感畫布（儲存、快照）：後端 API 停用（呼叫會得到 404／405）。恢復：選取這段按 Ctrl+/，再重啟伺服器。
     # @router.put('/{work_id}/canvas')
@@ -680,6 +731,7 @@ def add_content_routes(router, database, access):
     #     return {'id': snapshot_id, 'deleted': True}
     # 【停用結束】靈感畫布（儲存、快照）
 
+    # 【說明】PUT api/works/{編號}/deck：儲存牌組內容。PUT 是把整份內容換掉。
     @router.put('/{work_id}/deck')
     def save_deck(work_id: str, body: DeckInput, request: Request):
         owner_key = access.writer(request)
@@ -689,6 +741,7 @@ def add_content_routes(router, database, access):
                 WHERE d.work_id = ? AND w.owner_key = ?''', (work_id, owner_key)).fetchone()
             if not deck:
                 raise HTTPException(404, '找不到你擁有的牌組。')
+            # 版本不同，代表別的分頁先存過，回 409。
             if deck['updated_at'] != body.updated_at:
                 raise HTTPException(409, '牌組已在其他分頁更新，請重新載入最新內容後再編輯。')
             # Any of your own cards, or anyone's public card, can go in a deck (projects replace games A/B/C).
@@ -704,6 +757,7 @@ def add_content_routes(router, database, access):
                                  (stamp, work_id, owner_key, body.updated_at)).rowcount
             if not changed:
                 raise HTTPException(409, '牌組已在其他分頁更新，請重新載入最新內容後再編輯。')
+            # 先清空再全部寫入，比逐一比對差異簡單。兩步在同一個交易裡，失敗會一起取消。
             db.execute('DELETE FROM deck_cards WHERE deck_id = ?', (work_id,))
             db.executemany('INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)',
                            [(work_id, card.card_id, card.quantity) for card in body.cards])
@@ -711,11 +765,13 @@ def add_content_routes(router, database, access):
             return serialize_work(db, row, owner_key)
 
 
+# 【說明】建立資料表並組裝作品的 API。
 def create_work_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
     init_work_database(database_path)
 
+    # 【說明】刪除帳號時，把他的作品一起刪掉。
     def cleanup_account(db, owner_key):
         db.execute('DELETE FROM works WHERE owner_key = ?', (owner_key,))
     auth.account_cleanups.append(cleanup_account)

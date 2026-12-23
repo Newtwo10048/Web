@@ -20,6 +20,7 @@
   <a class="skip-link" href="#main">跳到主要內容</a>
 
   <!-- W04 page layout: full-width header, sidebar + main, full-width footer. -->
+  <!-- 【說明】頁首。帳號區由 js/account-menu.js 填入。 -->
   <header class="site-header">
     <div class="header-start">
       <button id="menu-toggle" class="icon-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="開啟導覽">☰</button>
@@ -39,6 +40,7 @@
   </header>
 
 
+  <!-- 【說明】左側導覽：項目由 js/site-nav.js 產生；手機版由 js/studio.js 的 setSidebar() 開關。 -->
   <aside class="studio-sidebar" id="sidebar" aria-label="網站導覽" data-resizable-from="960">
     <p class="nav-caption" id="nav-global">總功能</p>
     <nav id="member-navigation" class="studio-nav site-nav" data-site-nav="studio" aria-labelledby="nav-global"></nav>
@@ -48,12 +50,14 @@
   </aside>
   <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="關閉導覽" hidden></button>
 
+  <!-- 【說明】下面有四個畫面（section），一次只顯示一個。切換由 js/studio.js 的 setView() 處理，沒有換頁。 -->
   <main id="main">
     <h1 class="visually-hidden">PLAYGROUND 設計工作室</h1>
     <p class="breadcrumb">PLAYGROUND <span aria-hidden="true">/</span> <b id="view-label">專案總覽</b></p>
 
     <p id="demo-notice" class="demo-notice"><b>示範資料：</b>總覽與設計者展示頁包含示範資料。示範登入的專案可以公開到自己的展示頁，但不會列入專案總覽與設計者列表，登出時一起刪除。請勿在專案中填寫個人聯絡資料。</p>
 
+    <!-- 【說明】畫面 1：專案總覽。程式在 js/course-progress.js。 -->
     <section id="overview-panel" aria-labelledby="overview-title">
       <div class="section-heading"><div><p class="eyebrow">PROJECT OVERVIEW</p><h2 id="overview-title">專案總覽</h2></div><button id="refresh-overview" class="secondary" type="button">↻ 重新載入</button></div>
       <p id="overview-summary-status" role="status"></p>
@@ -81,6 +85,7 @@
     -->
     <!-- 【停用結束】設計者展示頁 -->
 
+    <!-- 【說明】畫面 2：我的專案。程式在 js/projects.js，卡片會放進 #project-list。 -->
     <section id="my-projects-panel" aria-labelledby="my-projects-title" hidden>
       <div class="section-heading"><div><p class="eyebrow">MEMBER · PROJECTS</p><h2 id="my-projects-title">我的專案</h2></div><div class="button-row"><!-- 【停用】使用說明 <a class="button-link" href="help.html">使用說明</a> --><!-- 【停用】快速記點子 <a class="button-link" href="quick.html" title="手機上一個輸入框，直接存進專案">✎ 快速記點子</a> --><!-- 【停用】展示頁 <a class="button-link" id="my-showcase-link" href="showcase.html?u=me">查看我的展示頁</a> --><button class="secondary" id="refresh-my-projects" type="button">↻ 重新載入</button><button class="primary" type="button" data-create-project>＋ 建立專案</button></div></div>
       <!-- 需求 18: find a project by name or tag, stage and genre; sort; archived projects are one switch away. -->
@@ -115,6 +120,7 @@
       <div id="project-list" class="project-grid" aria-busy="false"></div>
     </section>
 
+    <!-- 【說明】畫面 3：登入。程式在 js/login.js。 -->
     <section id="auth-panel" aria-labelledby="auth-title" hidden>
       <div class="section-heading"><div><p class="eyebrow">ACCOUNT</p><h2 id="auth-title">登入</h2></div></div>
       <p class="section-description">登入後即可建立與管理自己的設計專案。</p>
@@ -126,6 +132,7 @@
             <a id="google-login" class="google-button" href="api/auth/google/login"><span class="google-mark" aria-hidden="true">G</span>使用 Google 帳號登入</a>
             <p id="google-hint" class="form-hint">正在確認伺服器是否已設定 Google OAuth…</p>
             <p class="divider"><span>或使用示範登入</span></p>
+            <!-- 【說明】示範登入的表單：送出後呼叫 POST api/auth/demo-login。 -->
             <form id="login-form" class="stack-form">
               <label>Email<input id="login-email" type="email" required maxlength="254" autocomplete="username" placeholder="learner@example.com"></label>
               <label>密碼<input id="login-password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" placeholder="8–128 個字元的練習密碼"></label>
@@ -172,6 +179,7 @@
         <article class="lab-card" aria-labelledby="registration-title">
           <h3 id="registration-title">表單欄位檢查</h3>
           <p class="notice">請使用虛構資料與練習密碼。此處只檢查格式，不建立帳號、不儲存密碼。</p>
+          <!-- 【說明】課程練習：只檢查格式，不會建立帳號。 -->
           <form id="registration-form" class="registration-form">
             <label>顯示名稱<input id="registration-username" required minlength="2" maxlength="40" autocomplete="off" placeholder="2–40 個字元"></label>
             <label>Email<input id="registration-email" type="email" required maxlength="254" autocomplete="off" placeholder="learner@example.com"></label>
@@ -184,6 +192,7 @@
       </details>
     </section>
 
+    <!-- 【說明】畫面 4：帳號與隱私。程式在 js/member.js，偏好設定在 js/preferences.js。 -->
     <section id="account-panel" aria-labelledby="account-title" hidden>
       <div class="section-heading"><div><p class="eyebrow">MEMBER · PRIVACY</p><h2 id="account-title">帳號與隱私</h2></div></div>
       <p id="account-status" class="notice" role="status">正在確認登入狀態…</p>
@@ -198,6 +207,7 @@
         </article>
         <article class="lab-card" aria-labelledby="profile-title">
           <h3 id="profile-title">個人檔案（更正權）</h3>
+          <!-- 【說明】修改顯示名稱：PATCH api/auth/profile。 -->
           <form id="profile-form" class="stack-form">
             <label>顯示名稱<input id="profile-display_name" required maxlength="30" autocomplete="nickname"></label>
             <button class="primary" type="submit">儲存顯示名稱</button>
@@ -293,6 +303,7 @@
   <footer class="site-footer"><span>PLAYGROUND © 2026 · 遊戲設計工作室</span><span>專案總覽 · 設計者展示頁 · 設計專案 · 會員功能</span></footer>
 
 
+  <!-- 【說明】建立和編輯專案共用的對話框（projects.js 的 openForm）。 -->
   <dialog id="project-dialog" aria-labelledby="project-dialog-title">
     <div class="dialog-heading"><span class="eyebrow">DESIGN PROJECT</span><button class="close-button" type="button" data-close="project-dialog" aria-label="關閉專案表單">×</button></div>
     <h2 id="project-dialog-title">建立設計專案</h2>
@@ -328,6 +339,7 @@
   </dialog>
 
   <!-- 需求 20: deleted projects wait 30 days in the trash. -->
+  <!-- 【說明】垃圾桶。 -->
   <dialog id="trash-dialog" aria-labelledby="trash-title">
     <div class="dialog-heading"><span class="eyebrow">TRASH</span><button class="close-button" type="button" data-close="trash-dialog" aria-label="關閉垃圾桶">×</button></div>
     <h2 id="trash-title">垃圾桶</h2>
@@ -335,6 +347,7 @@
     <div id="trash-list" class="trash-list"></div>
   </dialog>
 
+  <!-- 【說明】刪除專案前的確認。 -->
   <dialog id="project-delete-dialog" aria-labelledby="project-delete-title">
     <h2 id="project-delete-title">刪除這個專案？</h2>
     <p id="project-delete-name"></p>
@@ -361,6 +374,7 @@
   -->
   <!-- 【停用結束】公開專案：一起公開作品、取消公開提醒 -->
 
+  <!-- 【說明】刪除帳號前的確認。 -->
   <dialog id="confirm-delete-dialog" aria-labelledby="confirm-delete-title">
     <h2 id="confirm-delete-title">刪除帳號與所有資料？</h2>
     <p>帳號、登入 Session、你的設計專案與展示頁都會刪除，無法復原。</p>

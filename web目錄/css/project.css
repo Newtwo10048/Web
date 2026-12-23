@@ -1,3 +1,4 @@
+/* 【說明】project.css：專案工作區（project.html）：總覽、GDD、看板、試玩、版本。 */
 .project-main { max-width:none; margin:0; }
 #workspace-content { container:workspace / inline-size; }
 .project-heading { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:18px 0 4px; }

@@ -37,8 +37,10 @@ from project_store import (TRASH_DAYS, add_stage_history, check_new_task, delete
                            remove_files, replace_tasks, require_version, save_info, save_publication, save_task_changes,
                            snapshot_project, task_rows, touch_project, uploads_dir)
 
+# 每個帳號最多 50 個專案。
 MAX_PROJECTS = 50  # per account: keeps one visitor from flooding the shared overview
 # 需求 14: what a new project can start with, by genre (the GDD prompts are placeholders to overwrite).
+# 建立專案時勾選「套用範本」，會依類型放進這些 GDD 提示和任務。
 TEMPLATES = {
     'card': {'gdd': {'gameplay': '回合流程：抽牌 → 出牌 → 結算 → 棄牌。', 'mechanics': '卡牌類型：\n資源：\n勝利條件：'},
              'tasks': [('列出卡牌清單（名稱、費用、效果）', 'prototype'), ('寫一版最短的回合流程', 'prototype'),
@@ -77,6 +79,7 @@ class ProjectAccess:
     def writer(self, request):
         return self.publisher(request)[0]
 
+    # 【說明】和 writer 一樣檢查登入、CSRF、次數，另外多回傳「是不是正式帳號」。
     def publisher(self, request):
         """Like writer(), plus whether this account's public projects may be listed (demo identities are not)."""
         session = self.auth.require_session(request, csrf=True)
@@ -86,9 +89,11 @@ class ProjectAccess:
         return key, session.provider != 'demo'
 
 
+# 【說明】刪除帳號時要做的清理。它回傳一個函式，交給 auth 之後再執行。
 def account_cleanup(uploads):
     """Account deletion (PDPA) and expired demo identities both remove the owner's projects, their trash and
     the account's places in other people's teams."""
+    # 【說明】刪掉這個人的 GDD、檔案、垃圾桶、專案，以及他在別人團隊裡的位置。
     def remove_account_data(db, key):
         db.execute('DELETE FROM project_workspaces WHERE owner_key = ?', (key,))
         project_ids = [row['id'] for row in db.execute('SELECT id FROM projects WHERE owner_key = ?', (key,)).fetchall()]
@@ -101,6 +106,7 @@ def account_cleanup(uploads):
     return remove_account_data
 
 
+# 【說明】保留 GDD 的舊版本：每 10 分鐘最多一份、最多 50 份（畫面上的版本紀錄已停用）。
 def keep_revision(db, project_id, stamp, data):
     """需求 39: keep a GDD version at most every 10 minutes (the newest 50), so older text can come back."""
     text = json.dumps(data, ensure_ascii=False)
@@ -186,6 +192,7 @@ def add_workspace_routes(router, database, access):
         return {**data, 'tasks': tasks, 'updated_at': stamp}
 
 
+# 【說明】依遊戲類型放進 GDD 提示和第一批任務。
 def add_template(db, project_id, key, genre, stamp):
     """需求 14: the genre's GDD prompts and first tasks."""
     template = TEMPLATES[genre]
@@ -198,6 +205,7 @@ def add_template(db, project_id, key, genre, stamp):
             VALUES (?, ?, ?, 'todo', ?, ?, ?)''', (project_id, uuid4().hex, title, stage, stamp, stamp))
 
 
+# 【說明】封面必須是這個專案的圖片；最少人數不能大於最多人數。
 def check_info(db, project_id, info):
     """The cover must be one of this project's pictures; at least as many players as at most."""
     if info.get('cover_file_id') and not db.execute('''SELECT 1 FROM project_files WHERE id = ? AND project_id = ?
@@ -291,7 +299,9 @@ def add_project_routes(router, database, access, uploads):
         return {'id': project_id, 'deleted': True, 'in_trash': True, 'trash_days': TRASH_DAYS}
 
 
+# 【說明】階段的 API，現在只剩讀取。
 def add_stage_routes(router, database, access):
+    # 【說明】GET workflow：回傳目前階段和 updated_at。前端用這個時間當作任務的版本。
     @router.get('/{project_id}/workflow')
     def get_workflow(project_id: str, request: Request):
         key = access.acting(project_id, access.reader(request))
@@ -319,6 +329,7 @@ def add_stage_routes(router, database, access):
     # 【停用結束】切換階段
 
 
+# 【說明】比較修改前後，有變的欄位各記一筆紀錄。
 def log_task_changes(db, project_id, task_id, before, changes):
     """需求 60: record moves, renames and archiving in the task's history."""
     for field, kind in (('status', 'status'), ('column_id', 'column'), ('stage', 'stage'), ('title', 'title')):
@@ -328,6 +339,7 @@ def log_task_changes(db, project_id, task_id, before, changes):
         log_event(db, project_id, task_id, 'archived' if changes['archived_at'] else 'unarchived')
 
 
+# 【說明】完成重複任務時，自動建立下一次的任務。
 def repeat_task(db, project_id, task_id, before, changes, stamp):
     """需求 59: a repeating task, once done, comes back as a new to-do with the next date."""
     if not (changes.get('status') == 'done' and before['status'] != 'done' and before['recurrence']
@@ -347,16 +359,19 @@ def repeat_task(db, project_id, task_id, before, changes, stamp):
     return one_task(db, project_id, new_id)
 
 
+# 【說明】任務留言的格式（留言功能已停用）。
 class CommentInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     text: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(no_control_characters)]
 
 
+# 【說明】確認任務存在，不存在就回 404。
 def task_exists(db, project_id, task_id):
     if not db.execute('SELECT 1 FROM project_tasks WHERE project_id = ? AND id = ?', (project_id, task_id)).fetchone():
         raise HTTPException(404, '找不到這個待辦事項。')
 
 
+# 【說明】留言裡有「@名字」就通知那個人（團隊功能已停用）。
 def notify_mentions(db, project_id, task_id, text, author, own_key, key_of):
     """需求 104: 「@名字」 in a comment tells that teammate (or the owner) in their notifications."""
     if '@' not in text:
@@ -423,6 +438,7 @@ def notify_mentions(db, project_id, task_id, text, author, own_key, key_of):
 # 【說明】看板任務的 API：讀取、新增、修改、刪除。
 def add_task_routes(router, database, access):
     # 讀取任務清單：access.reader 只檢查登入，不需要 CSRF Token。
+    # 【說明】GET tasks：讀取全部任務，以及目前的版本時間。
     @router.get('/{project_id}/tasks')
     def list_tasks(project_id: str, request: Request):
         key = access.acting(project_id, access.reader(request))
@@ -535,15 +551,18 @@ def create_project_router(database_path: Path, auth) -> APIRouter:
     return router
 
 
+# 【說明】會員區的 API，沒登入都會回 401。
 def create_member_router(database_path: Path, auth) -> APIRouter:
     """W07/W09 member navigation: these endpoints answer 401 until the browser has a login session."""
     database_path = Path(database_path)
     router = APIRouter(prefix='/api/member', tags=['W09 member area'])
 
+    # 【說明】執行一段查詢並回傳結果的小工具。
     def rows(sql, parameters):
         with open_database(database_path) as db:
             return db.execute(sql, parameters).fetchall()
 
+    # 【說明】GET api/member/menu：側欄「我的專案」旁邊的數字。
     @router.get('/menu')
     def member_menu(request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
@@ -551,10 +570,12 @@ def create_member_router(database_path: Path, auth) -> APIRouter:
         return {'items': [{'cid': 'my-projects', 'name': '我的專案', 'n': count},
                           {'cid': 'account', 'name': '帳號與隱私', 'n': None}]}
 
+    # 【說明】GET api/member/projects：我的專案清單，包含任務數、完成數和下一個到期日。
     @router.get('/projects')
     def member_projects(request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
         with open_database(database_path) as db:
+            # 括號裡的 SELECT 是子查詢：順便算出每個專案的任務數量，前端不用再各問一次。
             found = db.execute('''SELECT p.id, p.name, p.genre, p.stage, p.summary, p.created_at, p.updated_at,
                     COALESCE(v.is_public, 0) AS is_public, COALESCE(v.tagline, '') AS tagline,
                     (SELECT COUNT(*) FROM project_tasks t WHERE t.project_id = p.id) AS task_count,

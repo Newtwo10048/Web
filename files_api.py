@@ -1,3 +1,4 @@
+# 【說明】files_api.py：圖片的上傳與下載（目前給卡圖使用）。檔案內容存在 data/uploads，資料庫只記名稱、大小等資料。
 """Task attachments (需求 47–48): pictures and PDFs on a project's tasks.
 
 Uploads are sent as the raw request body (no multipart parser needed): POST
@@ -24,6 +25,7 @@ from auth_api import FixedWindowRateLimiter
 from db import now_iso, open_database
 from project_store import remove_files, uploads_dir
 
+# 上限：單檔 5 MB、每個專案 100 個、每個帳號 100 MB、示範帳號 20 MB。
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_PROJECT_FILES = 100
 MAX_OWNER_BYTES = 100 * 1024 * 1024
@@ -36,6 +38,7 @@ EXTENSIONS = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'i
 TYPE_PROBLEM = '只能上傳圖片（PNG、JPEG、GIF、WebP）。'  # 【停用】PDF、音效、字型只給素材庫用
 
 
+# 【說明】看檔案最前面幾個位元組判斷真正的類型。不相信副檔名，因為副檔名可以亂改。
 def sniff(head: bytes):
     """The real type from the first bytes; None for anything that is not a picture or a PDF."""
     if head.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -68,6 +71,7 @@ def sniff(head: bytes):
     return None
 
 
+# 【說明】整理檔名：去掉特殊字元、限制長度，並換成和真正類型相符的副檔名。
 def clean_name(name: str, mime: str) -> str:
     name = NAME_CONTROL.sub('', (name or '').strip())[:100].strip() or '附件'
     extension = EXTENSIONS[mime]
@@ -75,6 +79,7 @@ def clean_name(name: str, mime: str) -> str:
     return f'{stem or "附件"}{extension}'[:120]
 
 
+# 【說明】修改檔案資料時可以送的欄位（素材庫已停用）。
 class FileUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     is_public: bool | None = None
@@ -82,6 +87,7 @@ class FileUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=200)
 
 
+# 【說明】把資料庫的一列整理成要回傳給前端的樣子。
 def file_item(row):
     data = {key: row[key] for key in ('id', 'task_id', 'name', 'mime', 'size', 'created_at')}
     data['is_public'] = bool(row['is_public']) if 'is_public' in row.keys() else False
@@ -89,12 +95,15 @@ def file_item(row):
     return data
 
 
+# 【說明】讀取上傳的內容。邊讀邊算大小，超過 5 MB 就立刻停止。
+# 用 async／await 是因為要等網路把檔案一段一段送來，等的時候可以先處理別人的請求。
 async def read_upload(request):
     """The raw request body, stopped as soon as it passes the size limit."""
     declared = request.headers.get('content-length')
     if declared and declared.isdigit() and int(declared) > MAX_FILE_BYTES:
         raise HTTPException(413, '檔案太大：每個附件最多 5 MB。')
     body = bytearray()
+    # 一次拿到一小段（chunk），接到 body 後面。
     async for chunk in request.stream():
         body.extend(chunk)
         if len(body) > MAX_FILE_BYTES:
@@ -104,6 +113,7 @@ async def read_upload(request):
     return bytes(body)
 
 
+# 【說明】存檔前檢查：專案檔案數和帳號空間有沒有超過上限。
 def check_space(db, project_id, key, task, size, limit):
     if task and not db.execute('SELECT 1 FROM project_tasks WHERE project_id = ? AND id = ?',
                                (project_id, task)).fetchone():
@@ -116,6 +126,7 @@ def check_space(db, project_id, key, task, size, limit):
         raise HTTPException(409, f'附件空間已滿（上限 {limit // (1024 * 1024)} MB），請先刪除不需要的附件。')
 
 
+# 【說明】先把內容寫進硬碟，再把資料寫進資料庫；資料庫失敗就把檔案刪掉，兩邊才會一致。
 def store_file(db, uploads, body, values, public=False):
     row = {**values, 'id': uuid4().hex, 'size': len(body), 'created_at': now_iso(), 'is_public': int(public), 'note': ''}
     path = uploads / row['id']
@@ -129,6 +140,7 @@ def store_file(db, uploads, body, values, public=False):
     return row
 
 
+# 【說明】回傳檔案。圖片直接顯示，其他類型下載；另外加上安全標頭，避免檔案被當成網頁執行。
 def file_response(path, row, cache='private, max-age=86400'):
     inline = row['mime'].startswith('image/')
     fallback = row['name'] if row['name'].isascii() else f"attachment{EXTENSIONS.get(row['mime'], '')}"
@@ -141,16 +153,19 @@ def file_response(path, row, cache='private, max-age=86400'):
         'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"})
 
 
+# 【說明】找出每個檔案用在哪裡（封面、GDD、日誌、畫布、卡牌）。給素材庫用，素材庫已停用。
 def file_references(db, project_id):
     """Where each of the project's files is used, so the asset library can show it and warn before a delete:
     the cover, GDD text (Markdown links), devlogs ([[image:id]]), canvas nodes and card faces."""
     ids = {row['id'] for row in db.execute('SELECT id FROM project_files WHERE project_id = ?', (project_id,))}
     refs = {file_id: [] for file_id in ids}
 
+    # 【說明】記下「這個檔案用在哪裡」，重複的不加。
     def add(file_id, **where):
         if file_id in refs and where not in refs[file_id]:
             refs[file_id].append(where)
 
+    # 【說明】這段文字裡出現了哪些檔案編號。
     def found_in(text):
         return [file_id for file_id in ids if file_id in (text or '')]
 
@@ -183,6 +198,7 @@ def file_references(db, project_id):
     return refs
 
 
+# 【說明】讀取檔案的 API。
 def add_read_routes(router, database, auth, uploads):
     # 【停用】素材庫（用在哪裡、空間、清單）：後端 API 停用（呼叫會得到 404／405）。恢復：選取這段按 Ctrl+/，再重啟伺服器。
     # @router.get('/refs')
@@ -214,6 +230,7 @@ def add_read_routes(router, database, auth, uploads):
     #     return {'items': [file_item(row) for row in rows]}
     # 【停用結束】素材庫（用在哪裡、空間、清單）
 
+    # 【說明】GET api/projects/{專案}/files/{檔案}：下載。要登入，而且專案要是你的。
     @router.get('/{file_id}')
     def download(project_id: str, file_id: str, request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
@@ -227,9 +244,11 @@ def add_read_routes(router, database, auth, uploads):
         return file_response(path, row)
 
 
+# 【說明】上傳檔案的 API。
 def add_write_routes(router, database, auth, uploads):
     rate_limiter = FixedWindowRateLimiter()
 
+    # 【說明】POST：上傳圖片。順序是：登入與 CSRF → 次數限制 → 讀內容 → 判斷類型 → 檢查空間 → 存檔。
     @router.post('', status_code=201)
     async def upload(project_id: str, request: Request, task: str = '', name: str = ''):
         session = auth.require_session(request, csrf=True)
@@ -286,6 +305,7 @@ def add_write_routes(router, database, auth, uploads):
     # 【停用結束】素材庫（改名、公開展示、刪除）
 
 
+# 【說明】建立上傳資料夾並組裝這個檔案的 API。
 def create_files_router(database_path: Path, auth) -> APIRouter:
     uploads = uploads_dir(database_path)
     uploads.mkdir(parents=True, exist_ok=True)
@@ -296,12 +316,14 @@ def create_files_router(database_path: Path, auth) -> APIRouter:
     return router
 
 
+# 【說明】公開檔案的 API：只給得到「公開專案裡、擁有者允許公開」的檔案。
 def create_public_files_router(database_path: Path) -> APIRouter:
     """Files of a public project that its owner chose to show: the cover, screenshots, rule books (需求 108、110)."""
     database_path = Path(database_path)
     uploads = uploads_dir(database_path)
     router = APIRouter(prefix='/api/public-files', tags=['Public project files'])
 
+    # 【說明】GET api/public-files/{檔案}：不用登入。條件寫在 SQL 裡，不符合就回 404。
     @router.get('/{file_id}')
     def public_file(file_id: str):
         if not TASK_ID.fullmatch(file_id):

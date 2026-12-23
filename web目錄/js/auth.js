@@ -17,6 +17,7 @@ function emit(next) {
   listeners.forEach(listener => listener(state));
 }
 
+// 【說明】給其他檔案讀取目前的登入狀態。
 export function authState() {
   return state;
 }
@@ -94,17 +95,20 @@ export async function logout() {
   emit({ status: 'anonymous', user: null });
 }
 
+// 【說明】修改顯示名稱（PATCH api/auth/profile），成功後更新畫面上的名字。
 export async function updateProfile(displayName) {
   const user = await authJson('api/auth/profile', { method: 'PATCH', body: { display_name: displayName } });
   emit({ status: 'signed-in', user });
   return user;
 }
 
+// 【說明】刪除帳號（DELETE api/auth/account），成功後變回訪客。
 export async function deleteAccount() {
   await authJson('api/auth/account', { method: 'DELETE' });
   emit({ status: 'anonymous', user: null });
 }
 
+// 【說明】大頭貼網址再檢查一次，只接受 Google 的圖片。
 export function safeAvatar(value) {
   try {
     const url = new URL(value);
@@ -118,12 +122,14 @@ export const providerLabel = user => user?.provider === 'google' ? 'Google 登�
 // After signing in, a page can ask to come back: studio.html?next=showcase.html%3Fu%3Dabc#auth.
 // Only a page of this site is accepted (a bare file name such as showcase.html?u=…): never a scheme,
 // a host or a path, so the login page cannot be used to send someone to another website.
+// 【說明】登入後要回去的頁面，只接受本站的網頁，避免被帶到別的網站。
 export function safeNext(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+\.html(?:[?#][^\s\\]*)?$/.test(value)) return '';
   try { return new URL(value, location.href).origin === location.origin ? value : ''; }
   catch { return ''; }
 }
 
+// 【說明】組出登入頁的網址，並記住登入後要回到哪一頁。
 export function loginHref(page) {
   const next = safeNext(page);
   return next ? `studio.html?next=${encodeURIComponent(next)}#auth` : 'studio.html#auth';

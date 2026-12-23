@@ -37,7 +37,7 @@ DISABLED_ROUTES = [
     ('版本', 'GET', 'projects/{p}/versions/{v}/download'),
     ('GDD 版本紀錄', 'GET', 'projects/{p}/workspace/revisions'), ('GDD 版本紀錄', 'GET', 'projects/{p}/workspace/revisions/1'),
     ('任務', 'GET', 'projects/{p}/tasks/{t}/activity'), ('任務', 'POST', 'projects/{p}/tasks/{t}/comments'),
-    ('任務', 'DELETE', 'projects/{p}/tasks/{t}/comments/x'), ('任務', 'POST', 'projects/{p}/tasks/import'),
+    ('任務', 'DELETE', 'projects/{p}/tasks/{t}/comments/x'), ('Email 通知', 'POST', 'preferences/test-email'), ('任務', 'POST', 'projects/{p}/tasks/import'),
     ('測試者', 'GET', 'projects/{p}/playtests-testers'), ('測試者', 'POST', 'projects/{p}/playtests-testers'),
     ('測試者', 'PATCH', 'projects/{p}/playtests-testers/x'), ('測試者', 'DELETE', 'projects/{p}/playtests-testers/x'),
     ('素材庫', 'GET', 'projects/{p}/files'), ('素材庫', 'GET', 'projects/{p}/files/refs'), ('素材庫', 'GET', 'projects/{p}/files/usage'),
@@ -139,6 +139,8 @@ class DisabledFeaturesTest(unittest.TestCase):
                 ('POST', f'{project}/playtests', {'played_on': '2026-12-23', 'tester_ids': []})]:
             with self.subTest(path=path, body=body):
                 self.assertEqual(self.call(method, path, body).status_code, 422)
+        self.assertEqual(self.call('PUT', 'preferences', {'email_due': True}).status_code, 422)
+        self.assertEqual(self.call('PUT', 'preferences', {'reduce_motion': True}).status_code, 422)
         for format in ('json', 'md', 'doc', 'blind'):
             self.assertEqual(self.client.get(f'/api/{project}/export?format={format}').status_code, 422)
         self.assertEqual(self.client.get(f'/api/{project}/export?format=zip').status_code, 200)

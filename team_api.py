@@ -1,3 +1,4 @@
+# 【說明】team_api.py：團隊協作（邀請、成員、在線、分享）。【這個功能已停用】下面的 API 都在註解裡。
 """Working together on a project (需求 102–107).
 
 - 102 invite links with a role (可編輯 / 只能看); the owner changes roles or removes people; a teammate can leave.
@@ -29,34 +30,41 @@ PANELS = {'ideas': 'GDD', 'kanban': '看板', 'playtests': '試玩紀錄', 'devl
           'source': '檔案與連結', 'canvas': '靈感畫布', 'decks': '卡牌與牌組'}
 
 
+# 【說明】邀請連結的欄位。
 class InviteInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     role: Literal['editor', 'viewer'] = 'editor'
 
 
+# 【說明】修改成員角色的欄位。
 class RoleInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     role: Literal['editor', 'viewer']
 
 
+# 【說明】回報「我正在看哪一頁」的欄位。
 class PresenceInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     panel: str = Field(default='', max_length=20, pattern=r'^[a-z]*$')
 
 
+# 【說明】邀請碼只存雜湊值。
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+# 【說明】現在時間。
 def now():
     return datetime.now(timezone.utc)
 
 
+# 【說明】組裝團隊的 API（現在裡面是空的）。
 def create_team_router(database_path: Path, auth) -> APIRouter:
     database_path = Path(database_path)
     rate_limiter = FixedWindowRateLimiter()
     router = APIRouter(tags=['Teams'])
 
+    # 【說明】開資料庫。
     @contextmanager
     def database():
         connection = sqlite3.connect(database_path, timeout=10)
@@ -69,6 +77,7 @@ def create_team_router(database_path: Path, auth) -> APIRouter:
         finally:
             connection.close()
 
+    # 【說明】檢查登入、CSRF、次數。
     def caller(request, csrf=False, bucket='team', limit=60):
         session = auth.require_session(request, csrf=csrf)
         key = auth.owner_key(session.user_id)
@@ -78,9 +87,11 @@ def create_team_router(database_path: Path, auth) -> APIRouter:
                 raise ApiProblem(429, '操作過於頻繁，請稍後再試。', 'rate_limited', {'Retry-After': str(retry_after)})
         return session, key
 
+    # 【說明】給前端用的成員代號，不直接給真正的 key。
     def member_id(key):
         return key[:16]
 
+    # 【說明】這個專案的成員名單。
     def team(db, project_id, key):
         role = project_role(db, project_id, key)
         people = [{'id': member_id(person['key']), 'name': person['name'] or '（沒有名字）', 'role': person['role'],

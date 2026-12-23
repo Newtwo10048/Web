@@ -1,3 +1,4 @@
+// 【說明】projects.js：「我的專案」（studio.html#my-projects）：清單、搜尋、建立、編輯、複製、封存、垃圾桶。
 // Design projects (member area): list, create, edit, publish and delete.
 // Writes go through authJson, so they carry the login cookie and CSRF token.
 // Projects start private; publishing shows name, genre, stage and tagline on the owner's showcase.
@@ -19,10 +20,12 @@ let projects = [], editing = null, deleting = null, busy = false, generation = 0
 let form = null;        // #project-form; other pages import only GENRES and STAGES, so it is set in setupProjects
 let page = null;        // { notify, showView, currentView, onChange } from studio.js
 
+// 【說明】顯示清單上方的訊息。
 function status(message) {
   $('#my-projects-status').textContent = message;
 }
 
+// 【說明】建立卡片上的按鈕，並用 data- 屬性記住是哪個專案；點擊由 studio.js 統一處理。
 function actionButton(text, attribute, project, className = '') {
   const button = element('button', className, text);
   button.type = 'button';
@@ -31,6 +34,7 @@ function actionButton(text, attribute, project, className = '') {
   return button;
 }
 
+// 【說明】卡片下方的按鈕：開啟工作區、編輯，以及「⋯」選單。
 function cardActions(project) {
   const actions = element('div', 'button-row');
   const workspace = element('a', 'project-workspace-link', '開啟工作區');
@@ -55,6 +59,7 @@ function cardActions(project) {
 }
 
 // 需求 19: how far the project is — tasks done out of all, and the next due date.
+// 【說明】進度條和下一個到期日。
 function progress(project) {
   const box = element('div', 'project-progress');
   if (project.task_count) {
@@ -73,6 +78,7 @@ function progress(project) {
 }
 
 // Text nodes only: a project name like <img onerror=…> stays plain text.
+// 【說明】一張專案卡片。
 function card(project) {
   const item = element('article', project.archived ? 'project-card is-archived' : 'project-card');
   const tags = element('div', 'card-tags');
@@ -95,6 +101,7 @@ function card(project) {
   return item;
 }
 
+// 【說明】依照搜尋文字、類型、封存、排序，算出要顯示的專案。資料已經在前端，所以不用再問後端。
 function visibleProjects() {
   const query = $('#project-search').value.trim().toLowerCase();
   const genre = $('#project-filter-genre').value;
@@ -113,6 +120,7 @@ function visibleProjects() {
     .sort(sorters[$('#project-sort').value] || sorters.updated);
 }
 
+// 【說明】重畫專案清單。
 function render() {
   const list = $('#project-list');
   const shown = visibleProjects();
@@ -124,6 +132,7 @@ function render() {
 }
 
 // 需求 1: three first steps, ticked off as they are done; 需求 3: the last project and the latest edits.
+// 【說明】新手的三個步驟，以及「繼續上次的專案」。
 async function loadWelcome() {
   let works = [];
   try { works = (await authJson('api/works')).items.filter(work => work.is_owner); } catch { /* shown without works */ }
@@ -196,6 +205,7 @@ async function loadWelcome() {
 //   } catch { box.hidden = true; }
 // }
 // 【停用結束】指派給我的任務
+// 【說明】還沒登入時顯示「前往登入」。
 function showLoginPrompt() {
   const login = element('button', 'secondary', '前往登入');
   login.type = 'button';
@@ -203,6 +213,7 @@ function showLoginPrompt() {
   $('#my-projects-status').replaceChildren(document.createTextNode('登入後才能建立與管理你的設計專案。 '), login);
 }
 
+// 【說明】讀取我的專案（GET api/member/projects）並畫出來。
 async function load() {
   const current = ++generation;
   const list = $('#project-list');
@@ -236,6 +247,7 @@ async function load() {
   }
 }
 
+// 【說明】打開專案表單。有 id 是編輯，沒有就是建立，兩者用同一個對話框。
 async function openForm(id = '') {
   if (authState().status === 'unknown') await refreshAuth();
   if (authState().status !== 'signed-in') {
@@ -254,6 +266,7 @@ async function openForm(id = '') {
   $('#project-dialog').showModal();
 }
 
+// 【說明】編輯時，把專案原本的資料填進表單。
 function fillForm(project) {
   $('#project-name').value = project.name;
   $('#project-genre').value = project.genre;
@@ -268,6 +281,7 @@ function fillForm(project) {
   $('#project-players').value = formatPlayers(project.players_min, project.players_max);
 }
 
+// 【說明】把表單整理成要送給後端的物件。
 function formBody() {
   const players = parsePlayers($('#project-players').value);
   if (!players) throw new Error('人數請填像「1~4」或「4」。');
@@ -288,12 +302,14 @@ function formBody() {
 }
 
 // Like a new file in a design tool, a new project opens straight in its workspace.
+// 【說明】建立專案（POST api/projects），成功後直接打開新專案的工作區。
 async function createProject(body) {
   const project = await authJson('api/projects', { method: 'POST', body });
   $('#project-dialog').close();
   location.assign(`project.html?id=${encodeURIComponent(project.id)}#ideas`);
 }
 
+// 【說明】修改專案（PATCH api/projects/編號），成功後重新讀取清單。
 async function updateProject(body) {
   await authJson(`api/projects/${encodeURIComponent(editing.id)}`, { method: 'PATCH', body });
   // 【停用】公開專案
@@ -310,6 +326,7 @@ async function updateProject(body) {
   // 【停用結束】公開專案
 }
 
+// 【說明】表單送出時執行，依情況呼叫上面兩個函式。busy 避免連按兩次送出兩份。
 async function submitProject(event) {
   event.preventDefault();
   if (busy || !validateForm(form)) return;
@@ -427,6 +444,7 @@ async function submitProject(event) {
 // }
 // 【停用結束】公開專案、一起公開作品
 
+// 【說明】打開刪除確認對話框，並提供先下載備份的連結。
 function askDelete(id) {
   deleting = projects.find(project => project.id === id) || null;
   if (!deleting) return;
@@ -436,6 +454,7 @@ function askDelete(id) {
   $('#project-delete-dialog').showModal();
 }
 
+// 【說明】確認刪除（DELETE），專案會移到垃圾桶。
 async function confirmDelete() {
   if (busy || !deleting) return;
   busy = true;
@@ -458,6 +477,7 @@ async function confirmDelete() {
 }
 
 // 需求 16: a private copy of the project (GDD, tasks as to-do, facts, its canvases, cards and decks).
+// 【說明】複製專案（POST duplicate）。
 async function duplicate(id) {
   const project = projects.find(item => item.id === id);
   if (busy || !project) return;
@@ -475,6 +495,7 @@ async function duplicate(id) {
 }
 
 // 需求 17: archived projects leave the list (and the counts) but keep everything.
+// 【說明】封存或取消封存（PATCH archived）。
 async function archive(id) {
   const project = projects.find(item => item.id === id);
   if (busy || !project) return;
@@ -491,6 +512,7 @@ async function archive(id) {
 }
 
 // 需求 20: the trash — restore a project, or delete it for good.
+// 【說明】打開垃圾桶並讀取清單（GET api/project-trash）。
 async function showTrash() {
   const list = $('#trash-list');
   list.replaceChildren(element('p', 'form-hint', '正在載入…'));
@@ -520,6 +542,7 @@ async function showTrash() {
   }
 }
 
+// 【說明】垃圾桶裡的「救回」和「永久刪除」。
 async function trashAction(event) {
   const button = event.target.closest('button');
   if (!button || busy) return;
@@ -545,11 +568,13 @@ async function trashAction(event) {
   }
 }
 
+// 【說明】關閉新手步驟，並記在瀏覽器，下次不再顯示。
 function closeWelcome() {
   try { localStorage.setItem('playground-welcome-closed', '1'); } catch { /* storage blocked */ }
   $('#welcome-box').hidden = true;
 }
 
+// 【說明】建立範例專案（POST api/projects/sample）並打開它。
 async function makeSample(event) {
   const button = event.currentTarget;
   button.disabled = true;
@@ -563,12 +588,14 @@ async function makeSample(event) {
 }
 
 // Projects belong to an account: reload when a different person (or nobody) is signed in.
+// 【說明】換了登入身分時，重新讀取清單。
 function followAccount(state) {
   const next = state.status === 'signed-in' ? `in:${state.user.created_at}` : state.status;
   if (next !== identity && page.currentView() === 'my-projects') load();
   identity = next;
 }
 
+// 【說明】由 studio.js 呼叫，裝上事件，並回傳讓它使用的函式。
 export function setupProjects(options) {
   page = options;
   form = $('#project-form');

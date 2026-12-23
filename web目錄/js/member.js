@@ -1,3 +1,4 @@
+// 【說明】member.js：「帳號與隱私」頁：查看個人資料、改名稱、下載資料、刪除帳號。
 // Member navigation and personal-data rights (查詢、更正、刪除).
 // Every request here needs the login session: the API answers 401 otherwise.
 import { authJson, authState, deleteAccount, onAuthChange, providerLabel, updateProfile } from './auth.js';
@@ -8,6 +9,7 @@ import { downloadMyData } from './export-data.js';
 let menuGeneration = 0, profileForm = null;
 let page = null;  // { notify, currentView } from studio.js
 
+// 【說明】更新側欄「我的專案」旁邊的數字。
 async function refreshMenu() {
   const count = $('#member-navigation [data-view="my-projects"] small');
   const generation = ++menuGeneration;
@@ -28,6 +30,7 @@ async function refreshMenu() {
 }
 
 // 查詢權: what is kept, its value, and how long.
+// 【說明】個資表格的內容：項目、內容、保存多久。
 function accountRows(user) {
   const google = user.provider === 'google';
   return [
@@ -42,6 +45,7 @@ function accountRows(user) {
   ];
 }
 
+// 【說明】依照登入狀態顯示帳號資料，或是「前往登入」。
 function renderAccount(state) {
   const signedIn = state.status === 'signed-in';
   $('#account-content').hidden = !signedIn;
@@ -101,6 +105,7 @@ function renderAccount(state) {
 // }
 // 【停用結束】展示頁自我介紹
 
+// 【說明】儲存新的顯示名稱。
 async function submitProfile(event) {
   event.preventDefault();
   const submit = profileForm.querySelector('button[type=submit]');
@@ -120,6 +125,7 @@ async function submitProfile(event) {
 }
 
 // The same JSON file a demo logout offers.
+// 【說明】按「下載我的資料」。
 async function downloadData() {
   const button = $('#download-data');
   if (button.disabled) return;
@@ -133,6 +139,7 @@ async function downloadData() {
   } finally { button.disabled = false; }
 }
 
+// 【說明】確認刪除帳號，成功後回到總覽。
 async function confirmDeleteAccount() {
   const button = $('#confirm-delete');
   button.disabled = true;
@@ -147,6 +154,7 @@ async function confirmDeleteAccount() {
   }
 }
 
+// 【說明】由 studio.js 呼叫，裝上這一頁的事件。
 export function setupMember(options) {
   page = options;
   profileForm = $('#profile-form');

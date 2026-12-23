@@ -1,3 +1,4 @@
+// 【說明】login.js：登入畫面（studio.html#auth），包含 Google 登入、示範登入。
 // Sign-in view shared by Google OAuth and the demonstration login.
 import { authState, demoLogin, onAuthChange, providerLabel, safeNext } from './auth.js';
 import { fetchJson } from './api.js';
@@ -23,6 +24,7 @@ let form = null, config = null;
 let page = null;  // { notify, showView } from studio.js
 
 // Course practice: pretends to log in; the real login state does not change.
+// 【說明】課程練習的模擬登入，只改畫面，不是真的登入。
 function startSimulation() {
   $('#simulation-status').textContent = '模擬登入成功（本站實際登入狀態未變更）。';
   $('#simulation-token').textContent = `demo-token-${Date.now().toString(36)}`;
@@ -31,6 +33,7 @@ function startSimulation() {
   $('#simulate-logout').hidden = false;
 }
 
+// 【說明】課程練習的模擬登出。
 function endSimulation() {
   $('#simulation-token').textContent = '';
   $('#simulation-token-row').hidden = true;
@@ -39,6 +42,7 @@ function endSimulation() {
   $('#simulate-logout').hidden = true;
 }
 
+// 【說明】取出「登入後要回到哪一頁」，取完就刪掉。
 function storedNext(remove = true) {
   try {
     const value = sessionStorage.getItem(NEXT_KEY) || '';
@@ -47,6 +51,7 @@ function storedNext(remove = true) {
   } catch { return ''; }
 }
 
+// 【說明】去 Google 之前，先把要回去的頁面記在 SessionStorage。
 function rememberNext() {
   const next = safeNext(new URLSearchParams(location.search).get('next') || '');
   try {
@@ -56,12 +61,14 @@ function rememberNext() {
 }
 
 // 登入後打開工作室: go back to the page that asked for the login, otherwise open 我的專案.
+// 【說明】登入成功後：回到原本的頁面，沒有就打開「我的專案」。
 function afterLogin() {
   const next = safeNext(new URLSearchParams(location.search).get('next') || '') || safeNext(storedNext());
   if (next) location.assign(next);
   else page.showView('my-projects');
 }
 
+// 【說明】在登入畫面顯示訊息。
 function message(text, error = false) {
   $('#login-message').textContent = text;
   $('#login-message').hidden = !text;
@@ -69,6 +76,7 @@ function message(text, error = false) {
 }
 
 // Google's callback returns to studio.html?login=google or ?login_error=…: show the result, then clean the URL.
+// 【說明】從 Google 回來時，網址會帶結果（?login=google 或 ?login_error=原因）。顯示結果後把網址清乾淨。
 function readLoginResult() {
   const params = new URLSearchParams(location.search);
   if (params.has('login') || params.has('login_error')) {
@@ -84,6 +92,7 @@ function readLoginResult() {
   }
 }
 
+// 【說明】問後端有沒有開放 Google 登入，決定按鈕能不能按。
 async function loadConfig() {
   if (config) return config;
   const link = $('#google-login');
@@ -106,6 +115,7 @@ async function loadConfig() {
   return config;
 }
 
+// 【說明】登入後顯示目前的身分；沒登入就顯示登入表單。
 function renderSession(state) {
   const signedIn = state.status === 'signed-in';
   $('#login-box').hidden = signedIn;
@@ -125,6 +135,7 @@ function renderSession(state) {
 }
 
 // 需求 4: a demo identity can become a Google account and keep what it made.
+// 【說明】示範帳號才會看到「轉成 Google 帳號」。
 function renderClaim(user) {
   const claim = $('#claim-box');
   if (!claim) return;
@@ -138,6 +149,7 @@ function renderClaim(user) {
   });
 }
 
+// 【說明】按「示範登入」：檢查表單、送出、成功後前往工作室。
 async function submitLogin(event) {
   event.preventDefault();
   const submit = form.querySelector('button[type=submit]');
@@ -163,6 +175,7 @@ async function submitLogin(event) {
   }
 }
 
+// 【說明】由 studio.js 呼叫，裝上登入畫面的事件，並回傳 show() 給它使用。
 export function setupLoginView(options) {
   page = options;
   form = $('#login-form');

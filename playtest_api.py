@@ -1,3 +1,5 @@
+# 【說明】playtest_api.py：試玩紀錄的 API，網址是 api/projects/{專案}/playtests。
+# 決定（decisions）一行一個，前端可以把每一行轉成任務。
 """Playtest records (需求 89): date, players, length, version, result, what was seen and what was decided.
 
 Each line under 「決定」 can become a task in one click (需求 92); the task remembers the playtest through
@@ -27,6 +29,7 @@ Version = Annotated[str, Field(max_length=80), AfterValidator(single_line)]
 Result = Annotated[str, Field(max_length=200), AfterValidator(no_control_characters)]
 
 
+# 【說明】一個座位的成績：座號、名字、分數、有沒有贏。
 class Score(BaseModel):
     """需求 94: one seat of one game: who sat there, the score, and whether they won."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -36,6 +39,7 @@ class Score(BaseModel):
     won: bool = False
 
 
+# 【說明】測試者名單的一筆（這個功能已停用）。
 class TesterInput(BaseModel):
     """需求 95: who tested which version. Contact details stay with the designer (a free note, never shown publicly)."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -43,6 +47,7 @@ class TesterInput(BaseModel):
     note: Annotated[str, Field(max_length=200), AfterValidator(no_control_characters)] = ''
 
 
+# 【說明】前次修改的驗證結果：哪個任務、有沒有改善、說明。
 class Followup(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     task_id: RefId
@@ -50,6 +55,7 @@ class Followup(BaseModel):
     note: LongText = ''
 
 
+# 【說明】新增試玩紀錄時的欄位。只有日期一定要填。
 class PlaytestInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
     played_on: date
@@ -67,6 +73,7 @@ class PlaytestInput(BaseModel):
     followups: list[Followup] = Field(default_factory=list, max_length=30)
 
 
+# 【說明】修改時的欄位，加上版本時間 updated_at。
 class PlaytestUpdate(BaseModel):
     """PATCH: the fields that change, plus the record's updated_at (another tab's newer save is not overwritten)."""
     model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
@@ -85,6 +92,7 @@ class PlaytestUpdate(BaseModel):
     followups: list[Followup] | None = Field(default=None, max_length=30)
     updated_at: str = Field(min_length=1)
 
+    # 【說明】至少要改一個欄位；只有人數、時間、牌組、回合可以清成空值。
     @model_validator(mode='after')
     def something_to_change(self):
         changes = self.model_dump(exclude_unset=True, exclude={'updated_at'})
@@ -95,6 +103,7 @@ class PlaytestUpdate(BaseModel):
         return self
 
 
+# 【說明】讀取一筆試玩紀錄，並把存成 JSON 文字的分數等資料轉回陣列。
 def record(db, project_id, playtest_id):
     row = db.execute('SELECT * FROM project_playtests WHERE project_id = ? AND id = ?',
                      (project_id, playtest_id)).fetchone()
@@ -109,6 +118,7 @@ def record(db, project_id, playtest_id):
     return item
 
 
+# 【說明】舊資料庫缺少的欄位在這裡補上。
 def upgrade_playtests(database_path):
     """需求 89, 94, 95: the deck, rounds, each seat's score and the testers; and a tester list per project."""
     with open_database(database_path) as db:
@@ -125,6 +135,7 @@ def upgrade_playtests(database_path):
             created_at TEXT NOT NULL)''')
 
 
+# 【說明】檢查紀錄裡提到的牌組、任務真的存在，而且是這個專案的。
 def check_refs(db, project_id, key, values, previous_followups=()):
     """The deck must be the owner's, and every tester must be on this project's list."""
     if values.get('deck_id') and not db.execute("SELECT 1 FROM works WHERE id = ? AND owner_key = ? AND kind = 'deck'",
@@ -146,6 +157,7 @@ def check_refs(db, project_id, key, values, previous_followups=()):
             raise HTTPException(422, '找不到要驗證的任務。')
 
 
+# 【說明】把清單轉成 JSON 文字，準備存進資料庫。
 def pack(values):
     """The score and tester lists are stored as JSON columns."""
     if 'scores' in values:
@@ -158,7 +170,9 @@ def pack(values):
     return values
 
 
+# 【說明】讀取的 API。
 def add_read_routes(router, database, auth):
+    # 【說明】GET：全部試玩紀錄，新的在前。
     @router.get('')
     def list_playtests(project_id: str, request: Request):
         key = auth.owner_key(auth.require_session(request).user_id)
@@ -169,14 +183,17 @@ def add_read_routes(router, database, auth):
             return {'items': [record(db, project_id, playtest_id) for playtest_id in ids]}
 
 
+# 【說明】新增、修改、刪除的 API。
 def add_write_routes(router, database, auth):
     rate_limiter = FixedWindowRateLimiter()
 
+    # 【說明】改資料前的檢查：登入、CSRF、每分鐘最多 60 次。
     def writer(request):
         key = auth.owner_key(auth.require_session(request, csrf=True).user_id)
         rate_limiter.enforce(request, f'playtest-write:{key}', limit=60)
         return key
 
+    # 【說明】POST：新增一筆試玩紀錄，最多 100 筆。
     @router.post('', status_code=201)
     def create_playtest(project_id: str, body: PlaytestInput, request: Request):
         key = writer(request)
@@ -196,6 +213,7 @@ def add_write_routes(router, database, auth):
                         :created_at, :updated_at, :deck_id, :rounds, :scores_json, :tester_ids_json, :followups_json)''', values)
             return record(db, project_id, values['id'])
 
+    # 【說明】PATCH：修改紀錄。版本不同就回 409。
     @router.patch('/{playtest_id}')
     def update_playtest(project_id: str, playtest_id: str, body: PlaytestUpdate, request: Request):
         key = writer(request)
@@ -216,6 +234,7 @@ def add_write_routes(router, database, auth):
                        {**changes, 'project_id': project_id, 'id': playtest_id})
             return record(db, project_id, playtest_id)
 
+    # 【說明】DELETE：刪除紀錄；由它建立的任務會留著，只是取消連結。
     @router.delete('/{playtest_id}')
     def delete_playtest(project_id: str, playtest_id: str, request: Request):
         key = writer(request)
@@ -294,6 +313,7 @@ def add_write_routes(router, database, auth):
 # 【停用結束】測試者名單
 
 
+# 【說明】升級資料表並組裝試玩的 API。
 def create_playtest_router(database_path: Path, auth) -> APIRouter:
     database = partial(open_database, Path(database_path))
     upgrade_playtests(Path(database_path))
